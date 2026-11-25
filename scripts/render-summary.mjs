@@ -40,11 +40,15 @@ try {
   const page = await browser.newPage();
   await page.setContent(html, { waitUntil: 'load' });
   await page.evaluate(() => document.fonts.ready);
-  await page.pdf({ path: out, format: 'A4', margin: { top: '12mm', right: '12mm', bottom: '12mm', left: '12mm' }, printBackground: true });
+  // Page size and margins come from the CSS @page rule only (one source of truth).
+  await page.pdf({ path: out, preferCSSPageSize: true, printBackground: true });
 } finally {
   await browser.close();
 }
 
+// Counts page objects ("/Type /Page", not "/Type /Pages") in the raw file. This relies on
+// Chromium writing page dictionaries uncompressed, outside object streams; if that ever changes
+// the count reads 0 and the check fails loudly rather than passing.
 const pages = (readFileSync(out, 'latin1').match(/\/Type\s*\/Page(?!s)/g) ?? []).length;
 console.log(`Wrote ${path.relative(root, out)} (${pages} page${pages === 1 ? '' : 's'})`);
 if (pages !== 1) {

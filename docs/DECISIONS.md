@@ -2,7 +2,7 @@
 
 Architecture decision records for the Production Tracker prototype. ADR-1 to ADR-11 were made
 during design (see the [design spec](superpowers/specs/2026-11-25-manufacturing-tracker-design.md)
-§11). ADR-12 to ADR-18 were made during the build, mostly in response to code review.
+§11). ADR-12 to ADR-18 were made during the build, several in response to code review.
 
 Each record states the context, the decision, the alternatives considered, the consequences, and
 the condition under which we would revisit it.
@@ -215,7 +215,10 @@ startup and shown read-only on the Workflow page alongside the rules.
 
 **Consequences.** The model proves configurability without spending time on an editor. The code
 relies on recipes and resource kinds not changing while orders are in progress; that holds
-because nothing in the app can change them.
+because nothing in the app can change them. **Reset demo data** rebuilds everything in one
+transaction (a failed reseed keeps the previous data) and does not restart row ids, so an id is
+never reused: a tab still showing pre-reset data gets "Order not found — it may have been reset."
+instead of acting on a different new order.
 
 **When we'd revisit.** Planners need to change steps or recipes. Then recipe versions must be
 stored per order (or the reservation read back from the ledger) so in-flight orders are not
@@ -229,7 +232,10 @@ traceability (events). The question was raised whether these should be separate 
 **Decision.** One deployable unit with three modules. Each module owns its tables and exposes a
 public interface through `src/modules/<name>/index.ts`. Production depends on Inventory and
 Traceability; they depend on nothing. ESLint forbids deep imports into another module and forbids
-Inventory and Traceability from importing Production; CI runs the lint. Cross-module commands
+Inventory and Traceability from importing Production; CI runs the lint. Two documented
+exceptions read across the boundary: the demo seed (`src/seed/seed.ts`) writes the definition
+tables and wipes all tables directly, and `src/shared/db/schema.ts` re-exports every module's
+schema so drizzle-kit can generate one set of migrations. Cross-module commands
 share one transaction: the Production service opens it and passes the handle to Inventory and
 Traceability.
 
@@ -332,9 +338,11 @@ silently clamped to zero, and unknown resource ids were ignored. That hides bugs
 ledger drift from the balances.
 
 **Decision.** Two kinds of failure. Rule violations a user can cause (not enough stock, step at
-capacity, stale version, invalid input) are returned as a `Result` error with a specific message
-and shown as a toast. Conditions that only a programming error can cause (over-release, unknown
-resource on a release path) throw; the transaction rolls back and the request fails.
+capacity, stale version, invalid input) are returned as a `Result` error with a specific message.
+Violations tied to a form field (invalid input) show inline next to the field; the others show as
+a toast. Conditions that only a programming error can cause (over-release, unknown resource on a
+release path) throw; the transaction rolls back, the error is logged on the server, and the
+server action returns "Something went wrong on the server. Try again."
 
 **Alternatives.** Clamp and continue; return every failure as a `Result`.
 

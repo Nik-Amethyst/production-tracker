@@ -41,10 +41,15 @@ been verified.
    ADR-18).
 6. **Verification.** The full test suite and the Playwright journey ran after each UI task, and
    the orchestrator inspected screenshots of every screen.
+7. **Final whole-branch review.** Once every task was done, a reviewer read the whole branch at
+   once and found cross-cutting issues that per-task review had missed (for example, open dialogs
+   picking up a refreshed order version, and a non-atomic reseed). One fix wave addressed them,
+   test-first, before handover.
 
 ## What the human decided
 
-- Approved the design document and the stack.
+- Approved the design document. The AI proposed the stack and architecture; the human approved
+  them.
 - Asked whether the system should be microservices, and chose a modular monolith after the
   trade-off was laid out (ADR-11).
 - Compressed the schedule to a four-day build followed by a refinement window.
@@ -57,8 +62,8 @@ the human delegated technical choices such as exact styling, seed data and folde
 
 ## How the output was checked
 
-- **Tests first** for domain rules and services. At the time of writing: 145 Vitest unit and
-  integration tests and 32 Playwright end-to-end tests, all passing locally.
+- **Tests first** for domain rules and services. At the time of writing: 155 Vitest unit and
+  integration tests and 36 Playwright end-to-end tests, all passing locally.
 - **The stock invariant.** Integration tests assert after each scenario that cached balances equal
   the sum of the ledger and that `reserved ≤ onHand`, including contention between two orders.
 - **Per-task review** by a reviewer that had not written the code.
@@ -85,7 +90,8 @@ These were found by the reviewer subagent, not by the implementer's own tests:
 - **Docker image and CI not yet executed.** Docker is not installed on the build machine, and the
   repository has not been pushed, so the Dockerfile and the GitHub Actions workflow (which builds
   the image and checks `/api/health`) have not run yet. The standalone server they package was
-  exercised locally by the e2e suite.
+  exercised locally by the e2e suite. The final fix wave's Docker, Compose and CI changes were
+  checked only as valid YAML.
 - **Not yet hosted.** The hosted deploy waits on the account owner's approval.
 - **No authentication.** The operator name is self-declared (ADR-7).
 - **Single instance.** SQLite in one container; no horizontal scaling (ADR-2).

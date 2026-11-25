@@ -23,7 +23,7 @@ traceable, and the app must be runnable locally or hosted.
 A **modular monolith**: one Next.js app, three modules that each own their tables and expose one
 public interface (boundaries enforced by lint). **Production** (steps, recipes, orders, state
 machine) depends on **Inventory** (resources, stock ledger) and **Traceability** (order event
-log); they depend on nothing. Each command runs in one SQLite transaction with an optimistic
+log); they depend on nothing. Each order command runs in one SQLite transaction with an optimistic
 version check. Key rules: **R2** start needs a free capacity slot and enough *available* material
 (on hand − reserved), else it is refused with the exact shortfall; **R4** complete releases the
 reservation and consumes actual quantities, never touching another order's reservation, so
@@ -52,6 +52,6 @@ stock equals the ledger sum. Rationale for each decision: `docs/DECISIONS.md`.
 - **Run with Docker:** `docker compose up --build`, then open http://localhost:3000.
 - **Run with Node 20:** `npm ci && npm run dev`, then open http://localhost:3000 (it migrates and
   seeds itself; no environment variables needed).
-- **Tests:** 145 Vitest unit and integration tests and 32 Playwright end-to-end tests, all
+- **Tests:** 155 Vitest unit and integration tests and 36 Playwright end-to-end tests, all
   passing; ESLint and `tsc` type checks.
 - **Links:** repository _[to be added]_ · hosted app _[to be added]_.
