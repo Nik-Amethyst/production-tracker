@@ -6,7 +6,7 @@ import { runCommand } from '@/shared/db/command';
 import { ok } from '@/shared/result';
 import type { Db } from '@/shared/db/client';
 import {
-  consume, getConsumptionByDay, getResourceByCode, getResourceLedger, getLowStock,
+  consume, getConsumptionByDay, getConsumptionTotals, getResourceByCode, getResourceLedger, getLowStock,
   listResources, release, reserve, restock, type MovementRef,
 } from '@/modules/inventory';
 
@@ -163,5 +163,21 @@ describe('queries', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ resourceId: P, quantity: 3 });
     expect(rows[0].day).toMatch(/^2026-03-19$/);
+  });
+  it('totals consumption to date and in the last 14 days, CONSUME only', () => {
+    const now = new Date('2026-03-20T12:00:00');
+    const at = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
+    db.insert(stockMovements).values([
+      { resourceId: P, type: 'CONSUME', quantity: 1.1, at: at(1) },
+      { resourceId: P, type: 'CONSUME', quantity: 2.2, at: at(13) },
+      { resourceId: P, type: 'CONSUME', quantity: 4, at: at(15) },
+      { resourceId: P, type: 'RESTOCK', quantity: 9, at: at(1) },
+      { resourceId: 2, type: 'CONSUME', quantity: 3, at: at(20) },
+    ]).run();
+    const rows = getConsumptionTotals(db, now).sort((a, b) => a.resourceId - b.resourceId);
+    expect(rows).toEqual([
+      { resourceId: P, total: 7.3, last14Days: 3.3 },
+      { resourceId: 2, total: 3, last14Days: 0 },
+    ]);
   });
 });

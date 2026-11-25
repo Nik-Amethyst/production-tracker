@@ -1,0 +1,142 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { ChevronLeft } from 'lucide-react';
+import { PageHeader } from '@/components/page-header';
+import { RestockDialog } from '@/components/restock-dialog';
+import { Badge } from '@/components/ui/badge';
+import { getDb } from '@/shared/db/client';
+import {
+  getConsumptionTotals, getResourceByCode, getResourceLedger, type Movement, type ResourceView,
+} from '@/modules/inventory';
+import { safeDecode } from '@/lib/order-history';
+import { formatDateTime, formatQty } from '@/shared/format';
+import { cn } from '@/lib/utils';
+
+export async function generateMetadata({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  return { title: safeDecode(code) ?? 'Resource not found' };
+}
+
+const th = 'px-3 py-2 font-normal';
+const TYPE: Record<Movement['type'], string> = {
+  RESTOCK: 'Restock', RESERVE: 'Reserve', RELEASE: 'Release', CONSUME: 'Consume', ADJUST: 'Adjust',
+};
+const KIND = { MATERIAL: 'Material', MACHINE: 'Machine', LABOUR: 'Labour' } as const;
+
+/** Sign by effect: restock/consume change on hand; reserve/release change only the reserved amount. */
+function effect(m: Movement, unit: string): string {
+  const q = formatQty(m.quantity, unit);
+  switch (m.type) {
+    case 'RESTOCK': return `+${q}`;
+    case 'CONSUME': return `−${q}`;
+    case 'RESERVE': return `reserved +${q}`;
+    case 'RELEASE': return `reserved −${q}`;
+    default: return m.quantity < 0 ? `−${formatQty(Math.abs(m.quantity), unit)}` : `+${q}`;
+  }
+}
+
+export default async function ResourceDetailPage({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  const db = getDb();
+  const decoded = safeDecode(code);
+  const resource = decoded === null ? null : getResourceByCode(db, decoded);
+  if (!resource) notFound();
+
+  const ledger = getResourceLedger(db, resource.id);
+  const t = getConsumptionTotals(db, new Date()).find((x) => x.resourceId === resource.id);
+  const isMaterial = resource.kind === 'MATERIAL';
+
+  return (
+    <>
+      <Link href="/resources" className="mb-3 inline-flex items-center gap-1 text-[0.8125rem] text-muted-foreground hover:text-foreground">
+        <ChevronLeft aria-hidden className="size-3.5" />All resources
+      </Link>
+      <PageHeader
+        title={resource.name}
+        description={
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            <span>{KIND[resource.kind]}</span>
+            <span aria-hidden>·</span>
+            <span>Measured in {resource.unit}</span>
+            {isMaterial && resource.isLow && (
+              <Badge variant="outline" className="border-risk/40 text-risk">Low</Badge>
+            )}
+          </span>
+        }
+        actions={isMaterial ? <RestockDialog resource={resource} variant="default" /> : undefined}
+      />
+      <div className="grid gap-8">
+        <section aria-labelledby="summary-h" className="grid gap-3">
+          <h2 id="summary-h" className="text-base font-semibold">Summary</h2>
+          <Summary resource={resource} total={t?.total ?? 0} last14={t?.last14Days ?? 0} />
+        </section>
+        <section aria-labelledby="ledger-h" className="grid gap-3">
+          <h2 id="ledger-h" className="text-base font-semibold">Ledger</h2>
+          {ledger.length === 0 ? (
+            <p className="rounded-md border border-dashed border-border px-3 py-2.5 text-muted-foreground">
+              No movements yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto rounded-lg border border-border bg-card">
+              <table aria-label="Ledger" className="w-full min-w-[48rem] text-sm">
+                <thead className="border-b border-border text-xs text-muted-foreground">
+                  <tr>
+                    <th scope="col" className={cn(th, 'text-left')}>Time</th>
+                    <th scope="col" className={cn(th, 'text-left')}>Type</th>
+                    <th scope="col" className={cn(th, 'text-right')}>Quantity</th>
+                    <th scope="col" className={cn(th, 'text-left')}>Order</th>
+                    <th scope="col" className={cn(th, 'text-left')}>By</th>
+                    <th scope="col" className={cn(th, 'text-left')}>Note</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ledger.map((m) => (
+                    <tr key={m.id} className="border-b border-border last:border-0">
+                      <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">
+                        <time dateTime={m.at}>{formatDateTime(m.at)}</time>
+                      </td>
+                      <td className="px-3 py-2.5">{TYPE[m.type]}</td>
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">{effect(m, resource.unit)}</td>
+                      <td className="px-3 py-2.5">
+                        {m.orderCode
+                          ? <Link href={`/orders/${m.orderCode}`} className="rounded-sm underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">{m.orderCode}</Link>
+                          : <span className="text-muted-foreground">–</span>}
+                      </td>
+                      <td className="px-3 py-2.5">{m.actor?.trim() || 'Unknown'}</td>
+                      <td className="px-3 py-2.5 text-muted-foreground">{m.note || '–'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
+
+function Summary({ resource, total, last14 }: { resource: ResourceView; total: number; last14: number }) {
+  const u = resource.unit;
+  const items: [string, string][] = resource.kind === 'MATERIAL'
+    ? [
+        ['On hand', formatQty(resource.onHand, u)],
+        ['Reserved', formatQty(resource.reserved, u)],
+        ['Available', formatQty(resource.available, u)],
+        ['Minimum', resource.lowStockThreshold === null ? '–' : formatQty(resource.lowStockThreshold, u)],
+      ]
+    : [
+        ['Total consumed', formatQty(total, u)],
+        ['Last 14 days', formatQty(last14, u)],
+      ];
+  return (
+    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-4">
+      {items.map(([k, v]) => (
+        <div key={k} className="bg-card px-3 py-2.5">
+          <dt className="text-xs text-muted-foreground">{k}</dt>
+          <dd className={cn('mt-0.5 text-lg font-semibold tabular-nums', k === 'Available' && resource.isLow && 'text-risk')}>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

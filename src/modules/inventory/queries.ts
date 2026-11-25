@@ -60,3 +60,19 @@ export function getConsumptionByDay(
   }
   return [...acc.values()].sort((a, b) => a.day.localeCompare(b.day) || a.resourceId - b.resourceId);
 }
+
+/** CONSUME totals per resource: all time, and within now − 14×24h (same window as getConsumptionByDay). */
+export function getConsumptionTotals(
+  db: Db, now: Date,
+): { resourceId: number; total: number; last14Days: number }[] {
+  const cutoff = new Date(now.getTime() - 14 * 86_400_000).toISOString();
+  const rows = db.select().from(stockMovements).where(eq(stockMovements.type, 'CONSUME')).all();
+  const acc = new Map<number, { resourceId: number; total: number; last14Days: number }>();
+  for (const m of rows) {
+    const e = acc.get(m.resourceId) ?? { resourceId: m.resourceId, total: 0, last14Days: 0 };
+    e.total = roundQty(e.total + m.quantity);
+    if (m.at >= cutoff) e.last14Days = roundQty(e.last14Days + m.quantity);
+    acc.set(m.resourceId, e);
+  }
+  return [...acc.values()].sort((a, b) => a.resourceId - b.resourceId);
+}
