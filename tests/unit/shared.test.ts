@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { normaliseActor } from '@/shared/actor';
 import { formatQty, formatDate, formatDateTime } from '@/shared/format';
 
@@ -15,7 +15,20 @@ describe('format', () => {
     expect(formatQty(2.4, 'kg')).toBe('2.4 kg');
     expect(formatQty(3, 'h')).toBe('3 h');
   });
-  it('formatDate', () => expect(formatDate('2026-11-23')).toBe('23 Nov 2026'));
-  it('formatDateTime', () =>
-    expect(formatDateTime('2026-11-23T14:05:00.000Z')).toBe('23 Nov 2026, 14:05'));
+  describe('timezones', () => {
+    const orig = process.env.TZ;
+    afterEach(() => {
+      if (orig === undefined) delete process.env.TZ;
+      else process.env.TZ = orig;
+    });
+    it('formatDateTime uses local tz', () => {
+      process.env.TZ = 'Asia/Bangkok';
+      expect(formatDateTime('2026-11-23T14:05:00Z')).toBe('23 Nov 2026, 21:05');
+      expect(formatDateTime('2026-11-23T20:00:00Z')).toBe('24 Nov 2026, 03:00');
+    });
+    it.each(['America/Los_Angeles', 'Asia/Bangkok'])('formatDate never shifts (%s)', (tz) => {
+      process.env.TZ = tz;
+      expect(formatDate('2026-11-23')).toBe('23 Nov 2026');
+    });
+  });
 });
