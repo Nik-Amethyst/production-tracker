@@ -1,0 +1,158 @@
+'use client';
+
+import {
+  Bar, ComposedChart, Rectangle, ResponsiveContainer, Scatter, Tooltip, XAxis, YAxis,
+  useXAxisScale, type BarShapeProps, type TooltipPayloadEntry,
+} from 'recharts';
+
+export type WipRow = {
+  stepId: number; stepName: string; capacity: number; waiting: number; inProgress: number; isBottleneck: boolean;
+};
+
+/*
+ * Two parts of one whole per step, so one hue in two steps (validated with the dataviz
+ * validate_palette script: lightness band, chroma >= 0.1, CVD ΔE ~20). Deliberately not the
+ * #2D55C8 accent, which stays reserved for actions. The light step is under 3:1 on white, so
+ * every value is also printed (tip label) and in the screen-reader table.
+ */
+const IN_PROGRESS = '#3B5BA9';
+const WAITING = '#7B98E6';
+const INK = '#1B2430';
+const MUTED = '#5D6774';
+const RULE = '#DEE2E7';
+const RISK = '#A86400';
+const SURFACE = '#FFFFFF';
+
+const BAR = 18;
+const ROW = 44;
+
+type Datum = WipRow & { total: number };
+
+/** Stacked horizontal bars (in progress + waiting) per step, capacity as a tick on each bar. */
+export function WipChart({ rows }: { rows: WipRow[] }) {
+  const data: Datum[] = rows.map((r) => ({ ...r, total: r.inProgress + r.waiting }));
+  const max = Math.max(1, ...data.map((d) => Math.max(d.total, d.capacity)));
+  const bottleneck = rows.find((r) => r.isBottleneck);
+
+  return (
+    <div>
+      <Legend />
+      <div aria-hidden className="mt-2" style={{ height: data.length * ROW + 28 }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart layout="vertical" data={data} margin={{ top: 4, right: 40, bottom: 0, left: 0 }} barSize={BAR}>
+            <XAxis
+              type="number" domain={[0, max]} allowDecimals={false} tickLine={false}
+              axisLine={{ stroke: RULE }} tick={{ fill: MUTED, fontSize: 12 }}
+            />
+            <YAxis
+              type="category" dataKey="stepName" width={156} tickLine={false} axisLine={false}
+              interval={0}
+              tick={({ x, y, payload }: TickProps) => (
+                <StepTick x={Number(x ?? 0)} y={Number(y ?? 0)} name={payload?.value ?? ''}
+                  flagged={payload !== undefined && data[payload.index]?.isBottleneck === true} />
+              )}
+            />
+            <Tooltip cursor={{ fill: '#EEF1F5' }} content={WipTooltip} isAnimationActive={false} />
+            <Bar dataKey="inProgress" name="In progress" stackId="wip" fill={IN_PROGRESS}
+              shape={(p: BarShapeProps) => <Segment {...p} roundEnd={(p.payload as Datum).waiting === 0} />}
+              isAnimationActive={false} />
+            <Bar dataKey="waiting" name="Waiting" stackId="wip" fill={WAITING}
+              shape={(p: BarShapeProps) => <Segment {...p} roundEnd />}
+              isAnimationActive={false} />
+            <Scatter dataKey="capacity" name="Capacity" shape={CapacityMark} isAnimationActive={false} />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+
+      {/* Text alternative: the same numbers as a table, for screen readers. */}
+      <table className="sr-only">
+        <caption>
+          Orders in progress and waiting at each step, against the step&apos;s capacity.
+          {bottleneck ? ` The bottleneck is ${bottleneck.stepName}.` : ' No step is a bottleneck.'}
+        </caption>
+        <thead>
+          <tr><th scope="col">Step</th><th scope="col">In progress</th><th scope="col">Waiting</th><th scope="col">Capacity</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.stepId}>
+              <th scope="row">{r.stepName}{r.isBottleneck ? ' (bottleneck)' : ''}</th>
+              <td>{r.inProgress}</td><td>{r.waiting}</td><td>{r.capacity}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Legend() {
+  return (
+    <ul aria-hidden className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-[2px]" style={{ background: IN_PROGRESS }} />In progress</li>
+      <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-[2px]" style={{ background: WAITING }} />Waiting</li>
+      <li className="flex items-center gap-1.5"><span className="h-3 w-0.5 rounded-full" style={{ background: INK }} />Capacity</li>
+    </ul>
+  );
+}
+
+/** A stacked segment: 2px surface gap on its far side, rounded only on the data end. */
+function Segment({ roundEnd, ...p }: BarShapeProps & { roundEnd: boolean }) {
+  const width = Math.max(0, (p.width ?? 0) - 2);
+  if (!width) return null;
+  return <Rectangle x={p.x} y={p.y} width={width} height={p.height} fill={p.fill} radius={roundEnd ? [0, 4, 4, 0] : 0} />;
+}
+
+type ScatterShape = { cx?: number; cy?: number; payload?: Datum };
+
+/**
+ * Capacity tick across the bar, plus the step's total right at the bar end. The total only
+ * steps past the tick when the two would touch, so it never reads as the capacity's label.
+ */
+function CapacityMark({ cx, cy, payload }: ScatterShape) {
+  const scale = useXAxisScale();
+  if (cx === undefined || cy === undefined || !payload) return null;
+  const barEnd = scale?.(payload.total) ?? cx;
+  const labelX = cx >= barEnd - 2 && cx <= barEnd + 18 ? cx + 8 : barEnd + 6;
+  return (
+    <g>
+      <line x1={cx} x2={cx} y1={cy - BAR / 2 - 4} y2={cy + BAR / 2 + 4} stroke={SURFACE} strokeWidth={4} />
+      <line x1={cx} x2={cx} y1={cy - BAR / 2 - 4} y2={cy + BAR / 2 + 4} stroke={INK} strokeWidth={2} strokeLinecap="round" />
+      <text x={labelX} y={cy} dy="0.35em" fontSize={12} fill={INK} fontWeight={500}>{payload.total}</text>
+    </g>
+  );
+}
+
+type TickProps = { x?: number | string; y?: number | string; payload?: { value: string; index: number } };
+
+/** Step name, with the bottleneck flagged in words (colour only reinforces it). */
+function StepTick({ x, y, name, flagged }: { x: number; y: number; name: string; flagged: boolean }) {
+  return (
+    <g>
+      <text x={x - 8} y={y} dy={flagged ? '-0.25em' : '0.35em'} textAnchor="end" fontSize={13} fill={INK}>{name}</text>
+      {flagged && (
+        <text x={x - 8} y={y} dy="1.05em" textAnchor="end" fontSize={12} fontWeight={600} fill={RISK}>Bottleneck</text>
+      )}
+    </g>
+  );
+}
+
+function WipTooltip({ active, payload }: { active?: boolean; payload?: ReadonlyArray<TooltipPayloadEntry> }) {
+  const d = payload?.[0]?.payload as Datum | undefined;
+  if (!active || !d) return null;
+  const line = (color: string, label: string, value: number, bar = true) => (
+    <div className="flex items-center gap-2">
+      <span className={bar ? 'h-0.5 w-3 rounded-full' : 'h-3 w-0.5 rounded-full'} style={{ background: color }} />
+      <span className="font-semibold tabular-nums">{value}</span>
+      <span className="text-muted-foreground">{label}</span>
+    </div>
+  );
+  return (
+    <div className="grid gap-1 rounded-md border border-border bg-popover px-3 py-2 text-[0.8125rem] shadow-sm">
+      <div className="font-medium">{d.stepName}{d.isBottleneck ? ' · bottleneck' : ''}</div>
+      {line(IN_PROGRESS, 'in progress', d.inProgress)}
+      {line(WAITING, 'waiting', d.waiting)}
+      {line(INK, 'capacity', d.capacity, false)}
+    </div>
+  );
+}

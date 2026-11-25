@@ -1,5 +1,5 @@
 import { describe as suite, expect, it } from 'vitest';
-import { asLines, consumptionVisits, describe, safeDecode } from '../../src/app/orders/[code]/order-history';
+import { activityRows, asLines, consumptionVisits, describe, safeDecode } from '@/lib/order-history';
 import type { OrderEvent } from '@/modules/traceability';
 
 const ev = (o: Partial<OrderEvent> & { type: string }): OrderEvent => ({
@@ -59,5 +59,31 @@ suite('safeDecode', () => {
   it('returns null for malformed escapes', () => {
     expect(safeDecode('%')).toBeNull();
     expect(safeDecode('ORD%2D1')).toBe('ORD-1');
+  });
+});
+
+suite('activityRows', () => {
+  // recentActivity order: newest first.
+  const failed = ev({ id: 3, orderId: 1, type: 'INSPECTION_FAILED', stepName: 'Final QC', payload: { reason: 'Burr' }, actor: 'Ann' });
+  const rework = ev({ id: 4, orderId: 1, type: 'REWORK_SENT', payload: { toStepName: 'CNC Finishing' } });
+  const other = ev({ id: 5, orderId: 2, orderCode: 'ORD-2', type: 'STARTED', stepName: 'Packaging', actor: '  ' });
+
+  it('uses timeline wording and merges a failed inspection with its rework', () => {
+    const rows = activityRows([other, rework, failed], 10);
+    expect(rows.map((r) => r.text)).toEqual([
+      'Started Packaging',
+      'Failed inspection — Burr → sent back to CNC Finishing',
+    ]);
+    expect(rows[1]).toMatchObject({ id: 3, orderCode: 'ORD-1', actor: 'Ann' });
+    expect(rows[0].actor).toBe('Unknown');
+  });
+
+  it('caps the rows at the limit', () => {
+    const many = Array.from({ length: 15 }, (_, i) => ev({ id: 20 - i, orderId: i, type: 'CREATED' }));
+    expect(activityRows(many, 10)).toHaveLength(10);
+  });
+
+  it('keeps a lone rework row when its inspection is outside the window', () => {
+    expect(activityRows([rework], 10).map((r) => r.text)).toEqual(['Sent back to CNC Finishing']);
   });
 });

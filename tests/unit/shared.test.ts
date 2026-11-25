@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { normaliseActor } from '@/shared/actor';
-import { formatQty, formatDate, formatDateTime } from '@/shared/format';
+import { formatQty, formatDate, formatDateTime, formatDayMonth } from '@/shared/format';
 
 describe('normaliseActor', () => {
   it('trims', () => expect(normaliseActor('  Ann ')).toBe('Ann'));
@@ -30,5 +30,12 @@ describe('format', () => {
       process.env.TZ = tz;
       expect(formatDate('2026-11-23')).toBe('23 Nov 2026');
     });
+  });
+});
+
+describe('formatDayMonth', () => {
+  it('drops the year and never shifts the day', () => {
+    expect(formatDayMonth('2026-11-23')).toBe('23 Nov');
+    expect(formatDayMonth('2026-01-05T00:00:00Z')).toBe('5 Jan');
   });
 });

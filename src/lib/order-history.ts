@@ -70,6 +70,35 @@ export function describe(e: OrderEvent, next: OrderEvent | undefined): { text: s
   }
 }
 
+export type ActivityRow = { id: number; orderCode: string; text: string; actor: string; at: string };
+
+/**
+ * Dashboard feed rows from events newest-first (as recentActivity returns them), worded exactly
+ * like the order timeline: a failed inspection absorbs the REWORK_SENT recorded for the same
+ * order right after it. Pass a few more events than `limit` so merging still leaves `limit` rows.
+ */
+export function activityRows(newestFirst: OrderEvent[], limit: number): ActivityRow[] {
+  const rows: ActivityRow[] = [];
+  const absorbed = new Set<number>();
+  for (let i = 0; i < newestFirst.length && rows.length < limit; i++) {
+    const e = newestFirst[i];
+    if (absorbed.has(e.id)) continue;
+    // The chronologically next event of the same order sits nearer the top of the list.
+    let next: OrderEvent | undefined;
+    for (let j = i - 1; j >= 0; j--) {
+      if (newestFirst[j].orderId === e.orderId) { next = newestFirst[j]; break; }
+    }
+    const d = describe(e, next);
+    if (d.merged && next) {
+      absorbed.add(next.id);
+      const at = rows.findIndex((r) => r.id === next.id);
+      if (at !== -1) rows.splice(at, 1);
+    }
+    rows.push({ id: e.id, orderCode: e.orderCode, text: d.text, actor: e.actor?.trim() || 'Unknown', at: e.at });
+  }
+  return rows;
+}
+
 /** Decode a route segment; null when it is malformed (e.g. a lone "%"). */
 export function safeDecode(s: string): string | null {
   try { return decodeURIComponent(s); } catch { return null; }

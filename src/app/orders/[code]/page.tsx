@@ -13,7 +13,7 @@ import {
   getBoard, getOrderByCode, getOrderProgress, getStepRecipe, getWorkflow, type OrderCard,
 } from '@/modules/production';
 import { timeline, type OrderEvent } from '@/modules/traceability';
-import { consumptionVisits, describe, safeDecode, type Visit } from './order-history';
+import { consumptionVisits, describe, safeDecode, type Visit } from '@/lib/order-history';
 import { listResources } from '@/modules/inventory';
 import { formatDate, formatDateTime, formatQty } from '@/shared/format';
 import { roundQty } from '@/shared/qty';
