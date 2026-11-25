@@ -50,7 +50,7 @@ export default function DashboardPage() {
     })),
     ...lowStock.map((r) => ({
       key: `stock-${r.id}`, href: `/resources/${r.code}`,
-      text: `${r.name} low: ${formatQty(r.available, r.unit)} available (min ${Number((r.lowStockThreshold ?? 0).toFixed(3))})`,
+      text: `${r.name} low: ${formatQty(r.available, r.unit)} available (min ${formatQty(r.lowStockThreshold ?? 0, r.unit)})`,
       icon: <PackageMinus aria-hidden className="size-4 text-risk" />,
     })),
   ];

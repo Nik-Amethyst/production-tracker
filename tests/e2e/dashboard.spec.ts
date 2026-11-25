@@ -28,14 +28,14 @@ test('WIP chart marks exactly one bottleneck and has a text alternative', async 
 test('attention list names late orders and low stock, each linking to its page', async ({ page }) => {
   await page.goto('/');
   const attention = page.getByRole('list', { name: 'Needs attention' });
-  const argon = attention.getByRole('link', { name: /^Argon gas low: 16\.8 m³ available \(min 20\)$/ });
+  const argon = attention.getByRole('link', { name: /^Argon gas low: 16\.8 m³ available \(min 20 m³\)$/ });
   await expect(argon).toBeVisible();
   await expect(argon).toHaveAttribute('href', /^\/resources\/.+/);
-  const late = attention.getByRole('link', { name: /^ORD-\d{4} late \(due \d{1,2} [A-Z][a-z]{2}\)$/ }).first();
+  const late = attention.getByRole('link', { name: /^ORD-\d{4} late \(due \d{1,2} [A-Z][a-z]{2,3}\)$/ }).first();
   await expect(late).toBeVisible();
   const code = (await late.innerText()).split(' ')[0];
   await expect(late).toHaveAttribute('href', `/orders/${code}`);
-  await expect(attention.getByRole('link', { name: /^ORD-\d{4} at risk \(due \d{1,2} [A-Z][a-z]{2}\)$/ }).first()).toBeVisible();
+  await expect(attention.getByRole('link', { name: /^ORD-\d{4} at risk \(due \d{1,2} [A-Z][a-z]{2,3}\)$/ }).first()).toBeVisible();
 });
 
 test('recent activity shows the 10 newest events in timeline wording', async ({ page }) => {

@@ -79,8 +79,12 @@ function OrderMeta({ order }: { order: OrderCard }) {
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5 tabular-nums">
       <span className="text-foreground">{order.product}</span>
       <span aria-hidden>·</span>
-      <span>Case {order.caseRef}</span>
-      <span aria-hidden>·</span>
+      {order.caseRef.trim() !== '' && (
+        <>
+          <span>Case {order.caseRef}</span>
+          <span aria-hidden>·</span>
+        </>
+      )}
       <span>Qty {order.quantity}</span>
       <span aria-hidden>·</span>
       <span className={cn(due === 'late' && 'text-late', due === 'risk' && 'text-risk')}>

@@ -69,7 +69,10 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           <input type="checkbox" name="late" value="1" defaultChecked={late} className="size-4 accent-primary" />
           Late only
         </label>
-        {atRisk && <input type="hidden" name="atRisk" value="1" />}
+        <label className="flex h-8 items-center gap-2 text-sm">
+          <input type="checkbox" name="atRisk" value="1" defaultChecked={atRisk} className="size-4 accent-primary" />
+          At risk only
+        </label>
         <button type="submit" className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/30">
           Apply
         </button>
@@ -77,7 +80,6 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           Clear
         </Link>
       </form>
-      {atRisk && <p className="mb-2 text-[0.8125rem] text-muted-foreground">Showing at-risk orders only.</p>}
       <p aria-live="polite" className="mb-2 text-[0.8125rem] text-muted-foreground tabular-nums">
         {orders.length} {orders.length === 1 ? 'order' : 'orders'}
       </p>

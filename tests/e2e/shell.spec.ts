@@ -47,6 +47,20 @@ test('New order shows inline errors, then creates an order', async ({ page }) =>
   await expect(page.getByRole('dialog', { name: 'New order' }).getByLabel('Product')).toHaveValue('');
 });
 
+test('an order without a case reference shows no empty "Case" label', async ({ page }) => {
+  await page.getByRole('button', { name: 'New order' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New order' });
+  await dialog.getByLabel('Product').fill('Uncased plate');
+  await dialog.getByRole('button', { name: 'Create order' }).click();
+  await expect(page.getByText('ORD-0016 created')).toBeVisible();
+  await page.goto('/orders/ORD-0016');
+  await expect(page.getByText('Uncased plate').first()).toBeVisible();
+  await expect(page.getByText(/^Case\b/)).toHaveCount(0);
+  // A seeded order with a case reference still shows it.
+  await page.goto('/orders/ORD-0001');
+  await expect(page.getByText('Case CASE-2611-01')).toBeVisible();
+});
+
 test('operator name persists across reloads', async ({ page }) => {
   await page.getByRole('button', { name: /Operator/ }).click();
   const input = page.getByLabel('Operator name');
@@ -70,7 +84,7 @@ test('reset demo data asks for confirmation and restamps the seed time', async (
 
   await expect(page.getByText('Demo data reset')).toBeVisible();
   await expect(since).not.toHaveAttribute('datetime', before!);
-  await expect(since).toContainText(/\d{1,2} \w{3} \d{4}, \d{2}:\d{2}/);
+  await expect(since).toContainText(/\d{1,2} \w{3,4} \d{4}, \d{2}:\d{2}/);
 });
 
 test('unknown routes show the not-found page with a way home', async ({ page }) => {

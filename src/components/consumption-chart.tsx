@@ -18,6 +18,8 @@ const INK = '#1B2430';
 const MUTED = '#5D6774';
 const RULE = '#DEE2E7';
 const SURFACE = '#FFFFFF';
+/** Units counted in whole items (seed: packaging kits, sterilisation cycles): no 0.5 ticks. */
+const INTEGER_UNITS = new Set(['kit', 'cycle']);
 
 /** Daily consumption over a window: a line (small multiples) or bars (resource detail). */
 export function ConsumptionChart({
@@ -32,7 +34,7 @@ export function ConsumptionChart({
     <CartesianGrid key="g" vertical={false} stroke={RULE} strokeDasharray="2 3" />,
     <XAxis key="x" dataKey="label" {...axis} interval="preserveStartEnd" minTickGap={28} />,
     <YAxis key="y" width={36} tickLine={false} axisLine={false} tick={{ fill: MUTED, fontSize: 12 }}
-      allowDecimals domain={[0, max > 0 ? 'auto' : 1]} tickCount={4} />,
+      allowDecimals={!INTEGER_UNITS.has(unit)} domain={[0, max > 0 ? 'auto' : 1]} tickCount={4} />,
     <Tooltip key="t" cursor={{ stroke: RULE }} isAnimationActive={false}
       content={(p: { active?: boolean; payload?: ReadonlyArray<TooltipPayloadEntry> }) => <Tip {...p} unit={unit} />} />,
   ];

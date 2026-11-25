@@ -63,4 +63,21 @@ test('dashboard tiles land on the filtered list', async ({ page }) => {
   await kpis.getByRole('link', { name: /^At risk/ }).click();
   await expect(page).toHaveURL(/status=ACTIVE&atRisk=1/);
   await expect(rows(page).first()).toContainText('At risk');
+  await expect(page.getByLabel('At risk only')).toBeChecked();
+});
+
+test('"At risk only" is a visible filter that can be turned on and off', async ({ page }) => {
+  await page.goto('/orders');
+  const total = await rows(page).count();
+  await page.getByLabel('At risk only').check();
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(page).toHaveURL(/atRisk=1/);
+  const n = await rows(page).count();
+  expect(n).toBeGreaterThan(0);
+  expect(n).toBeLessThan(total);
+  for (const r of await rows(page).all()) await expect(r).toContainText('At risk');
+  await page.getByLabel('At risk only').uncheck();
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(page).not.toHaveURL(/atRisk=1/);
+  await expect(rows(page)).toHaveCount(total);
 });
