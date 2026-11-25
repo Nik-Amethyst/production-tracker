@@ -35,8 +35,8 @@ stock equals the ledger sum. Rationale for each decision: `docs/DECISIONS.md`.
 ## 4. Simplified user manual
 
 1. **New order** (sidebar): enter product, case ref, quantity, priority and due date.
-2. **Production board**: press **Start** on a waiting card. If the step is full or material is
-   short, the button says why.
+2. **Production board**: press **Start** on a waiting card. If the step is full, Start is disabled
+   and says why; if material is short, Start is refused with the exact shortfall.
 3. Press **Complete**, check the actual quantities (pre-filled with plan) and confirm; the order
    moves to the next step.
 4. At **Quality Inspection**, choose **Pass**, or **Fail** with a reason and a rework step.

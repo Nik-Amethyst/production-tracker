@@ -137,8 +137,10 @@ machine constraint. Labour and machine hours are still visible for cost and util
 
 **Context.** The only consumer of the commands is this application's UI.
 
-**Decision.** Mutations are Next.js server actions that validate input with Zod and call the
-module services. The only HTTP endpoint is `GET /api/health` for container health checks.
+**Decision.** Mutations are Next.js server actions. They check ids, call the module services and
+map every outcome (including unexpected throws) to a plain result. The services validate their own
+input: Zod for order creation, explicit checks elsewhere. The only HTTP endpoint is
+`GET /api/health` for container health checks.
 
 **Alternatives.** A REST or tRPC layer in front of the services.
 
