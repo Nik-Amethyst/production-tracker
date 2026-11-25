@@ -44,10 +44,18 @@ function localDay(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+/**
+ * Start of the consumption window: local midnight `days - 1` days before today, i.e. `days` local
+ * calendar days including today. The one definition both consumption queries use.
+ */
+function windowStart(now: Date, days: number): string {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1)).toISOString();
+}
+
 export function getConsumptionByDay(
   db: Db, days: number, now: Date,
 ): { day: string; resourceId: number; quantity: number }[] {
-  const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
+  const cutoff = windowStart(now, days);
   const rows = db.select().from(stockMovements)
     .where(and(eq(stockMovements.type, 'CONSUME'), gte(stockMovements.at, cutoff))).all();
   const acc = new Map<string, { day: string; resourceId: number; quantity: number }>();
@@ -61,11 +69,11 @@ export function getConsumptionByDay(
   return [...acc.values()].sort((a, b) => a.day.localeCompare(b.day) || a.resourceId - b.resourceId);
 }
 
-/** CONSUME totals per resource: all time, and within now − 14×24h (same window as getConsumptionByDay). */
+/** CONSUME totals per resource: all time, and within the last 14 local calendar days (same window as getConsumptionByDay). */
 export function getConsumptionTotals(
   db: Db, now: Date,
 ): { resourceId: number; total: number; last14Days: number }[] {
-  const cutoff = new Date(now.getTime() - 14 * 86_400_000).toISOString();
+  const cutoff = windowStart(now, 14);
   const rows = db.select().from(stockMovements).where(eq(stockMovements.type, 'CONSUME')).all();
   const acc = new Map<number, { resourceId: number; total: number; last14Days: number }>();
   for (const m of rows) {

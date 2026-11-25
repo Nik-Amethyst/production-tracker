@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb, assertStockReconciles } from '../helpers/db';
 import { resources, stockMovements } from '@/shared/db/schema';
 import { runCommand } from '@/shared/db/command';
+import { consumptionSeries } from '@/lib/consumption-series';
 import { ok } from '@/shared/result';
 import type { Db } from '@/shared/db/client';
 import {
@@ -179,5 +180,39 @@ describe('queries', () => {
       { resourceId: P, total: 7.3, last14Days: 3.3 },
       { resourceId: 2, total: 3, last14Days: 0 },
     ]);
+  });
+  describe('14-day window is 14 local calendar days (Asia/Bangkok)', () => {
+    const origTz = process.env.TZ;
+    beforeEach(() => { process.env.TZ = 'Asia/Bangkok'; });
+    afterEach(() => { if (origTz === undefined) delete process.env.TZ; else process.env.TZ = origTz; });
+
+    it('excludes 23:59 on the 15th day back, includes 00:00 on the 14th, in both queries', () => {
+      const now = new Date(2026, 10, 26, 9, 0); // 26 Nov local; window starts 13 Nov 00:00
+      const local = (m: number, d: number, h: number, min: number) => new Date(2026, m, d, h, min).toISOString();
+      db.insert(stockMovements).values([
+        { resourceId: P, type: 'CONSUME', quantity: 4, at: local(10, 12, 23, 59) },
+        { resourceId: P, type: 'CONSUME', quantity: 1, at: local(10, 13, 0, 0) },
+        { resourceId: P, type: 'CONSUME', quantity: 2, at: local(10, 26, 8, 0) },
+      ]).run();
+      const rows = getConsumptionByDay(db, 14, now);
+      expect(rows.map((r) => [r.day, r.quantity])).toEqual([['2026-11-13', 1], ['2026-11-26', 2]]);
+      expect(getConsumptionTotals(db, now).find((t) => t.resourceId === P))
+        .toMatchObject({ total: 7, last14Days: 3 });
+    });
+
+    it('chart series total equals getConsumptionTotals last14Days', () => {
+      const now = new Date(2026, 10, 26, 0, 30);
+      const at = (d: number, h: number) => new Date(2026, 10, d, h).toISOString();
+      db.insert(stockMovements).values([
+        { resourceId: P, type: 'CONSUME', quantity: 0.1, at: at(12, 23) },
+        { resourceId: P, type: 'CONSUME', quantity: 0.2, at: at(13, 0) },
+        { resourceId: P, type: 'CONSUME', quantity: 1.3, at: at(20, 14) },
+        { resourceId: P, type: 'CONSUME', quantity: 0.4, at: at(26, 0) },
+      ]).run();
+      const series = consumptionSeries(getConsumptionByDay(db, 14, now), P, now, 14);
+      const totals = getConsumptionTotals(db, now).find((t) => t.resourceId === P)!;
+      expect(series.total).toBe(totals.last14Days);
+      expect(series.total).toBe(1.9);
+    });
   });
 });
