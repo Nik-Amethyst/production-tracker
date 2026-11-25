@@ -46,3 +46,17 @@ test('recent activity shows the 10 newest events in timeline wording', async ({ 
   await expect(first.getByRole('link', { name: /^ORD-\d{4}$/ })).toBeVisible();
   await expect(first.locator('time')).toHaveCount(1);
 });
+
+test('consumption card shows one titled chart per material with a 14-day total and text alternative', async ({ page }) => {
+  await page.goto('/');
+  const card = page.getByRole('region', { name: 'Consumption last 14 days' });
+  const items = card.getByRole('listitem');
+  await expect(items).toHaveCount(3);
+  for (const name of ['Argon gas', 'Sterile packaging kit', 'Ti-6Al-4V powder']) {
+    const item = items.filter({ has: page.getByRole('heading', { name: new RegExp(`^${name}`) }) });
+    await expect(item.locator('svg.recharts-surface')).toBeVisible();
+    await expect(item.getByText(/in 14 days$/)).toBeVisible();
+    // 14 days + header row, zero-filled.
+    await expect(item.getByRole('table').getByRole('row')).toHaveCount(15);
+  }
+});

@@ -56,3 +56,16 @@ test('unknown resource codes show the not-found page', async ({ page }) => {
     await expect(page).toHaveURL(/\/resources$/);
   }
 });
+
+test('resource detail charts the last 14 days above the ledger, for materials and machines', async ({ page }) => {
+  await page.goto('/resources/TI64');
+  const chart = page.getByRole('region', { name: 'Consumption last 14 days' });
+  await expect(chart.locator('svg.recharts-surface')).toBeVisible();
+  await expect(chart.getByRole('table').getByRole('row')).toHaveCount(15);
+  const y = async (l: string) => (await page.getByRole('heading', { name: l }).boundingBox())!.y;
+  expect(await y('Consumption last 14 days')).toBeLessThan(await y('Ledger'));
+
+  await page.goto('/resources');
+  await page.getByRole('table', { name: 'Machines and labour' }).getByRole('link', { name: /SLM|Selective/ }).first().click();
+  await expect(page.getByRole('region', { name: 'Consumption last 14 days' })).toBeVisible();
+});

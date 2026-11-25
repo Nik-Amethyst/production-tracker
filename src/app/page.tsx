@@ -4,9 +4,11 @@ import type { ReactNode } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { KpiTile } from '@/components/kpi-tile';
 import { WipChart } from '@/components/wip-chart';
+import { ConsumptionChart } from '@/components/consumption-chart';
 import { getDb } from '@/shared/db/client';
 import { getKpis, getWip, listOrders, type OrderCard } from '@/modules/production';
-import { getLowStock } from '@/modules/inventory';
+import { getConsumptionByDay, getLowStock, listResources } from '@/modules/inventory';
+import { consumptionSeries } from '@/lib/consumption-series';
 import { recentActivity } from '@/modules/traceability';
 import { activityRows } from '@/lib/order-history';
 import { formatDateTime, formatDayMonth, formatQty } from '@/shared/format';
@@ -15,6 +17,7 @@ import { cn } from '@/lib/utils';
 export const metadata = { title: 'Dashboard' };
 
 const ACTIVITY_ROWS = 10;
+const CONSUMPTION_DAYS = 14;
 const byDue = (a: OrderCard, b: OrderCard) => a.dueDate.localeCompare(b.dueDate) || a.code.localeCompare(b.code);
 
 type Attention = { key: string; href: string; text: string; icon: ReactNode };
@@ -27,6 +30,10 @@ export default function DashboardPage() {
   const late = listOrders(db, { late: true }, now).sort(byDue);
   const atRisk = listOrders(db, {}, now).filter((o) => o.atRisk && !o.late).sort(byDue);
   const lowStock = getLowStock(db);
+  const consumption = getConsumptionByDay(db, CONSUMPTION_DAYS, now);
+  const materials = listResources(db).filter((r) => r.kind === 'MATERIAL').map((r) => ({
+    resource: r, series: consumptionSeries(consumption, r.id, now, CONSUMPTION_DAYS),
+  }));
   // A merged failed-inspection row swallows its rework event, so read a few extra.
   const activity = activityRows(recentActivity(db, ACTIVITY_ROWS * 2), ACTIVITY_ROWS);
 
@@ -84,6 +91,21 @@ export default function DashboardPage() {
               ))}
             </ul>
           )}
+        </Panel>
+
+        <Panel id="consumption" title="Consumption last 14 days" className="lg:col-span-5"
+          description="Materials used per day, from production consumption.">
+          <ul aria-label="Material consumption" className="grid gap-x-6 gap-y-5 md:grid-cols-3">
+            {materials.map(({ resource: r, series }) => (
+              <li key={r.id}>
+                <h3 className="text-sm font-medium">{r.name} <span className="font-normal text-muted-foreground">({r.unit})</span></h3>
+                <p className="mb-1 text-[0.8125rem] text-muted-foreground tabular-nums">
+                  <span className="font-semibold text-foreground">{formatQty(series.total, r.unit)}</span> in 14 days
+                </p>
+                <ConsumptionChart name={r.name} unit={r.unit} points={series.points} variant="line" />
+              </li>
+            ))}
+          </ul>
         </Panel>
 
         <Panel id="activity" title="Recent activity" className="lg:col-span-5">

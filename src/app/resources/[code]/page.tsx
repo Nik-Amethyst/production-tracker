@@ -3,11 +3,13 @@ import { notFound } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
 import { RestockDialog } from '@/components/restock-dialog';
+import { ConsumptionChart } from '@/components/consumption-chart';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
 import {
-  getConsumptionTotals, getResourceByCode, getResourceLedger, type Movement, type ResourceView,
+  getConsumptionByDay, getConsumptionTotals, getResourceByCode, getResourceLedger, type Movement, type ResourceView,
 } from '@/modules/inventory';
+import { consumptionSeries } from '@/lib/consumption-series';
 import { safeDecode } from '@/lib/order-history';
 import { formatDateTime, formatQty } from '@/shared/format';
 import { cn } from '@/lib/utils';
@@ -43,7 +45,9 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
   if (!resource) notFound();
 
   const ledger = getResourceLedger(db, resource.id);
-  const t = getConsumptionTotals(db, new Date()).find((x) => x.resourceId === resource.id);
+  const now = new Date();
+  const series = consumptionSeries(getConsumptionByDay(db, 14, now), resource.id, now, 14);
+  const t = getConsumptionTotals(db, now).find((x) => x.resourceId === resource.id);
   const isMaterial = resource.kind === 'MATERIAL';
 
   return (
@@ -69,6 +73,18 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
         <section aria-labelledby="summary-h" className="grid gap-3">
           <h2 id="summary-h" className="text-base font-semibold">Summary</h2>
           <Summary resource={resource} total={t?.total ?? 0} last14={t?.last14Days ?? 0} />
+        </section>
+        <section aria-labelledby="consumption-h" className="grid gap-3">
+          <h2 id="consumption-h" className="text-base font-semibold">Consumption last 14 days</h2>
+          {series.total === 0 ? (
+            <p className="rounded-md border border-dashed border-border px-3 py-2.5 text-muted-foreground">
+              No consumption in the last 14 days
+            </p>
+          ) : (
+            <div className="rounded-lg border border-border bg-card p-4">
+              <ConsumptionChart name={resource.name} unit={resource.unit} points={series.points} variant="bar" height={200} />
+            </div>
+          )}
         </section>
         <section aria-labelledby="ledger-h" className="grid gap-3">
           <h2 id="ledger-h" className="text-base font-semibold">Ledger</h2>
