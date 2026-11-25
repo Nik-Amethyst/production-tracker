@@ -73,3 +73,56 @@ test('unknown order code shows the not-found page with a way back', async ({ pag
   await page.getByRole('link', { name: 'Back to orders' }).click();
   await expect(page).toHaveURL(/\/orders$/);
 });
+
+test('a dialog left open across a refresh still submits what it showed and is refused', async ({ page, context }) => {
+  // ORD-0009 is seeded in progress at Post-processing; CNC Finishing (next) has a free slot.
+  const code = 'ORD-0009';
+  await page.goto(`/orders/${code}`);
+  const pageB = await context.newPage();
+  await pageB.goto(`/orders/${code}`);
+
+  await page.getByRole('button', { name: `Complete ${code}` }).click();
+  const dialogA = page.getByRole('dialog', { name: 'Complete Post-processing' });
+  await expect(dialogA).toBeVisible();
+
+  // Someone else completes the step and starts the next one.
+  await pageB.getByRole('button', { name: `Complete ${code}` }).click();
+  await pageB.getByRole('dialog').getByRole('button', { name: 'Complete step' }).click();
+  await expect(pageB.getByText(`${code} step completed`)).toBeVisible();
+  await pageB.getByRole('button', { name: `Start ${code}` }).click();
+  await expect(pageB.getByText(`${code} started`)).toBeVisible();
+  await pageB.close();
+
+  // Page A's background refresh brings the new state in under the open dialog…
+  await expect(page.locator('ol[aria-label="Timeline"]').getByText('Started CNC Finishing'))
+    .toBeVisible({ timeout: 15_000 });
+  // …but the dialog keeps the step and version the operator opened it on.
+  await expect(dialogA).toBeVisible();
+  await dialogA.getByRole('button', { name: 'Complete step' }).click();
+  await expect(page.getByText('This order changed — refreshed.')).toBeVisible();
+  await expect(dialogA).toBeHidden();
+  await expect(page.getByRole('list', { name: 'Timeline' }).getByText('Completed CNC Finishing')).toHaveCount(0);
+});
+
+test('the cancel dialog confirms against the version it opened on', async ({ page, context }) => {
+  const code = 'ORD-0009';
+  await page.goto(`/orders/${code}`);
+  const pageB = await context.newPage();
+  await pageB.goto(`/orders/${code}`);
+
+  await page.getByRole('button', { name: `Cancel ${code}` }).click();
+  const dialogA = page.getByRole('alertdialog');
+  await expect(dialogA).toBeVisible();
+
+  await pageB.getByRole('button', { name: `Complete ${code}` }).click();
+  await pageB.getByRole('dialog').getByRole('button', { name: 'Complete step' }).click();
+  await expect(pageB.getByText(`${code} step completed`)).toBeVisible();
+  await pageB.close();
+
+  await expect(page.locator('ol[aria-label="Timeline"]').getByText('Completed Post-processing'))
+    .toBeVisible({ timeout: 15_000 });
+  await dialogA.getByRole('button', { name: 'Cancel order' }).click();
+  await expect(page.getByText('This order changed — refreshed.')).toBeVisible();
+  await expect(dialogA).toBeHidden();
+  await expect(page.getByTestId('order-status')).not.toHaveText('Cancelled');
+});

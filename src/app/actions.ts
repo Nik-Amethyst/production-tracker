@@ -18,7 +18,10 @@ import { seedDemo } from '@/seed/seed';
 
 export type ActionResult =
   | { ok: true; message: string; code?: string }
-  | { ok: false; error: string; field?: string };
+  | { ok: false; error: string; field?: string; stale?: true };
+
+/** The order changed or disappeared since the page was rendered: the caller's data is out of date. */
+const STALE_CODES = new Set(['STALE_VERSION', 'NOT_FOUND']);
 
 const UNEXPECTED = 'Something went wrong on the server. Try again.';
 
@@ -35,9 +38,11 @@ function run<T>(
   try {
     const r = command();
     if (!r.ok) {
-      return r.error.field === undefined
-        ? { ok: false, error: r.error.message }
-        : { ok: false, error: r.error.message, field: r.error.field };
+      return {
+        ok: false, error: r.error.message,
+        ...(r.error.field === undefined ? {} : { field: r.error.field }),
+        ...(STALE_CODES.has(r.error.code) ? { stale: true as const } : {}),
+      };
     }
     revalidatePath('/', 'layout');
     return { ok: true, ...onOk(r.value) };

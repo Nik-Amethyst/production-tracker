@@ -23,11 +23,14 @@ export function CancelOrderButton({
   const reasonId = useId();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
+  // The version (and stage) the operator confirmed against, fixed when the dialog opens so a background
+  // refresh cannot turn a stale confirmation into a cancel of whatever the order is now.
+  const [seen, setSeen] = useState({ version: order.version, stage: order.stage });
   const [pending, startTransition] = useTransition();
 
   function cancel() {
     startTransition(async () => {
-      const res = await cancelOrderAction(order.id, order.version, reason, operator);
+      const res = await cancelOrderAction(order.id, seen.version, reason, operator);
       if (res.ok) {
         toast.success(res.message);
         setOpen(false);
@@ -35,6 +38,10 @@ export function CancelOrderButton({
         return;
       }
       toast.error(res.error);
+      if (res.stale) {
+        setOpen(false);
+        setReason('');
+      }
       router.refresh();
     });
   }
@@ -43,6 +50,7 @@ export function CancelOrderButton({
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
+        if (next) setSeen({ version: order.version, stage: order.stage });
         setOpen(next);
         if (!next) setReason('');
       }}
@@ -55,7 +63,7 @@ export function CancelOrderButton({
           <AlertDialogTitle>{`Cancel ${order.code}?`}</AlertDialogTitle>
           <AlertDialogDescription>
             The order leaves the line and cannot be restarted.
-            {order.stage === 'IN_PROGRESS' && ' Materials reserved for the current step are released back to stock.'}
+            {seen.stage === 'IN_PROGRESS' && ' Materials reserved for the current step are released back to stock.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="grid gap-1.5">

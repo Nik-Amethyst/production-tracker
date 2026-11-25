@@ -45,46 +45,63 @@ function verb(step: StepDef, mode: Mode): string {
  * card and the order detail page use it the same way.
  */
 export function CompleteDialog(props: CompleteDialogProps) {
-  const { order, step, mode = 'complete', className } = props;
+  const { mode = 'complete', className } = props;
   const [open, setOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
-  const label = verb(step, mode);
+  // What the operator saw when they opened the dialog. AutoRefresh keeps replacing the props
+  // while it is open; submitting the snapshot (not the latest version) is what lets the server
+  // refuse a change made in the meantime instead of silently applying it to a different state.
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const view = snapshot ?? props;
+  const label = verb(props.step, mode);
+  const viewLabel = verb(view.step, mode);
+  const close = () => { setOpen(false); setFormKey((k) => k + 1); };
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (next) setSnapshot(snapshotOf(props));
         setOpen(next);
         if (!next) setFormKey((k) => k + 1); // closing discards edits
       }}
     >
       <DialogTrigger
         render={<Button size="sm" variant={mode === 'fail' ? 'outline' : 'default'} className={className} />}
-        aria-label={`${label} ${order.code}`}
+        aria-label={`${label} ${props.order.code}`}
       >
         {label}
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{`${label} ${step.name}`}</DialogTitle>
+          <DialogTitle>{`${viewLabel} ${view.step.name}`}</DialogTitle>
           <DialogDescription>
-            <span className="font-medium text-foreground">{order.code}</span> · {order.product} · qty {order.quantity}.{' '}
+            <span className="font-medium text-foreground">{view.order.code}</span> · {view.order.product} · qty {view.order.quantity}.{' '}
             {mode === 'fail'
               ? 'Record what the inspection used, then choose where the order goes back to wait.'
               : 'Actual usage starts at the plan; change any line that differed.'}
           </DialogDescription>
         </DialogHeader>
-        <CompleteForm key={formKey} {...props} mode={mode} submitLabel={label}
-          onDone={() => { setOpen(false); setFormKey((k) => k + 1); }} />
+        <CompleteForm key={formKey} order={view.order} step={view.step} resources={view.resources} steps={view.steps} mode={mode} submitLabel={viewLabel} onDone={close} />
       </DialogContent>
     </Dialog>
   );
+}
+
+type Snapshot = Pick<CompleteDialogProps, 'order' | 'step' | 'resources' | 'steps'>;
+
+function snapshotOf({ order, step, resources, steps }: CompleteDialogProps): Snapshot {
+  return {
+    order: { id: order.id, code: order.code, product: order.product, quantity: order.quantity, version: order.version },
+    step: { ...step, recipe: step.recipe.map((r) => ({ ...r })) },
+    resources, steps,
+  };
 }
 
 type Errors = { field?: string; message: string } | null;
 
 function CompleteForm({
   order, step, resources, steps, mode, submitLabel, onDone,
-}: CompleteDialogProps & { mode: Mode; submitLabel: string; onDone: () => void }) {
+}: Snapshot & { mode: Mode; submitLabel: string; onDone: () => void }) {
   const operator = useOperatorName();
   const router = useRouter();
   const uid = useId();
@@ -133,10 +150,12 @@ function CompleteForm({
         setErrors({ field: res.field, message: res.error });
         return;
       }
-      // Rule or conflict (e.g. "This order changed — refreshed."): say so and re-read the board.
-      // The dialog stays open on the fresh data; if the order moved on, its card (and this) goes.
+      // Rule or conflict: say so and re-read the page. When the order changed or vanished
+      // ("This order changed — refreshed.") the snapshot is out of date, so close; reopening
+      // starts from the fresh data. Otherwise (e.g. over available stock) keep the edits.
       setErrors(null);
       toast.error(res.error);
+      if (res.stale) onDone();
       router.refresh();
     });
   }

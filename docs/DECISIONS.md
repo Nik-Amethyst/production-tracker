@@ -170,12 +170,15 @@ identity on every command, which medical device traceability requires.
 **Context.** Several operators may look at the board at once.
 
 **Decision.** Pages refresh after each mutation and re-fetch server data every 10 seconds while
-the tab is visible. Open dialogs and typed values survive the refresh.
+the tab is visible. Open dialogs and typed values survive the refresh; a Complete, Fail or Cancel
+dialog keeps the order version and step it was opened on, so the refresh cannot quietly change
+what the operator is confirming.
 
 **Alternatives.** Websockets or server-sent events.
 
 **Consequences.** Up to 10 seconds of staleness. Conflicting actions are still safe because every
-command checks the order version (R9) and refuses with "This order changed — refreshed."
+command checks the order version the operator acted on (R9) and refuses with "This order changed
+— refreshed."; the dialog then closes and the page reloads its data.
 
 **When we'd revisit.** Many concurrent users, or a need for sub-second updates such as andon
 alerts.
