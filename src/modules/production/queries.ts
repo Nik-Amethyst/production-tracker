@@ -13,7 +13,7 @@ export type OrderCard = {
   stepId: number | null; stepName: string | null; late: boolean; atRisk: boolean;
 };
 export type BoardColumn = { step: StepInfo; inProgress: OrderCard[]; waiting: OrderCard[]; atCapacity: boolean };
-export type OrderFilter = { q?: string; status?: OrderStatus; stepId?: number; priority?: Priority; late?: boolean };
+export type OrderFilter = { q?: string; status?: OrderStatus; stepId?: number; priority?: Priority; late?: boolean; atRisk?: boolean };
 
 type StepRow = typeof steps.$inferSelect;
 
@@ -87,6 +87,7 @@ export function listOrders(db: Db, filter: OrderFilter, now: Date): OrderCard[] 
     .filter((o) => filter.stepId === undefined || o.stepId === filter.stepId)
     .filter((o) => !filter.priority || o.priority === filter.priority)
     .filter((o) => filter.late === undefined || o.late === filter.late)
+    .filter((o) => filter.atRisk === undefined || o.atRisk === filter.atRisk)
     .sort((a, b) => (a.code < b.code ? 1 : a.code > b.code ? -1 : 0));
 }
 

@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
-import { listOrders } from '@/modules/production';
+import { getWorkflow, listOrders, type OrderFilter } from '@/modules/production';
 import { formatDate } from '@/shared/format';
 import { cn } from '@/lib/utils';
 
@@ -12,11 +12,80 @@ export const metadata = { title: 'Orders' };
 
 const th = 'px-3 py-2 text-left font-normal';
 
-export default function OrdersPage() {
-  const orders = listOrders(getDb(), {}, new Date());
+const STATUSES = ['ACTIVE', 'COMPLETED', 'CANCELLED'] as const;
+const PRIORITIES = ['NORMAL', 'URGENT'] as const;
+const STATUS_LABEL = { ACTIVE: 'Active', COMPLETED: 'Completed', CANCELLED: 'Cancelled' } as const;
+const PRIORITY_LABEL = { NORMAL: 'Normal', URGENT: 'Urgent' } as const;
+
+type Params = Record<string, string | string[] | undefined>;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const field = 'h-8 rounded-md border border-input bg-card px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30';
+
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<Params> }) {
+  const sp = await searchParams;
+  const db = getDb();
+  const stepList = getWorkflow(db);
+  const q = one(sp.q)?.trim() || undefined;
+  const status = STATUSES.find((s) => s === one(sp.status));
+  const priority = PRIORITIES.find((p) => p === one(sp.priority));
+  const step = stepList.find((s) => s.code === one(sp.step));
+  const late = one(sp.late) === '1';
+  const atRisk = one(sp.atRisk) === '1';
+  const filter: OrderFilter = {
+    q, status, priority, stepId: step?.id, late: late || undefined, atRisk: atRisk || undefined,
+  };
+  const orders = listOrders(db, filter, new Date());
+  const filtered = Object.values(filter).some((v) => v !== undefined);
   return (
     <>
       <PageHeader title="Orders" description="All orders, newest first." />
+      <form method="get" action="/orders" role="search" aria-label="Filter orders" className="mb-3 flex flex-wrap items-end gap-3">
+        <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
+          Search
+          <input type="search" name="q" defaultValue={q ?? ''} placeholder="Code, product or case" className={cn(field, 'w-56')} />
+        </label>
+        <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
+          Status
+          <select name="status" defaultValue={status ?? ''} className={field}>
+            <option value="">Any</option>
+            {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
+          Step
+          <select name="step" defaultValue={step?.code ?? ''} className={field}>
+            <option value="">Any</option>
+            {stepList.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
+          Priority
+          <select name="priority" defaultValue={priority ?? ''} className={field}>
+            <option value="">Any</option>
+            {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
+          </select>
+        </label>
+        <label className="flex h-8 items-center gap-2 text-sm">
+          <input type="checkbox" name="late" value="1" defaultChecked={late} className="size-4 accent-primary" />
+          Late only
+        </label>
+        {atRisk && <input type="hidden" name="atRisk" value="1" />}
+        <button type="submit" className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/30">
+          Apply
+        </button>
+        <Link href="/orders" className="flex h-8 items-center rounded-sm px-1 text-sm text-muted-foreground underline-offset-3 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">
+          Clear
+        </Link>
+      </form>
+      {atRisk && <p className="mb-2 text-[0.8125rem] text-muted-foreground">Showing at-risk orders only.</p>}
+      <p aria-live="polite" className="mb-2 text-[0.8125rem] text-muted-foreground tabular-nums">
+        {orders.length} {orders.length === 1 ? 'order' : 'orders'}
+      </p>
+      {orders.length === 0 ? (
+        <div className="rounded-lg border border-border bg-card p-6 text-muted-foreground">
+          No orders match these filters{filtered && <> — <Link href="/orders" className="underline underline-offset-3">clear filters</Link></>}
+        </div>
+      ) : (
       <div className="overflow-x-auto rounded-lg border border-border bg-card">
         <table className="w-full min-w-[56rem] text-sm">
           <thead className="border-b border-border text-xs text-muted-foreground">
@@ -72,6 +141,7 @@ export default function OrdersPage() {
           </tbody>
         </table>
       </div>
+      )}
     </>
   );
 }

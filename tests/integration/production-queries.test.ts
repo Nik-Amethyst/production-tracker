@@ -130,6 +130,15 @@ describe('listOrders', () => {
     expect(listOrders(db, { status: 'CANCELLED' }, now).map((o) => o.id)).toEqual([c.id]);
     expect(listOrders(db, { stepId: steps[0].id, status: 'ACTIVE' }, now)).toHaveLength(2);
   });
+
+  it('atRisk keeps only at-risk orders and matches the KPI count', () => {
+    create({ dueDate: '2026-11-26' });
+    create({ dueDate: '2027-06-01' });
+    const risky = listOrders(db, { atRisk: true }, now);
+    expect(risky.length).toBe(getKpis(db, now).atRisk);
+    expect(risky.every((o) => o.atRisk)).toBe(true);
+    expect(listOrders(db, {}, now).length).toBe(2);
+  });
 });
 
 describe('workflow, kpis, wip', () => {

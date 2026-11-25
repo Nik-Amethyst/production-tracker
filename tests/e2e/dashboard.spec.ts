@@ -8,8 +8,8 @@ test.beforeEach(async ({ page }) => {
 test('KPI tiles show the seeded counts and link to their pages', async ({ page }) => {
   await page.goto('/');
   const kpis = page.getByRole('list', { name: 'Key figures' });
-  await expect(kpis.getByRole('link', { name: 'Active 12' })).toHaveAttribute('href', '/orders');
-  await expect(kpis.getByRole('link', { name: 'Completed 2' })).toHaveAttribute('href', '/orders');
+  await expect(kpis.getByRole('link', { name: 'Active 12' })).toHaveAttribute('href', '/orders?status=ACTIVE');
+  await expect(kpis.getByRole('link', { name: 'Completed 2' })).toHaveAttribute('href', '/orders?status=COMPLETED');
   await expect(kpis.getByRole('link', { name: /^Late [1-9]\d*$/ })).toBeVisible();
   await expect(kpis.getByRole('link', { name: /^At risk [1-9]\d*$/ })).toBeVisible();
   await expect(kpis.getByRole('link', { name: /^Low stock [1-9]\d*$/ })).toHaveAttribute('href', '/resources');

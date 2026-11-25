@@ -53,10 +53,10 @@ export default function DashboardPage() {
       <PageHeader title="Dashboard" description="Where the line stands right now, and what needs attention." />
 
       <ul aria-label="Key figures" className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <li><KpiTile label="Active" value={kpis.active} hint="Orders on the line" href="/orders" /></li>
-        <li><KpiTile label="Completed" value={kpis.completed} hint="Finished and shipped" href="/orders" /></li>
-        <li><KpiTile label="Late" value={kpis.late} hint="Past their due date" href="/orders" tone="late" /></li>
-        <li><KpiTile label="At risk" value={kpis.atRisk} hint="Due before they can finish" href="/orders" tone="risk" /></li>
+        <li><KpiTile label="Active" value={kpis.active} hint="Orders on the line" href="/orders?status=ACTIVE" /></li>
+        <li><KpiTile label="Completed" value={kpis.completed} hint="Finished and shipped" href="/orders?status=COMPLETED" /></li>
+        <li><KpiTile label="Late" value={kpis.late} hint="Past their due date" href="/orders?late=1" tone="late" /></li>
+        <li><KpiTile label="At risk" value={kpis.atRisk} hint="Due before they can finish" href="/orders?status=ACTIVE&atRisk=1" tone="risk" /></li>
         <li><KpiTile label="Low stock" value={lowStock.length} hint="Materials below minimum" href="/resources" tone="risk" /></li>
       </ul>
 
