@@ -52,12 +52,18 @@ function setStock(tx: Tx, id: number, patch: { onHand?: number; reserved?: numbe
 }
 
 function applyRelease(tx: Tx, views: ResourceView[], lines: Line[], ref: MovementRef) {
+  // Over-release and unknown ids are programming errors: throw so the caller's transaction rolls back.
   for (const l of merge(lines)) {
     const r = views.find((v) => v.id === l.resourceId);
-    if (!r || r.kind !== 'MATERIAL' || l.quantity <= 0) continue;
-    setStock(tx, r.id, { reserved: Math.max(0, roundQty(r.reserved - l.quantity)) });
+    if (!r) throw new Error(`release: unknown resource ${l.resourceId}`);
+    if (r.kind !== 'MATERIAL' || l.quantity <= 0) continue;
+    const next = roundQty(r.reserved - l.quantity);
+    if (next < 0) {
+      throw new Error(`release: ${r.name} over-released (reserved ${r.reserved}, releasing ${l.quantity})`);
+    }
+    setStock(tx, r.id, { reserved: next });
     move(tx, r.id, 'RELEASE', l.quantity, ref);
-    r.reserved = Math.max(0, roundQty(r.reserved - l.quantity));
+    r.reserved = next;
   }
 }
 

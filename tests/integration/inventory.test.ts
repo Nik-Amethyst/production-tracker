@@ -94,6 +94,52 @@ describe('reserve / consume', () => {
   });
 });
 
+describe('contention and invariants', () => {
+  const refB: MovementRef = { ...ref, orderId: 2, orderCode: 'MO-2' };
+  const snapshot = () => ({ m: moves().length, p: powder() });
+
+  it("another order's reservation caps the overrun", () => {
+    restock(db, { resourceId: P, quantity: 5 }, ctx);
+    expect(runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 3 }], ref)).ok).toBe(true);
+    expect(runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 1.9 }], refB)).ok).toBe(true);
+    const own = [{ resourceId: P, quantity: 1.9 }];
+
+    const before = snapshot();
+    const bad = runCommand(db, (tx) => consume(tx, own, [{ resourceId: P, quantity: 2.1 }], refB));
+    expect(!bad.ok && bad.error.code).toBe('OVER_AVAILABLE');
+    expect(snapshot()).toEqual(before);
+    assertStockReconciles(db);
+
+    const good = runCommand(db, (tx) => consume(tx, own, [{ resourceId: P, quantity: 2 }], refB));
+    expect(good.ok).toBe(true);
+    expect(powder().onHand).toBe(3);
+    expect(powder().reserved).toBe(3);
+    expect(powder().reserved).toBeLessThanOrEqual(powder().onHand);
+    assertStockReconciles(db);
+  });
+
+  it('over-release throws and leaves no movement', () => {
+    restock(db, { resourceId: P, quantity: 5 }, ctx);
+    runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 1 }], ref));
+    const before = snapshot();
+    expect(() => runCommand(db, (tx) => { release(tx, [{ resourceId: P, quantity: 1.5 }], ref); return ok(undefined); })).toThrow(/over-released/);
+    expect(() => runCommand(db, (tx) => consume(tx, [{ resourceId: P, quantity: 1.5 }], [], ref))).toThrow(/over-released/);
+    expect(snapshot()).toEqual(before);
+    assertStockReconciles(db);
+  });
+
+  it('unknown id on release paths throws; on reserve/consume actual returns NOT_FOUND', () => {
+    const bad = [{ resourceId: 99, quantity: 1 }];
+    expect(() => runCommand(db, (tx) => { release(tx, bad, ref); return ok(undefined); })).toThrow(/unknown resource/);
+    expect(() => runCommand(db, (tx) => consume(tx, bad, [], ref))).toThrow(/unknown resource/);
+    const r1 = runCommand(db, (tx) => reserve(tx, bad, ref));
+    const r2 = runCommand(db, (tx) => consume(tx, [], bad, ref));
+    expect(!r1.ok && r1.error.code).toBe('NOT_FOUND');
+    expect(!r2.ok && r2.error.code).toBe('NOT_FOUND');
+    expect(moves()).toHaveLength(0);
+  });
+});
+
 describe('queries', () => {
   it('lists, flags low stock, and shows ledger newest first', () => {
     restock(db, { resourceId: P, quantity: 1 }, ctx);
