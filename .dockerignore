@@ -1,0 +1,9 @@
+node_modules
+.next
+data
+.git
+.superpowers
+test-results
+playwright-report
+*.pdf
+docs
