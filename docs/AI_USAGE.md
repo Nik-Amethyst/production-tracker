@@ -1,0 +1,96 @@
+# How AI was used
+
+This prototype was built with AI assistance throughout. This note says which tools were used, how
+the work was organised, what the human decided, how the output was checked, and what has not
+been verified.
+
+## Tools
+
+- **Claude Code** (Anthropic's CLI agent), with **Claude Opus 5.5** as the orchestrating model.
+- **superpowers skill set** for process: brainstorming, writing plans, subagent-driven
+  development, test-driven development, code review requests, and verification before claiming
+  completion.
+- **Subagents**: a fresh implementer subagent per plan task and a separate reviewer subagent per
+  task. The orchestrator chose a model tier per task (a stronger model for domain rules and
+  review, a lighter one for mechanical work).
+- **frontend-design** skill for visual direction (typography, layout, colour) and **dataviz**
+  skill for the WIP and consumption charts.
+- **Playwright** for end-to-end tests and for screenshots that the orchestrator inspected after
+  each UI task.
+
+## How the work flowed
+
+1. **Brainstorming.** The orchestrator questioned the human about scope and constraints, then
+   proposed three approaches (full-stack TypeScript monolith, SPA plus separate API, event-sourced
+   backend) with trade-offs.
+2. **Design document.** The agreed design was written up as
+   [the design spec](superpowers/specs/2026-11-25-manufacturing-tracker-design.md): requirements
+   mapped to a functional specification, goals and anti-goals, domain rules R1–R11, UX, module
+   boundaries, stack, and the seed of this project's [decision log](DECISIONS.md).
+3. **Independent builder check.** A separate reviewer subagent read the design as if it had to
+   build from it, and flagged gaps before planning.
+4. **Plan.** A task-by-task [implementation plan](superpowers/plans/2026-11-25-manufacturing-tracker.md)
+   with files, tests and commit messages per task, ordered so that a smaller version was always
+   shippable.
+5. **Subagent-driven development.** For each task: a fresh implementer subagent (no memory of
+   earlier tasks beyond the brief it was given) wrote tests first for domain and service code,
+   then the implementation, and committed. A separate reviewer subagent checked the diff against
+   the spec and for code quality. Important findings went back to an implementer as a fix round,
+   followed by a review scoped to the fix. Minor findings were logged and deferred. The
+   orchestrator recorded rulings on anything the spec did not settle (several became ADR-13 to
+   ADR-18).
+6. **Verification.** The full test suite and the Playwright journey ran after each UI task, and
+   the orchestrator inspected screenshots of every screen.
+
+## What the human decided
+
+- Approved the design document and the stack.
+- Asked whether the system should be microservices, and chose a modular monolith after the
+  trade-off was laid out (ADR-11).
+- Compressed the schedule to a four-day build followed by a refinement window.
+- Chose which questions to put to the client.
+- Owns the repository and hosting decisions (GitHub repository, Railway account and cost). The AI
+  did not push code or deploy.
+
+The AI drafted the design, the plan, the code, the tests and these documents. Within the design
+the human delegated technical choices such as exact styling, seed data and folder layout.
+
+## How the output was checked
+
+- **Tests first** for domain rules and services. At the time of writing: 145 Vitest unit and
+  integration tests and 32 Playwright end-to-end tests, all passing locally.
+- **The stock invariant.** Integration tests assert after each scenario that cached balances equal
+  the sum of the ledger and that `reserved ≤ onHand`, including contention between two orders.
+- **Per-task review** by a reviewer that had not written the code.
+- **Browser checks** through Playwright, plus screenshots read by the orchestrator.
+- **Lint-enforced module boundaries** (ESLint `no-restricted-imports`) and strict TypeScript.
+
+### Defects that review caught
+
+These were found by the reviewer subagent, not by the implementer's own tests:
+
+- **Timestamps rendered in UTC.** The formatting helper ignored the local-timezone ruling, and its
+  test locked in UTC. Fixed and recorded as ADR-13.
+- **Inventory release clamped instead of failing.** Releasing more than was reserved was silently
+  clamped to zero, and unknown resource ids were ignored, so a bug could make the ledger drift
+  from the balances. Now throws and rolls back (ADR-17); contention tests added.
+- **Order detail crashed on malformed event payloads.** Payload lines were rendered without
+  validation and the timeline had no fallback for unknown event types. Now validated, with a
+  default branch (ADR-18).
+- **Consumption totals disagreed between pages.** Totals used a rolling 14 × 24 h window while
+  charts showed 14 calendar days. Both now use one window (ADR-16).
+
+## Known limitations
+
+- **Docker image and CI not yet executed.** Docker is not installed on the build machine, and the
+  repository has not been pushed, so the Dockerfile and the GitHub Actions workflow (which builds
+  the image and checks `/api/health`) have not run yet. The standalone server they package was
+  exercised locally by the e2e suite.
+- **Not yet hosted.** The hosted deploy waits on the account owner's approval.
+- **No authentication.** The operator name is self-declared (ADR-7).
+- **Single instance.** SQLite in one container; no horizontal scaling (ADR-2).
+- **Deferred minor findings.** Review logged a number of minor issues (for example, comma decimal
+  input gives a generic error; some edge cases lack tests). They were triaged as not affecting the
+  core rules and left for the refinement window.
+- **AI-reviewed code.** Every task was reviewed, but the per-task reviewer was another AI agent.
+  Passing review and tests reduces risk; it does not replace a human reading the code.
