@@ -1,0 +1,75 @@
+import { expect, test, type Page } from '@playwright/test';
+import { resetDemo } from './helpers';
+
+test.beforeEach(async ({ page }) => {
+  await resetDemo(page);
+});
+
+/** Open the reworked seeded order via its "Rework ×1" mark in the list. */
+async function openReworked(page: Page): Promise<string> {
+  await page.goto('/orders');
+  const row = page.getByRole('row').filter({ hasText: 'Rework ×1' }).first();
+  const code = (await row.getByRole('link').first().innerText()).trim();
+  await row.getByRole('link').first().click();
+  await expect(page.getByRole('heading', { level: 1, name: code })).toBeVisible();
+  return code;
+}
+
+test('lists the 15 seeded orders and opens a detail page', async ({ page }) => {
+  await page.goto('/orders');
+  const rows = page.getByRole('row');
+  await expect(rows).toHaveCount(16); // header + 15
+  await expect(page.getByRole('columnheader', { name: 'Due date' })).toBeVisible();
+  const link = rows.nth(1).getByRole('link').first();
+  const code = (await link.innerText()).trim();
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/orders/${code}$`));
+  await expect(page.getByRole('heading', { level: 1, name: code })).toBeVisible();
+});
+
+test('reworked order shows ×2 on the stepper and the failed inspection with its reason', async ({ page }) => {
+  await openReworked(page);
+  const stepper = page.getByRole('list', { name: 'Progress' });
+  await expect(stepper.getByRole('listitem')).toHaveCount(7);
+  // The rework target and the steps redone after it were all visited twice.
+  await expect(stepper.getByRole('listitem').filter({ hasText: '3D Printing (SLM)' }).getByText('×2')).toBeVisible();
+  await expect(stepper.getByRole('listitem').filter({ hasText: 'Design Review' }).getByText('×2')).toHaveCount(0);
+
+  const timeline = page.getByRole('list', { name: 'Timeline' });
+  await expect(timeline.getByText(/Failed inspection — Porosity found in CT scan → sent back to 3D Printing \(SLM\)/)).toBeVisible();
+  await expect(timeline.getByText('Created')).toBeVisible();
+});
+
+test('consumption table groups visits and totals per resource', async ({ page }) => {
+  await openReworked(page);
+  const table = page.getByRole('table', { name: 'Consumption' });
+  await expect(table.getByRole('row').filter({ hasText: 'visit 2' }).first()).toBeVisible();
+  const totals = page.getByRole('table', { name: 'Totals per resource' });
+  const row = totals.getByRole('row').filter({ hasText: 'Ti-6Al-4V powder' });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText(/[+−]?\d/);
+});
+
+test('cancelling an order marks it cancelled and removes the actions', async ({ page }) => {
+  await page.goto('/orders');
+  const row = page.getByRole('row').filter({ hasText: 'Active' }).first();
+  const code = (await row.getByRole('link').first().innerText()).trim();
+  await row.getByRole('link').first().click();
+  await page.getByRole('button', { name: `Cancel ${code}` }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByLabel(/Reason/).fill('Surgery postponed');
+  await dialog.getByRole('button', { name: 'Cancel order' }).click();
+  await expect(page.getByText(`${code} cancelled`)).toBeVisible();
+  await expect(page.getByTestId('order-status')).toHaveText('Cancelled');
+  await expect(page.getByRole('button', { name: `Cancel ${code}` })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: new RegExp(`^(Start|Complete|Pass|Fail) ${code}`) })).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Timeline' }).getByText(/Cancelled — Surgery postponed/)).toBeVisible();
+});
+
+test('unknown order code shows the not-found page with a way back', async ({ page }) => {
+  const res = await page.goto('/orders/ORD-9999');
+  expect(res?.status()).toBe(404);
+  await expect(page.getByRole('heading', { name: 'Order not found' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to orders' }).click();
+  await expect(page).toHaveURL(/\/orders$/);
+});

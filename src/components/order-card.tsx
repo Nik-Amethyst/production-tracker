@@ -93,7 +93,7 @@ export function OrderCardView({ order, step, steps, resources, atCapacity, inPro
   );
 }
 
-function StartButton({
+export function StartButton({
   order, stepName, capacity, atCapacity, inProgressCount,
 }: { order: OrderCard; stepName: string; capacity: number; atCapacity: boolean; inProgressCount: number }) {
   const operator = useOperatorName();
