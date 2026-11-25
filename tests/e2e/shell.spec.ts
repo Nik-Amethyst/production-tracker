@@ -1,0 +1,83 @@
+import { expect, test } from '@playwright/test';
+import { resetDemo } from './helpers';
+
+test.beforeEach(async ({ page }) => {
+  await resetDemo(page);
+});
+
+test('every nav link loads its page and marks itself current', async ({ page }) => {
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  const pages = [
+    ['Production board', '/board'],
+    ['Orders', '/orders'],
+    ['Resources', '/resources'],
+    ['Workflow', '/workflow'],
+    ['Dashboard', '/'],
+  ] as const;
+  for (const [name, path] of pages) {
+    await nav.getByRole('link', { name }).click();
+    await expect(page).toHaveURL(path);
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    await expect(nav.getByRole('link', { name })).toHaveAttribute('aria-current', 'page');
+  }
+});
+
+test('New order shows inline errors, then creates an order', async ({ page }) => {
+  await page.getByRole('button', { name: 'New order' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New order' });
+  await expect(dialog.getByLabel('Quantity')).toHaveValue('1');
+  await expect(dialog.getByLabel('Due date')).not.toHaveValue('');
+
+  await dialog.getByRole('button', { name: 'Create order' }).click();
+  await expect(dialog.getByText('Enter a product')).toBeVisible();
+  await expect(dialog.getByLabel('Product')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+
+  await dialog.getByLabel('Product').fill('Custom mandible plate');
+  await dialog.getByLabel('Case reference').fill('CASE-2291');
+  await dialog.getByLabel('Quantity').fill('2');
+  await dialog.getByLabel('Urgent').check();
+  await dialog.getByRole('button', { name: 'Create order' }).click();
+
+  await expect(page.getByText('ORD-0016 created')).toBeVisible();
+  await expect(dialog).toBeHidden();
+
+  // Reopening shows a fresh form.
+  await page.getByRole('button', { name: 'New order' }).click();
+  await expect(page.getByRole('dialog', { name: 'New order' }).getByLabel('Product')).toHaveValue('');
+});
+
+test('operator name persists across reloads', async ({ page }) => {
+  await page.getByRole('button', { name: /Operator/ }).click();
+  const input = page.getByLabel('Operator name');
+  await input.fill('Ann');
+  await input.press('Enter');
+  await expect(page.getByRole('button', { name: /Operator/ })).toContainText('Ann');
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: /Operator/ })).toContainText('Ann');
+});
+
+test('reset demo data asks for confirmation and restamps the seed time', async ({ page }) => {
+  const since = page.getByTestId('seeded-at');
+  const before = await since.getAttribute('datetime');
+  expect(before).toBeTruthy();
+
+  await page.getByRole('button', { name: 'Reset demo data' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Reset demo data?');
+  await dialog.getByRole('button', { name: 'Reset' }).click();
+
+  await expect(page.getByText('Demo data reset')).toBeVisible();
+  await expect(since).not.toHaveAttribute('datetime', before!);
+  await expect(since).toContainText(/\d{1,2} \w{3} \d{4}, \d{2}:\d{2}/);
+});
+
+test('unknown routes show the not-found page with a way home', async ({ page }) => {
+  const res = await page.goto('/nope');
+  expect(res?.status()).toBe(404);
+  await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to dashboard' }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+});
