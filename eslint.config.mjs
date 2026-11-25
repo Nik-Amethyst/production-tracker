@@ -1,0 +1,61 @@
+import { dirname } from "path";
+import { fileURLToPath } from "url";
+import { FlatCompat } from "@eslint/eslintrc";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+const compat = new FlatCompat({
+  baseDirectory: __dirname,
+});
+
+const deepImportPattern = {
+  group: ["@/modules/*/*", "@/modules/*/**"],
+  message:
+    "Import a module only via its public entry point: '@/modules/<name>' (index.ts), never deep paths.",
+};
+
+const productionBan = {
+  name: "@/modules/production",
+  message:
+    "inventory and traceability must not depend on the production module (dependency direction).",
+};
+
+const eslintConfig = [
+  ...compat.extends("next/core-web-vitals", "next/typescript"),
+  {
+    ignores: [
+      "node_modules/**",
+      ".next/**",
+      "out/**",
+      "build/**",
+      "coverage/**",
+      "next-env.d.ts",
+      "src/components/ui/**",
+    ],
+  },
+  // Module boundary: no deep imports into modules from outside them.
+  {
+    files: ["**/*.{ts,tsx,mjs,js}"],
+    ignores: [
+      "src/seed/**",
+      "tests/**",
+      "src/shared/db/schema.ts",
+    ],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [deepImportPattern] }],
+    },
+  },
+  // inventory / traceability may not import production (also keeps deep-import ban).
+  {
+    files: ["src/modules/inventory/**", "src/modules/traceability/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { paths: [productionBan], patterns: [deepImportPattern] },
+      ],
+    },
+  },
+];
+
+export default eslintConfig;
