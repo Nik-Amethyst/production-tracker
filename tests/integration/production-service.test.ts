@@ -307,6 +307,9 @@ describe('cancelOrder', () => {
     mustOk(cancelOrder(db, { orderId: id, version: 0 }, ctx));
     expect(order(id).status).toBe('CANCELLED');
     expect(movesOf(id)).toHaveLength(0);
+    const ev = events(id).at(-1)!;
+    expect(ev.type).toBe('CANCELLED');
+    expect(ev.payload.releasedReservation).toEqual([]);
     assertStockReconciles(db);
   });
 });

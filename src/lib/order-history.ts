@@ -62,7 +62,7 @@ export function describe(e: OrderEvent, next: OrderEvent | undefined): { text: s
     case 'CANCELLED': {
       const reason = str(p.reason);
       return {
-        text: `Cancelled${reason ? ` — ${reason}` : ''}${p.releasedReservation ? ' (reservation released)' : ''}`,
+        text: `Cancelled${reason ? ` — ${reason}` : ''}${Array.isArray(p.releasedReservation) && p.releasedReservation.length > 0 ? ' (reservation released)' : ''}`,
         merged: false,
       };
     }

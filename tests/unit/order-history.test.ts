@@ -42,6 +42,12 @@ suite('describe', () => {
     expect(describe(ev({ type: 'INSPECTION_FAILED', payload: 'x' as never }), undefined).text).toBe('Failed inspection');
     expect(describe(ev({ type: 'REWORK_SENT', payload: null as never }), undefined).text).toBe('Sent back to an earlier step');
   });
+  it('mentions a released reservation only when something was released', () => {
+    expect(describe(ev({ type: 'CANCELLED', payload: { reason: 'x', releasedReservation: [] } }), undefined).text)
+      .toBe('Cancelled — x');
+    expect(describe(ev({ type: 'CANCELLED', payload: { releasedReservation: [{ resourceId: 1, quantity: 2 }] } }), undefined).text)
+      .toBe('Cancelled (reservation released)');
+  });
   it('merges a failed inspection with the rework that follows', () => {
     const d = describe(
       ev({ type: 'INSPECTION_FAILED', payload: { reason: 'Porosity' } }),
