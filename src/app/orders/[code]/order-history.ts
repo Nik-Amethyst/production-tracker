@@ -1,0 +1,76 @@
+import type { OrderEvent } from '@/modules/traceability';
+
+export type Line = { resourceId: number; resourceName: string; unit: string; planned: number; actual: number };
+export type Visit = { stepId: number; stepName: string; visit: number; failed: boolean; at: string; lines: Line[] };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+export function isLine(v: unknown): v is Line {
+  return isObj(v) && isNum(v.resourceId) && typeof v.resourceName === 'string' && typeof v.unit === 'string'
+    && isNum(v.planned) && isNum(v.actual);
+}
+
+/** Payload lines, with anything malformed dropped rather than crashing the page. */
+export function asLines(payload: unknown): Line[] {
+  if (!isObj(payload) || !Array.isArray(payload.lines)) return [];
+  return payload.lines.filter(isLine);
+}
+
+/** One entry per completed or failed visit, numbered per step (1st time, 2nd time…). */
+export function consumptionVisits(events: OrderEvent[]): Visit[] {
+  const seen = new Map<number, number>();
+  const out: Visit[] = [];
+  for (const e of events) {
+    if ((e.type !== 'COMPLETED_STEP' && e.type !== 'INSPECTION_FAILED') || e.stepId === null) continue;
+    const visit = (seen.get(e.stepId) ?? 0) + 1;
+    seen.set(e.stepId, visit);
+    out.push({
+      stepId: e.stepId, stepName: e.stepName ?? `Step ${e.stepId}`, visit,
+      failed: e.type === 'INSPECTION_FAILED', at: e.at, lines: asLines(e.payload),
+    });
+  }
+  return out;
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+
+/** "FOO_BAR" -> "Foo bar" for event types this page does not know. */
+function readable(type: string): string {
+  const t = String(type).replace(/_/g, ' ').toLowerCase().trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : 'Event';
+}
+
+/** Plain-words timeline entry; INSPECTION_FAILED merges with the REWORK_SENT right after it. */
+export function describe(e: OrderEvent, next: OrderEvent | undefined): { text: string; merged: boolean } {
+  const p: Record<string, unknown> = isObj(e.payload) ? e.payload : {};
+  switch (e.type) {
+    case 'CREATED': return { text: 'Created', merged: false };
+    case 'STARTED': return { text: `Started ${e.stepName ?? 'step'}`, merged: false };
+    case 'COMPLETED_STEP': return { text: `Completed ${e.stepName ?? 'step'}`, merged: false };
+    case 'INSPECTION_FAILED': {
+      const reason = str(p.reason);
+      const np = next?.type === 'REWORK_SENT' && isObj(next.payload) ? next.payload : null;
+      const back = np ? str(np.toStepName) : '';
+      return {
+        text: `Failed inspection${reason ? ` — ${reason}` : ''}${back ? ` → sent back to ${back}` : ''}`,
+        merged: next?.type === 'REWORK_SENT' && back !== '',
+      };
+    }
+    case 'REWORK_SENT': return { text: `Sent back to ${str(p.toStepName) || 'an earlier step'}`, merged: false };
+    case 'FINISHED': return { text: 'Finished', merged: false };
+    case 'CANCELLED': {
+      const reason = str(p.reason);
+      return {
+        text: `Cancelled${reason ? ` — ${reason}` : ''}${p.releasedReservation ? ' (reservation released)' : ''}`,
+        merged: false,
+      };
+    }
+    default: return { text: readable(e.type), merged: false };
+  }
+}
+
+/** Decode a route segment; null when it is malformed (e.g. a lone "%"). */
+export function safeDecode(s: string): string | null {
+  try { return decodeURIComponent(s); } catch { return null; }
+}

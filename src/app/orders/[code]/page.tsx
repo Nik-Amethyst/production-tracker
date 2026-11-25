@@ -13,24 +13,24 @@ import {
   getBoard, getOrderByCode, getOrderProgress, getStepRecipe, getWorkflow, type OrderCard,
 } from '@/modules/production';
 import { timeline, type OrderEvent } from '@/modules/traceability';
+import { consumptionVisits, describe, safeDecode, type Visit } from './order-history';
 import { listResources } from '@/modules/inventory';
 import { formatDate, formatDateTime, formatQty } from '@/shared/format';
 import { roundQty } from '@/shared/qty';
 import { cn } from '@/lib/utils';
 
-type Line = { resourceId: number; resourceName: string; unit: string; planned: number; actual: number };
-type Visit = { stepId: number; stepName: string; visit: number; failed: boolean; at: string; lines: Line[] };
 
 export async function generateMetadata({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
-  return { title: decodeURIComponent(code) };
+  return { title: safeDecode(code) ?? 'Order not found' };
 }
 
 export default async function OrderDetailPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const db = getDb();
   const now = new Date();
-  const order = getOrderByCode(db, decodeURIComponent(code), now);
+  const decoded = safeDecode(code);
+  const order = decoded === null ? null : getOrderByCode(db, decoded, now);
   if (!order) notFound();
 
   const progress = getOrderProgress(db, order.id);
@@ -128,26 +128,6 @@ function Actions({ order }: { order: OrderCard }) {
   );
 }
 
-function asLines(payload: Record<string, unknown>): Line[] {
-  return Array.isArray(payload.lines) ? (payload.lines as Line[]) : [];
-}
-
-/** One entry per completed or failed visit, numbered per step (1st time, 2nd time…). */
-function consumptionVisits(events: OrderEvent[]): Visit[] {
-  const seen = new Map<number, number>();
-  const out: Visit[] = [];
-  for (const e of events) {
-    if ((e.type !== 'COMPLETED_STEP' && e.type !== 'INSPECTION_FAILED') || e.stepId === null) continue;
-    const visit = (seen.get(e.stepId) ?? 0) + 1;
-    seen.set(e.stepId, visit);
-    out.push({
-      stepId: e.stepId, stepName: e.stepName ?? `Step ${e.stepId}`, visit,
-      failed: e.type === 'INSPECTION_FAILED', at: e.at, lines: asLines(e.payload),
-    });
-  }
-  return out;
-}
-
 function variance(planned: number, actual: number, unit: string): { text: string; tone: 'over' | 'none' } {
   const d = roundQty(actual - planned);
   if (d === 0) return { text: `0 ${unit}`, tone: 'none' };
@@ -235,32 +215,6 @@ function Consumption({ visits }: { visits: Visit[] }) {
       </div>
     </div>
   );
-}
-
-function describe(e: OrderEvent, next: OrderEvent | undefined): { text: string; merged: boolean } {
-  const p = e.payload;
-  switch (e.type) {
-    case 'CREATED': return { text: 'Created', merged: false };
-    case 'STARTED': return { text: `Started ${e.stepName ?? 'step'}`, merged: false };
-    case 'COMPLETED_STEP': return { text: `Completed ${e.stepName ?? 'step'}`, merged: false };
-    case 'INSPECTION_FAILED': {
-      const reason = String(p.reason ?? '').trim();
-      const back = next?.type === 'REWORK_SENT' ? String(next.payload.toStepName ?? '') : '';
-      return {
-        text: `Failed inspection${reason ? ` — ${reason}` : ''}${back ? ` → sent back to ${back}` : ''}`,
-        merged: back !== '',
-      };
-    }
-    case 'REWORK_SENT': return { text: `Sent back to ${String(p.toStepName ?? 'an earlier step')}`, merged: false };
-    case 'FINISHED': return { text: 'Finished', merged: false };
-    case 'CANCELLED': {
-      const reason = String(p.reason ?? '').trim();
-      return {
-        text: `Cancelled${reason ? ` — ${reason}` : ''}${p.releasedReservation ? ' (reservation released)' : ''}`,
-        merged: false,
-      };
-    }
-  }
 }
 
 function Timeline({ events }: { events: OrderEvent[] }) {
