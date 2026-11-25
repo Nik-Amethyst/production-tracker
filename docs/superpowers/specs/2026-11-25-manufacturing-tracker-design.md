@@ -245,7 +245,7 @@ Client submission rules (email): (1) source repo link with setup instructions **
 
 The tasks are ordered so a smaller version is always shippable. If time runs short, cut from the bottom.
 
-Schedule: 25 Nov design + plan · 26–27 Nov items 1–2 · 28–29 Nov items 3–6 · 30 Nov items 7 + 9 · 1 Dec items 8, 10–12 · **2 Dec 12:00 code freeze**, final verification, submit well before 18:00.
+Schedule: 25–28 Nov build (items 1–12; feature freeze 28 Nov) · 29–30 Nov refinement from hands-on review · 1 Dec final docs · **2 Dec 12:00 code freeze**, final verification, submit well before 18:00.
 
 1. Domain core and tests (R1–R11, the stock invariant)
 2. Schema, services, seed and reset

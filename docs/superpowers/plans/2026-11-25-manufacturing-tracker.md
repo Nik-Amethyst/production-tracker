@@ -624,15 +624,16 @@ If the user hasn't approved by 1 Dec, skip this task and remove the hosted line 
 
 ---
 
-## Schedule (from spec §13)
+## Schedule (4-day build, then refinement)
 
 | Date | Tasks |
 |---|---|
-| 25 Nov | Plan approved, Task 1 |
-| 26 Nov | Tasks 2–5 |
-| 27 Nov | Tasks 6–8 |
-| 28 Nov | Tasks 9–10 |
-| 29 Nov | Tasks 11–13 |
-| 30 Nov | Tasks 14, 16 |
-| 1 Dec | Tasks 15, 17, 18, 19 |
-| 2 Dec 12:00 | Code freeze → final verification (full test suite, fresh-clone run, read SUMMARY.pdf) → user replies to the client email before 18:00 |
+| 25 Nov | Tasks 1–3 |
+| 26 Nov | Tasks 4–8: core complete |
+| 27 Nov | Tasks 9–13: app usable end-to-end |
+| 28 Nov | Tasks 14, 16, 17, 18, 19 + draft of Task 15: **feature freeze** |
+| 29–30 Nov | Refinement: user walks through as a reviewer → fixes; responsive + accessibility pass; fresh-clone and Docker check; whole-branch review |
+| 1 Dec | Finalise Task 15 docs (SUMMARY.pdf with real screenshots), interview talking points |
+| 2 Dec 12:00 | Code freeze → final verification → user replies to the client email before 18:00 |
+
+Cut order if behind on 28 Nov is unchanged: Task 19, then 18, then 17.
