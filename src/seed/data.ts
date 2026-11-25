@@ -1,0 +1,128 @@
+/**
+ * Demo seed definitions — the single source of truth for the §5.4 workflow.
+ * Also used by tests/helpers/fixtures.ts.
+ */
+
+export type SeedResource = {
+  code: string; name: string; kind: 'MATERIAL' | 'MACHINE' | 'LABOUR'; unit: string;
+  initialStock: number | null; lowStockThreshold: number | null;
+};
+
+export const RESOURCES: readonly SeedResource[] = [
+  { code: 'TI64', name: 'Ti-6Al-4V powder', kind: 'MATERIAL', unit: 'kg', initialStock: 30, lowStockThreshold: 5 },
+  { code: 'ARGON', name: 'Argon gas', kind: 'MATERIAL', unit: 'm³', initialStock: 60, lowStockThreshold: 20 },
+  { code: 'PACK', name: 'Sterile packaging kit', kind: 'MATERIAL', unit: 'kit', initialStock: 40, lowStockThreshold: 10 },
+  { code: 'SLM', name: 'SLM printer', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
+  { code: 'FURNACE', name: 'Heat-treatment furnace', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
+  { code: 'CNC', name: 'CNC machine', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
+  { code: 'CMM', name: 'CMM machine', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
+  { code: 'STERI', name: 'Sterilisation cycle', kind: 'MACHINE', unit: 'cycle', initialStock: null, lowStockThreshold: null },
+  { code: 'ENG', name: 'Design engineer', kind: 'LABOUR', unit: 'h', initialStock: null, lowStockThreshold: null },
+  { code: 'TECH', name: 'Technician', kind: 'LABOUR', unit: 'h', initialStock: null, lowStockThreshold: null },
+  { code: 'QA', name: 'QA inspector', kind: 'LABOUR', unit: 'h', initialStock: null, lowStockThreshold: null },
+];
+
+export type StepCode = 'DESIGN' | 'PRINT' | 'POST' | 'CNC' | 'QC' | 'CLEAN' | 'PACK';
+
+export type SeedStep = {
+  code: StepCode; name: string; capacity: number; isInspection: boolean; description: string;
+  recipe: readonly (readonly [string, number])[];
+  /** Typical duration in hours, used only to space back-dated demo history. */
+  hours: number;
+};
+
+export const STEPS: readonly SeedStep[] = [
+  {
+    code: 'DESIGN', name: 'Design Review', capacity: 3, isInspection: false, hours: 4,
+    description: 'Engineer reviews the patient-specific design against the CT data.',
+    recipe: [['ENG', 1.5]],
+  },
+  {
+    code: 'PRINT', name: '3D Printing (SLM)', capacity: 2, isInspection: false, hours: 14,
+    description: 'Selective laser melting of Ti-6Al-4V powder under argon.',
+    recipe: [['TI64', 0.6], ['ARGON', 2], ['SLM', 6], ['TECH', 0.5]],
+  },
+  {
+    code: 'POST', name: 'Post-processing', capacity: 3, isInspection: false, hours: 8,
+    description: 'Stress relief heat treatment and support removal.',
+    recipe: [['FURNACE', 3], ['TECH', 1]],
+  },
+  {
+    code: 'CNC', name: 'CNC Finishing', capacity: 2, isInspection: false, hours: 5,
+    description: 'Machining of mating surfaces and screw holes to tolerance.',
+    recipe: [['CNC', 1.5], ['TECH', 1]],
+  },
+  {
+    code: 'QC', name: 'Quality Inspection', capacity: 2, isInspection: true, hours: 3,
+    description: 'Dimensional check on the CMM and visual/CT inspection.',
+    recipe: [['CMM', 0.5], ['QA', 1]],
+  },
+  {
+    code: 'CLEAN', name: 'Cleaning & Sterilisation', capacity: 2, isInspection: false, hours: 4,
+    description: 'Ultrasonic cleaning followed by a validated sterilisation cycle.',
+    recipe: [['STERI', 1], ['TECH', 0.5]],
+  },
+  {
+    code: 'PACK', name: 'Packaging & Release', capacity: 3, isInspection: false, hours: 2,
+    description: 'Sterile packaging, labelling and batch release.',
+    recipe: [['PACK', 1], ['TECH', 0.25]],
+  },
+];
+
+export const ACTORS = ['Ploy', 'Arthit', 'Nok', 'Somchai'] as const;
+
+/** Where an order's seeded history stops. */
+export type SeedEnd =
+  | { kind: 'COMPLETED' }
+  | { kind: 'AT'; step: StepCode; stage: 'WAITING' | 'IN_PROGRESS' }
+  | { kind: 'CANCELLED'; step: StepCode; reason: string };
+
+export type SeedOrder = {
+  product: string; caseRef: string; quantity: number; priority: 'NORMAL' | 'URGENT';
+  /** Due date = now's local date + this many days. */
+  dueInDays: number;
+  /** Creation time = (now − 12 days) + this many hours. */
+  createdAtHour: number;
+  end: SeedEnd;
+  /** Fail QC once, sending the order back to this step. */
+  rework?: { to: StepCode; reason: string };
+};
+
+export const REWORK_REASON = 'Porosity found in CT scan';
+
+/** 15 orders, in creation order (ORD-0001 … ORD-0015). */
+export const ORDERS: readonly SeedOrder[] = [
+  { product: 'Cranial plate — left parietal', caseRef: 'CASE-2611-01', quantity: 2, priority: 'NORMAL', dueInDays: -4, createdAtHour: 1, end: { kind: 'COMPLETED' } },
+  { product: 'Mandible reconstruction plate', caseRef: 'CASE-2611-02', quantity: 1, priority: 'NORMAL', dueInDays: -2, createdAtHour: 10, end: { kind: 'COMPLETED' } },
+  {
+    product: 'Acetabular cup', caseRef: 'CASE-2611-03', quantity: 2, priority: 'URGENT', dueInDays: 3, createdAtHour: 20,
+    end: { kind: 'AT', step: 'CNC', stage: 'WAITING' }, rework: { to: 'PRINT', reason: REWORK_REASON },
+  },
+  {
+    product: 'Patient-specific knee cutting guide', caseRef: 'CASE-2611-04', quantity: 2, priority: 'NORMAL', dueInDays: 4, createdAtHour: 36,
+    end: { kind: 'CANCELLED', step: 'PRINT', reason: 'Surgery postponed — surgeon requested a revised plan' },
+  },
+  { product: 'Orbital floor implant', caseRef: 'CASE-2611-05', quantity: 1, priority: 'NORMAL', dueInDays: 1, createdAtHour: 60, end: { kind: 'AT', step: 'PACK', stage: 'WAITING' } },
+  { product: 'Spinal cage L4–L5', caseRef: 'CASE-2611-06', quantity: 3, priority: 'NORMAL', dueInDays: 2, createdAtHour: 80, end: { kind: 'AT', step: 'CLEAN', stage: 'IN_PROGRESS' } },
+  { product: 'Zygomatic implant', caseRef: 'CASE-2611-07', quantity: 1, priority: 'NORMAL', dueInDays: -1, createdAtHour: 100, end: { kind: 'AT', step: 'QC', stage: 'WAITING' } },
+  { product: 'Tibial plateau plate', caseRef: 'CASE-2611-08', quantity: 3, priority: 'NORMAL', dueInDays: 5, createdAtHour: 130, end: { kind: 'AT', step: 'CNC', stage: 'IN_PROGRESS' } },
+  { product: 'Cranial plate — right frontal', caseRef: 'CASE-2611-09', quantity: 1, priority: 'NORMAL', dueInDays: 6, createdAtHour: 160, end: { kind: 'AT', step: 'POST', stage: 'IN_PROGRESS' } },
+  { product: 'Sternal reconstruction plate', caseRef: 'CASE-2611-10', quantity: 2, priority: 'NORMAL', dueInDays: 7, createdAtHour: 180, end: { kind: 'AT', step: 'POST', stage: 'WAITING' } },
+  { product: 'Spinal cage C5–C6', caseRef: 'CASE-2611-11', quantity: 2, priority: 'URGENT', dueInDays: 1, createdAtHour: 200, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },
+  { product: 'Glenoid component', caseRef: 'CASE-2611-12', quantity: 1, priority: 'NORMAL', dueInDays: 8, createdAtHour: 220, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },
+  { product: 'Hemipelvis reconstruction implant', caseRef: 'CASE-2611-13', quantity: 1, priority: 'NORMAL', dueInDays: 10, createdAtHour: 240, end: { kind: 'AT', step: 'PRINT', stage: 'WAITING' } },
+  { product: 'Mandibular condyle prosthesis', caseRef: 'CASE-2611-14', quantity: 1, priority: 'URGENT', dueInDays: 6, createdAtHour: 262, end: { kind: 'AT', step: 'DESIGN', stage: 'IN_PROGRESS' } },
+  { product: 'Talus replacement', caseRef: 'CASE-2611-15', quantity: 1, priority: 'NORMAL', dueInDays: 12, createdAtHour: 276, end: { kind: 'AT', step: 'DESIGN', stage: 'WAITING' } },
+];
+
+/**
+ * Actual quantity used per unit, deterministic from the order index, so planned-vs-actual
+ * variance shows up on a few steps (e.g. powder 0.65 kg vs 0.6 planned).
+ */
+export function actualPerUnit(orderIndex: number, step: StepCode, resource: string, planned: number): number {
+  if (step === 'PRINT' && resource === 'TI64' && orderIndex % 3 === 0) return 0.65;
+  if (step === 'PRINT' && resource === 'ARGON' && orderIndex % 4 === 1) return 2.2;
+  if (step === 'PRINT' && resource === 'SLM' && orderIndex % 4 === 2) return 6.5;
+  if (step === 'POST' && resource === 'TECH' && orderIndex % 3 === 1) return 1.25;
+  return planned;
+}
