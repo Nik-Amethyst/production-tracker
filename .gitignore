@@ -1,0 +1,7 @@
+*.pdf
+!docs/**/*.pdf
+node_modules/
+.next/
+data/
+.env*
+.DS_Store
