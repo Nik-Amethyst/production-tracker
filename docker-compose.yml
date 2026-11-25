@@ -1,11 +1,16 @@
 services:
   app:
     build: .
+    init: true
     ports:
       - "3000:3000"
     volumes:
       - app-data:/data
     restart: unless-stopped
+    # The image re-seeds demo data on every start (SEED_MODE=always). To keep your data in the
+    # volume across restarts, seed only when the database is empty:
+    # environment:
+    #   SEED_MODE: if-empty
 
 volumes:
   app-data:

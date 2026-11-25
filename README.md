@@ -22,7 +22,14 @@ More screens: [production board](docs/screenshots/board.png) ·
 docker compose up --build
 ```
 
-Then open http://localhost:3000. Data lives in the `app-data` volume.
+Then open http://localhost:3000. The container re-seeds the demo data on every start
+(`SEED_MODE=always`), so the `app-data` volume only keeps your changes between restarts if you set
+`SEED_MODE=if-empty` — uncomment the `environment:` lines in `docker-compose.yml`:
+
+```yaml
+    environment:
+      SEED_MODE: if-empty
+```
 
 **Node 20:**
 
@@ -31,10 +38,10 @@ npm ci
 npm run dev
 ```
 
-Then open http://localhost:3000. The database (`./data/app.db`) is created, migrated and seeded on
-startup. No environment variables are required. Optional: `DB_PATH`, `SEED_MODE`, `PORT`.
+Then open http://localhost:3000. The database (`./data/app.db`) is created and migrated on startup
+and seeded on the first start (it keeps your data after that). No environment variables are required. Optional: `DB_PATH`, `SEED_MODE`, `PORT`.
 
-Demo data resets on container start; use **Reset demo data** in the sidebar any time.
+Use **Reset demo data** in the sidebar any time to start over.
 
 ## Test
 
