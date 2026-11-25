@@ -1,0 +1,65 @@
+import { err, ok, type Result } from '@/shared/result';
+import { roundQty } from '@/shared/qty';
+
+export type ResourceKind = 'MATERIAL' | 'MACHINE' | 'LABOUR';
+export type Line = { resourceId: number; quantity: number };
+export type MovementRef = {
+  orderId: number;
+  orderCode: string;
+  stepId: number;
+  actor: string | null;
+  at: string;
+};
+export type ResourceView = {
+  id: number;
+  code: string;
+  name: string;
+  kind: ResourceKind;
+  unit: string;
+  onHand: number;
+  reserved: number;
+  available: number;
+  lowStockThreshold: number | null;
+  isLow: boolean;
+};
+
+function sumByResource(lines: Line[]): Map<number, number> {
+  const m = new Map<number, number>();
+  for (const l of lines) m.set(l.resourceId, roundQty((m.get(l.resourceId) ?? 0) + l.quantity));
+  return m;
+}
+
+export function checkCanReserve(resources: ResourceView[], lines: Line[]): Result<void> {
+  for (const [id, need] of sumByResource(lines)) {
+    const r = resources.find((x) => x.id === id);
+    if (!r) return err('NOT_FOUND', `Resource ${id} not found`);
+    if (r.kind !== 'MATERIAL') continue;
+    if (need > r.available) {
+      return err('INSUFFICIENT_STOCK', `${r.name}: need ${need} ${r.unit}, available ${r.available} ${r.unit}`);
+    }
+  }
+  return ok(undefined);
+}
+
+export function checkCanConsume(
+  resources: ResourceView[],
+  ownReserved: Line[],
+  actual: Line[],
+): Result<void> {
+  for (const l of actual) {
+    if (!Number.isFinite(l.quantity) || l.quantity < 0) {
+      return err('INVALID_INPUT', 'Actual quantity must be a number of 0 or more', 'quantity');
+    }
+  }
+  const own = sumByResource(ownReserved);
+  for (const [id, used] of sumByResource(actual)) {
+    const r = resources.find((x) => x.id === id);
+    if (!r) return err('NOT_FOUND', `Resource ${id} not found`);
+    if (r.kind !== 'MATERIAL') continue;
+    const allowed = roundQty(r.available + (own.get(id) ?? 0));
+    if (used > allowed) {
+      return err('OVER_AVAILABLE', `${r.name}: used ${used} ${r.unit}, only ${allowed} ${r.unit} available`);
+    }
+  }
+  return ok(undefined);
+}

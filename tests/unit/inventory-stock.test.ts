@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { checkCanConsume, checkCanReserve, type ResourceView } from '@/modules/inventory';
+
+const powder: ResourceView = {
+  id: 1, code: 'TI64', name: 'Ti-6Al-4V powder', kind: 'MATERIAL', unit: 'kg',
+  onHand: 5, reserved: 3.9, available: 1.1, lowStockThreshold: null, isLow: false,
+};
+const tech: ResourceView = {
+  id: 2, code: 'TECH', name: 'Technician', kind: 'LABOUR', unit: 'h',
+  onHand: 0, reserved: 0, available: 0, lowStockThreshold: null, isLow: false,
+};
+const res = [powder, tech];
+
+describe('checkCanReserve', () => {
+  it('reports shortfall with exact copy', () => {
+    const r = checkCanReserve(res, [{ resourceId: 1, quantity: 2.4 }]);
+    expect(r).toEqual({
+      ok: false,
+      error: { code: 'INSUFFICIENT_STOCK', message: 'Ti-6Al-4V powder: need 2.4 kg, available 1.1 kg' },
+    });
+  });
+  it('allows exactly covered quantity', () => {
+    expect(checkCanReserve(res, [{ resourceId: 1, quantity: 1.1 }]).ok).toBe(true);
+  });
+  it('never blocks labour', () => {
+    expect(checkCanReserve(res, [{ resourceId: 2, quantity: 999 }]).ok).toBe(true);
+  });
+  it('unknown resource is NOT_FOUND', () => {
+    const r = checkCanReserve(res, [{ resourceId: 99, quantity: 1 }]);
+    expect(!r.ok && r.error.code).toBe('NOT_FOUND');
+  });
+});
+
+describe('checkCanConsume', () => {
+  const own = [{ resourceId: 1, quantity: 1 }];
+  it('allows own reservation plus available', () => {
+    expect(checkCanConsume(res, own, [{ resourceId: 1, quantity: 2.1 }]).ok).toBe(true);
+  });
+  it('rejects beyond that', () => {
+    const r = checkCanConsume(res, own, [{ resourceId: 1, quantity: 2.2 }]);
+    expect(!r.ok && r.error.code).toBe('OVER_AVAILABLE');
+  });
+  it('rejects negative and NaN', () => {
+    for (const q of [-1, NaN]) {
+      const r = checkCanConsume(res, [], [{ resourceId: 1, quantity: q }]);
+      expect(!r.ok && r.error.code).toBe('INVALID_INPUT');
+    }
+  });
+});

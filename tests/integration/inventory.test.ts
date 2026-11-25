@@ -1,0 +1,121 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { createTestDb, assertStockReconciles } from '../helpers/db';
+import { resources, stockMovements } from '@/shared/db/schema';
+import { runCommand } from '@/shared/db/command';
+import { ok } from '@/shared/result';
+import type { Db } from '@/shared/db/client';
+import {
+  consume, getConsumptionByDay, getResourceByCode, getResourceLedger, getLowStock,
+  listResources, release, reserve, restock, type MovementRef,
+} from '@/modules/inventory';
+
+let db: Db;
+const ctx = { actor: 'alice', now: new Date('2026-03-10T10:00:00.000Z') };
+const ref: MovementRef = { orderId: 1, orderCode: 'MO-1', stepId: 1, actor: 'alice', at: '2026-03-10T10:00:00.000Z' };
+const P = 1;
+
+beforeEach(() => {
+  db = createTestDb();
+  db.insert(resources).values([
+    { code: 'POWDER', name: 'Powder', kind: 'MATERIAL', unit: 'kg', lowStockThreshold: 2 },
+    { code: 'TECH', name: 'Technician', kind: 'LABOUR', unit: 'h' },
+  ]).run();
+});
+
+const moves = () => db.select().from(stockMovements).all();
+const powder = () => getResourceByCode(db, 'POWDER')!;
+
+describe('restock', () => {
+  it('adds stock and writes one RESTOCK movement', () => {
+    expect(restock(db, { resourceId: P, quantity: 10 }, ctx).ok).toBe(true);
+    expect(powder().onHand).toBe(10);
+    expect(moves().map((m) => m.type)).toEqual(['RESTOCK']);
+    assertStockReconciles(db);
+  });
+  it('rejects 0 and negative', () => {
+    for (const q of [0, -5]) {
+      const r = restock(db, { resourceId: P, quantity: q }, ctx);
+      expect(!r.ok && r.error.code).toBe('INVALID_INPUT');
+      expect(!r.ok && r.error.field).toBe('quantity');
+    }
+    expect(moves()).toHaveLength(0);
+  });
+  it('rejects non-material and unknown', () => {
+    expect(restock(db, { resourceId: 2, quantity: 1 }, ctx).ok).toBe(false);
+    const r = restock(db, { resourceId: 99, quantity: 1 }, ctx);
+    expect(!r.ok && r.error.code).toBe('NOT_FOUND');
+  });
+});
+
+describe('reserve / consume', () => {
+  it('reserve then consume with overrun', () => {
+    restock(db, { resourceId: P, quantity: 10 }, ctx);
+    expect(runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 1.1 }], ref)).ok).toBe(true);
+    expect(powder().reserved).toBe(1.1);
+    const r = runCommand(db, (tx) =>
+      consume(tx, [{ resourceId: P, quantity: 1.1 }], [{ resourceId: P, quantity: 1.3 }], ref));
+    expect(r.ok).toBe(true);
+    expect(powder().onHand).toBe(8.7);
+    expect(powder().reserved).toBe(0);
+    assertStockReconciles(db);
+  });
+  it('consume writes labour CONSUME without touching stock', () => {
+    runCommand(db, (tx) => { consume(tx, [], [{ resourceId: 2, quantity: 3 }], ref); return ok(undefined); });
+    expect(moves().map((m) => [m.type, m.quantity])).toEqual([['CONSUME', 3]]);
+    expect(db.select().from(resources).where(eq(resources.id, 2)).get()!.onHand).toBe(0);
+  });
+  it('release returns reservation', () => {
+    restock(db, { resourceId: P, quantity: 5 }, ctx);
+    runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 2 }], ref));
+    runCommand(db, (tx) => { release(tx, [{ resourceId: P, quantity: 2 }], ref); return ok(undefined); });
+    expect(powder().reserved).toBe(0);
+    assertStockReconciles(db);
+  });
+  it('does not drift on repeated 0.1 reservations', () => {
+    restock(db, { resourceId: P, quantity: 0.3 }, ctx);
+    for (let i = 0; i < 3; i++) {
+      expect(runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 0.1 }], ref)).ok).toBe(true);
+    }
+    const r = runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 0.001 }], ref));
+    expect(!r.ok && r.error.code).toBe('INSUFFICIENT_STOCK');
+    for (let i = 0; i < 3; i++) {
+      const c = runCommand(db, (tx) =>
+        consume(tx, [{ resourceId: P, quantity: 0.1 }], [{ resourceId: P, quantity: 0.1 }], ref));
+      expect(c.ok).toBe(true);
+    }
+    expect(powder().onHand).toBe(0);
+    assertStockReconciles(db);
+  });
+  it('failing reserve leaves no movement', () => {
+    const r = runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 1 }], ref));
+    expect(r.ok).toBe(false);
+    expect(moves()).toHaveLength(0);
+  });
+});
+
+describe('queries', () => {
+  it('lists, flags low stock, and shows ledger newest first', () => {
+    restock(db, { resourceId: P, quantity: 1 }, ctx);
+    restock(db, { resourceId: P, quantity: 0.5, note: 'x' }, { ...ctx, now: new Date('2026-03-11T10:00:00.000Z') });
+    expect(listResources(db).map((r) => r.code)).toEqual(['POWDER', 'TECH']);
+    expect(getLowStock(db).map((r) => r.code)).toEqual(['POWDER']);
+    const l = getResourceLedger(db, P);
+    expect(l.map((m) => m.quantity)).toEqual([0.5, 1]);
+    expect(l[0].note).toBe('x');
+  });
+  it('groups consumption by local day within window', () => {
+    const now = new Date('2026-03-20T12:00:00');
+    const at = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
+    db.insert(stockMovements).values([
+      { resourceId: P, type: 'CONSUME', quantity: 1, at: at(1) },
+      { resourceId: P, type: 'CONSUME', quantity: 2, at: at(1) },
+      { resourceId: P, type: 'CONSUME', quantity: 4, at: at(15) },
+      { resourceId: P, type: 'RESTOCK', quantity: 9, at: at(1) },
+    ]).run();
+    const rows = getConsumptionByDay(db, 14, now);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ resourceId: P, quantity: 3 });
+    expect(rows[0].day).toMatch(/^2026-03-19$/);
+  });
+});

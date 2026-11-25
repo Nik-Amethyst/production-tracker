@@ -1,0 +1,62 @@
+import { and, desc, eq, gte } from 'drizzle-orm';
+import { resources, stockMovements } from './schema';
+import { roundQty } from '@/shared/qty';
+import type { Db } from '@/shared/db/client';
+import { toView } from './service';
+import type { ResourceView } from './domain/stock';
+
+export type Movement = {
+  id: number;
+  type: 'RESERVE' | 'RELEASE' | 'CONSUME' | 'RESTOCK' | 'ADJUST';
+  quantity: number;
+  orderId: number | null;
+  orderCode: string | null;
+  stepId: number | null;
+  actor: string | null;
+  note: string | null;
+  at: string;
+};
+
+const KIND_ORDER: Record<string, number> = { MATERIAL: 0, MACHINE: 1, LABOUR: 2 };
+
+export function listResources(db: Db): ResourceView[] {
+  return db.select().from(resources).all().map(toView).sort(
+    (a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9) || a.name.localeCompare(b.name),
+  );
+}
+
+export function getResourceByCode(db: Db, code: string): ResourceView | null {
+  const r = db.select().from(resources).where(eq(resources.code, code)).get();
+  return r ? toView(r) : null;
+}
+
+export function getResourceLedger(db: Db, resourceId: number, limit = 100): Movement[] {
+  return db.select().from(stockMovements).where(eq(stockMovements.resourceId, resourceId))
+    .orderBy(desc(stockMovements.at), desc(stockMovements.id)).limit(limit).all() as Movement[];
+}
+
+export function getLowStock(db: Db): ResourceView[] {
+  return listResources(db).filter((r) => r.isLow);
+}
+
+function localDay(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+export function getConsumptionByDay(
+  db: Db, days: number, now: Date,
+): { day: string; resourceId: number; quantity: number }[] {
+  const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
+  const rows = db.select().from(stockMovements)
+    .where(and(eq(stockMovements.type, 'CONSUME'), gte(stockMovements.at, cutoff))).all();
+  const acc = new Map<string, { day: string; resourceId: number; quantity: number }>();
+  for (const m of rows) {
+    const day = localDay(new Date(m.at));
+    const key = `${day}|${m.resourceId}`;
+    const e = acc.get(key) ?? { day, resourceId: m.resourceId, quantity: 0 };
+    e.quantity = roundQty(e.quantity + m.quantity);
+    acc.set(key, e);
+  }
+  return [...acc.values()].sort((a, b) => a.day.localeCompare(b.day) || a.resourceId - b.resourceId);
+}
