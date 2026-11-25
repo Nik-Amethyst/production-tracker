@@ -1,14 +1,16 @@
 # Production Tracker
 
 A manufacturing order tracker for an implant production line. It follows each order through its
-workflow steps, reserves and consumes inventory (raw materials, consumables) as steps complete, and
-records a traceability trail of who did what and which lots went into which order. A dashboard shows
-KPIs, work in progress, late or blocked orders, and recent activity. This is a prototype backed by a
-local SQLite file.
+workflow steps, reserves material when a step starts and records actual consumption when it
+completes, and keeps an append-only trail of every order change and stock movement (who, what,
+when). A dashboard shows KPIs, work in progress per step, late and at-risk orders, low stock and
+recent activity. This is a prototype backed by a local SQLite file.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
-_Screenshot placeholder: `docs/screenshots/dashboard.png` will be added later._
+More screens: [production board](docs/screenshots/board.png) ·
+[order detail with a rework loop](docs/screenshots/order-detail.png) ·
+[resources](docs/screenshots/resources.png).
 
 ## Run
 
@@ -55,7 +57,7 @@ src/
   modules/
     production/   orders, workflow steps and status rules
     inventory/    resources, stock levels, reservations, restock
-    traceability/ event ledger and lot/operator trail
+    traceability/ append-only order event log
   shared/         DB client, formatting, common helpers
   seed/           demo data
 drizzle/          SQL migrations
@@ -64,5 +66,10 @@ tests/            unit, integration and e2e tests
 
 ## Docs
 
-See `docs/` for the design spec and implementation plan (`docs/superpowers/`), plus `DECISIONS.md`,
-`AI_USAGE.md` and `SUMMARY.md` (some of these are still being written).
+- [One-page summary](docs/SUMMARY.md) ([PDF](docs/SUMMARY.pdf)): requirements, functional
+  specification, design, user manual. Regenerate the PDF with `npm run docs:summary`.
+- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-18.
+- [AI usage](docs/AI_USAGE.md): how AI tools were used, what the human decided, how output was
+  checked, known limitations.
+- [Design spec](docs/superpowers/specs/2026-11-25-manufacturing-tracker-design.md) and
+  [implementation plan](docs/superpowers/plans/2026-11-25-manufacturing-tracker.md).
