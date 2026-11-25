@@ -214,6 +214,7 @@ describe('complete rules', () => {
     ['duplicate line', (p: Line[]) => [...p, p[0]]],
     ['negative', (p: Line[]) => p.map((l, i) => (i === 0 ? { ...l, quantity: -1 } : l))],
     ['NaN', (p: Line[]) => p.map((l, i) => (i === 0 ? { ...l, quantity: NaN } : l))],
+    ['over 1,000,000', (p: Line[]) => p.map((l, i) => (i === 0 ? { ...l, quantity: 1_000_001 } : l))],
   ])('rejects actuals with %s as INVALID_INPUT', (_name, mutate) => {
     const id = create();
     advanceTo(id, 1);
@@ -269,6 +270,36 @@ describe('failInspection', () => {
     expect(!r2.ok && r2.error.code).toBe('INVALID_REWORK_TARGET');
     expect(order(q).stage).toBe('IN_PROGRESS');
     assertStockReconciles(db);
+  });
+});
+
+describe('free-text limits', () => {
+  it('refuses a fail reason over 500 characters, with no side effects', () => {
+    const id = create();
+    advanceTo(id, 4);
+    mustOk(start(id));
+    const before = order(id);
+    const r = failInspection(db, {
+      orderId: id, version: before.version, actuals: planned(id), reworkStepId: steps[1].id, reason: 'x'.repeat(501),
+    }, ctx);
+    expect(!r.ok && r.error).toEqual({
+      code: 'INVALID_INPUT', message: 'Reason must be 500 characters or fewer', field: 'reason',
+    });
+    expect(order(id)).toEqual(before);
+    const okR = failInspection(db, {
+      orderId: id, version: before.version, actuals: planned(id), reworkStepId: steps[1].id, reason: 'x'.repeat(500),
+    }, ctx);
+    expect(okR.ok).toBe(true);
+  });
+
+  it('refuses a cancel reason over 500 characters', () => {
+    const id = create();
+    const r = cancelOrder(db, { orderId: id, version: 0, reason: 'y'.repeat(501) }, ctx);
+    expect(!r.ok && r.error).toEqual({
+      code: 'INVALID_INPUT', message: 'Reason must be 500 characters or fewer', field: 'reason',
+    });
+    expect(order(id).status).toBe('ACTIVE');
+    mustOk(cancelOrder(db, { orderId: id, version: 0, reason: 'y'.repeat(500) }, ctx));
   });
 });
 

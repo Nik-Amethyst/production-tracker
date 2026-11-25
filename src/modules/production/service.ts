@@ -2,6 +2,7 @@ import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { err, ok, type Result } from '@/shared/result';
 import { roundQty } from '@/shared/qty';
+import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT, tooLong } from '@/shared/limits';
 import { normaliseActor } from '@/shared/actor';
 import { runCommand } from '@/shared/db/command';
 import type { Db, Tx } from '@/shared/db/client';
@@ -19,6 +20,7 @@ import {
 export type Ctx = { actor: string | null; now: Date };
 
 const STALE = 'This order changed — refreshed.';
+const REASON_TOO_LONG = `Reason must be ${MAX_TEXT} characters or fewer`;
 const NOT_FOUND = 'Order not found — it may have been reset.';
 
 // ---------- create input ----------
@@ -115,7 +117,7 @@ function materialReservation(tx: Tx, step: StepDef, quantity: number): Line[] {
   return lines.filter((l) => views.find((v) => v.id === l.resourceId)?.kind === 'MATERIAL');
 }
 
-/** actuals must cover exactly the step's recipe resources, once each, finite and >= 0. */
+/** actuals must cover exactly the step's recipe resources, once each, finite, 0..MAX_QTY. */
 function validateActuals(step: StepDef, actuals: unknown): Result<Line[]> {
   const bad = err('INVALID_INPUT', `Enter an actual quantity of 0 or more for each resource of ${step.name}`, 'actuals');
   if (!Array.isArray(actuals) || actuals.length !== step.recipe.length) return bad;
@@ -127,6 +129,7 @@ function validateActuals(step: StepDef, actuals: unknown): Result<Line[]> {
     const q = a?.quantity;
     if (typeof id !== 'number' || !expected.has(id) || seen.has(id)) return bad;
     if (typeof q !== 'number' || !Number.isFinite(q) || q < 0) return bad;
+    if (q > MAX_QTY) return err('INVALID_INPUT', `Actual quantities must be ${MAX_QTY_TEXT} or less`, 'actuals');
     seen.add(id);
     out.push({ resourceId: id, quantity: roundQty(q) });
   }
@@ -236,6 +239,7 @@ export function failInspection(
     if (!l.ok) return l;
     const { order, steps: all, step } = l.value;
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+    if (tooLong(reason)) return err('INVALID_INPUT', REASON_TOO_LONG, 'reason');
     const d = decideFail(order, all, input.reworkStepId, reason);
     if (!d.ok) return d;
     const target = all.find((s) => s.id === d.value.reworkStepId)!;
@@ -262,12 +266,13 @@ export function cancelOrder(
     const { order, step } = l.value;
     const d = decideCancel(order);
     if (!d.ok) return d;
+    const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+    if (tooLong(reason)) return err('INVALID_INPUT', REASON_TOO_LONG, 'reason');
     let released: Line[] = [];
     if (d.value.wasInProgress && step) {
       released = materialReservation(tx, step, order.quantity);
       release(tx, released, refOf(order, step.id, ctx));
     }
-    const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     record(tx, [event(order, 'CANCELLED', step ?? null, ctx, { reason, releasedReservation: released })]);
     const saved = saveOrder(tx, order, ctx, { status: 'CANCELLED', stage: null });
     if (!saved.ok) return saved;

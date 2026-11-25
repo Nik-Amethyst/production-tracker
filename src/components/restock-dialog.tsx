@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { formatQty } from '@/shared/format';
+import { roundQty } from '@/shared/qty';
 import { useOperatorName } from './operator-name';
 
 type Resource = { id: number; name: string; unit: string };
@@ -60,7 +61,7 @@ function RestockForm({ resource, onDone }: { resource: Resource; onDone: () => v
     const raw = String(data.get('quantity') ?? '').trim();
     const quantity = raw === '' ? NaN : Number(raw);
     const note = String(data.get('note') ?? '');
-    if (!Number.isFinite(quantity) || quantity <= 0) {
+    if (!Number.isFinite(quantity) || roundQty(quantity) <= 0) {
       setError({ field: 'quantity', message: 'Quantity must be greater than 0' });
       (form.elements.namedItem('quantity') as HTMLElement | null)?.focus();
       return;

@@ -2,6 +2,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { resources, stockMovements } from './schema';
 import { err, ok, type Result } from '@/shared/result';
 import { roundQty } from '@/shared/qty';
+import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT, tooLong } from '@/shared/limits';
 import { runCommand } from '@/shared/db/command';
 import type { Db, Tx } from '@/shared/db/client';
 import {
@@ -109,9 +110,13 @@ export function restock(
   ctx: { actor: string | null; now: Date },
 ): Result<void> {
   return runCommand(db, (tx) => {
-    if (!Number.isFinite(input.quantity) || input.quantity <= 0) {
+    if (!Number.isFinite(input.quantity) || roundQty(input.quantity) <= 0) {
       return err('INVALID_INPUT', 'Quantity must be greater than 0', 'quantity');
     }
+    if (input.quantity > MAX_QTY) {
+      return err('INVALID_INPUT', `Quantity must be ${MAX_QTY_TEXT} or less`, 'quantity');
+    }
+    if (tooLong(input.note)) return err('INVALID_INPUT', `Note must be ${MAX_TEXT} characters or fewer`, 'note');
     const [r] = getResourcesByIds(tx, [input.resourceId]);
     if (!r) return err('NOT_FOUND', `Resource ${input.resourceId} not found`);
     if (r.kind !== 'MATERIAL') return err('INVALID_INPUT', `${r.name} is not a stock material`, 'resourceId');

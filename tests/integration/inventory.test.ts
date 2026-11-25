@@ -42,6 +42,27 @@ describe('restock', () => {
     }
     expect(moves()).toHaveLength(0);
   });
+  it('rejects a quantity that rounds to 0, and anything over 1,000,000 (incl. Infinity)', () => {
+    for (const q of [0.0004, 1_000_000.5, Infinity, NaN]) {
+      const r = restock(db, { resourceId: P, quantity: q }, ctx);
+      expect(!r.ok && r.error.code, String(q)).toBe('INVALID_INPUT');
+      expect(!r.ok && r.error.field).toBe('quantity');
+    }
+    const big = restock(db, { resourceId: P, quantity: 2_000_000 }, ctx);
+    expect(!big.ok && big.error.message).toBe('Quantity must be 1,000,000 or less');
+    expect(moves()).toHaveLength(0);
+    expect(restock(db, { resourceId: P, quantity: 1_000_000 }, ctx).ok).toBe(true);
+    expect(restock(db, { resourceId: P, quantity: 0.0005 }, ctx).ok).toBe(true);
+    expect(moves().map((m) => m.quantity)).toEqual([1_000_000, 0.001]);
+  });
+  it('caps the note at 500 characters', () => {
+    const r = restock(db, { resourceId: P, quantity: 1, note: 'x'.repeat(501) }, ctx);
+    expect(!r.ok && r.error).toEqual({
+      code: 'INVALID_INPUT', message: 'Note must be 500 characters or fewer', field: 'note',
+    });
+    expect(moves()).toHaveLength(0);
+    expect(restock(db, { resourceId: P, quantity: 1, note: 'x'.repeat(500) }, ctx).ok).toBe(true);
+  });
   it('rejects non-material and unknown', () => {
     expect(restock(db, { resourceId: 2, quantity: 1 }, ctx).ok).toBe(false);
     const r = restock(db, { resourceId: 99, quantity: 1 }, ctx);
