@@ -2,8 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openDb, type Db } from '@/shared/db/client';
 import { orderEvents, orders, stockMovements } from '@/shared/db/schema';
 import { assertStockReconciles, createTestDb } from '../helpers/db';
-import { bootstrap, getSeededAt, isEmpty, seedDemo } from '@/seed/seed';
-import { createOrder, getBoard, getKpis, getOrderProgress, listOrders } from '@/modules/production';
+import { bootstrap, getSeededAt, insertDefinitions, isEmpty, seedDemo } from '@/seed/seed';
+import { sql } from 'drizzle-orm';
+import {
+  cancelOrder, createOrder, getBoard, getKpis, getOrderProgress, listOrders, startStep,
+} from '@/modules/production';
 import { eventsOfType, timeline } from '@/modules/traceability';
 import { getResourceByCode, getLowStock } from '@/modules/inventory';
 
@@ -123,14 +126,32 @@ describe('seedDemo idempotence and bootstrap', () => {
     moves: d.select().from(stockMovements).all().length,
   });
 
+  // Content, not ids: ids keep counting up across reseeds (see the next test).
+  const content = (d: Db) => listOrders(d, {}, now)
+    .map((o) => [o.code, o.product, o.status, o.stepName, o.stage, o.reworkCount, o.version]);
+  const ledger = (d: Db) => d.select().from(stockMovements).all()
+    .map((m) => [m.type, m.quantity, m.orderCode, m.actor, m.at]);
+
   it('is deterministic and does not duplicate when run twice', () => {
     seedDemo(db, now);
     const first = counts(db);
-    const firstOrders = listOrders(db, {}, now).map((o) => [o.code, o.status, o.stepId, o.stage]);
+    const firstOrders = content(db);
+    const firstLedger = ledger(db);
     seedDemo(db, now);
     expect(counts(db)).toEqual(first);
-    expect(listOrders(db, {}, now).map((o) => [o.code, o.status, o.stepId, o.stage])).toEqual(firstOrders);
+    expect(content(db)).toEqual(firstOrders);
+    expect(ledger(db)).toEqual(firstLedger);
     assertStockReconciles(db);
+  });
+
+  it('never reuses row ids after a reseed, so a stale tab gets NOT_FOUND', () => {
+    seedDemo(db, now);
+    const oldIds = db.select({ id: orders.id }).from(orders).all().map((r) => r.id);
+    seedDemo(db, now);
+    const newIds = db.select({ id: orders.id }).from(orders).all().map((r) => r.id);
+    expect(Math.min(...newIds)).toBeGreaterThan(Math.max(...oldIds));
+    const stale = startStep(db, { orderId: oldIds[oldIds.length - 1], version: 0 }, { actor: 'x', now });
+    expect(!stale.ok && stale.error.code).toBe('NOT_FOUND');
   });
 
   it('isEmpty is true before seeding and false after', () => {
@@ -138,6 +159,47 @@ describe('seedDemo idempotence and bootstrap', () => {
     expect(getSeededAt(db)).toBeNull();
     seedDemo(db, now);
     expect(isEmpty(db)).toBe(false);
+  });
+
+  it('isEmpty treats a database without seeded_at as not seeded, even with a workflow in it', () => {
+    insertDefinitions(db);
+    expect(isEmpty(db)).toBe(true);
+  });
+
+  it('a seed that fails midway leaves the previous data and seeded_at untouched', () => {
+    seedDemo(db, now);
+    const before = { counts: counts(db), orders: content(db), ledger: ledger(db), seededAt: getSeededAt(db) };
+    // Make one history command blow up deep into the reseed (after wipe, definitions, opening stock
+    // and several orders' history).
+    db.run(sql`CREATE TEMP TRIGGER boom BEFORE INSERT ON order_events
+      WHEN NEW.order_code = 'ORD-0008' AND NEW.type = 'STARTED'
+      BEGIN SELECT RAISE(ABORT, 'injected seed failure'); END`);
+    expect(() => seedDemo(db, new Date(now.getTime() + 3_600_000))).toThrow(/injected seed failure/);
+    db.run(sql`DROP TRIGGER boom`);
+    expect(counts(db)).toEqual(before.counts);
+    expect(content(db)).toEqual(before.orders);
+    expect(ledger(db)).toEqual(before.ledger);
+    expect(getSeededAt(db)).toBe(before.seededAt);
+    expect(isEmpty(db)).toBe(false);
+    assertStockReconciles(db);
+  });
+
+  it('a rule violation inside the seed transaction still rolls back only that command', () => {
+    seedDemo(db, now);
+    const ord = listOrders(db, {}, now).find((o) => o.status === 'ACTIVE')!;
+    const before = counts(db);
+    db.transaction(() => {
+      const r = startStep(db, { orderId: ord.id, version: ord.version + 99 }, { actor: 'x', now });
+      expect(!r.ok && r.error.code).toBe('STALE_VERSION');
+      const c = createOrder(db, {
+        product: 'In outer tx', caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-31',
+      }, { actor: 'x', now });
+      expect(c.ok).toBe(true);
+      // A failing command after a successful one: its own writes roll back, the earlier ones stay.
+      const bad = cancelOrder(db, { orderId: ord.id, version: ord.version + 99 }, { actor: 'x', now });
+      expect(bad.ok).toBe(false);
+    });
+    expect(counts(db)).toEqual({ ...before, orders: before.orders + 1, events: before.events + 1 });
   });
 
   it("bootstrap 'if-empty' migrates and seeds a fresh db, then leaves it alone", () => {

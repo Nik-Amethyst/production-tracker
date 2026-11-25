@@ -6,7 +6,7 @@
  * every stock movement go through the public commands with a back-dated ctx.now, so the ledger,
  * stock caches and event log are consistent by construction.
  */
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
   appMeta, orderEvents, orders, recipeLines, resources, stockMovements, steps as stepsTable,
@@ -115,21 +115,28 @@ function plan(start: number, now: Date): Planned[] {
 // ---------- seed ----------
 
 function wipe(db: Db): void {
-  db.transaction((tx) => {
-    tx.delete(orderEvents).run();
-    tx.delete(stockMovements).run();
-    tx.delete(orders).run();
-    tx.delete(recipeLines).run();
-    tx.delete(stepsTable).run();
-    tx.delete(resources).run();
-    tx.delete(appMeta).run();
-    // Restart autoincrement ids so a reseed is identical to a fresh seed.
-    tx.run(sql`DELETE FROM sqlite_sequence`);
-  });
+  db.delete(orderEvents).run();
+  db.delete(stockMovements).run();
+  db.delete(orders).run();
+  db.delete(recipeLines).run();
+  db.delete(stepsTable).run();
+  db.delete(resources).run();
+  db.delete(appMeta).run();
+  // sqlite_sequence is deliberately kept: ids are never reused after a reset, so a stale tab
+  // acting on an old order id gets "Order not found" instead of hitting a different new order.
 }
 
-/** Wipe all module tables + app_meta, then seed definitions, stock and 12 days of order history. */
+/**
+ * Wipe all module tables + app_meta, then seed definitions, stock and 12 days of order history —
+ * all in one transaction, so a failure anywhere leaves the previous data (and seeded_at) intact.
+ * The commands' own transactions nest inside it as savepoints (better-sqlite3), so a refused
+ * command still rolls back only itself.
+ */
 export function seedDemo(db: Db, now: Date): void {
+  db.transaction(() => seedInTransaction(db, now));
+}
+
+function seedInTransaction(db: Db, now: Date): void {
   wipe(db);
   const defs = insertDefinitions(db);
   const start = now.getTime() - HISTORY_DAYS * HOUR * 24;
@@ -183,15 +190,16 @@ export function seedDemo(db: Db, now: Date): void {
   db.insert(appMeta).values({ key: SEEDED_AT, value: now.toISOString() }).run();
 }
 
+/** Not seeded yet: seeded_at is written last, in the same transaction as everything else. */
 export function isEmpty(db: Db): boolean {
-  return db.select({ id: stepsTable.id }).from(stepsTable).limit(1).all().length === 0;
+  return getSeededAt(db) === null;
 }
 
 export function getSeededAt(db: Db): string | null {
   return db.select().from(appMeta).where(eq(appMeta.key, SEEDED_AT)).get()?.value ?? null;
 }
 
-/** Run migrations, then seed when mode is 'always' or the database has no workflow yet. */
+/** Run migrations, then seed when mode is 'always' or the database was never (fully) seeded. */
 export function bootstrap(db: Db, mode: 'if-empty' | 'always', now: Date): void {
   runMigrations(db);
   if (mode === 'always' || isEmpty(db)) seedDemo(db, now);
