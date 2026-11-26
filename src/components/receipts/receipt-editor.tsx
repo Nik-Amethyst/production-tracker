@@ -1,0 +1,260 @@
+'use client';
+
+import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { Plus, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { cancelReceiptAction, postReceiptAction, previewLinesAction, saveReceiptAction } from '@/app/receipts/actions';
+import { useOperatorName } from '@/components/operator-name';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { formatQty } from '@/shared/format';
+
+export type MaterialOption = {
+  id: number; label: string; unit: string; uomId: number; uoms: { id: number; code: string }[];
+};
+export type DraftValue = {
+  supplier: string; supplierRef: string; receivedDate: string; note: string;
+  lines: { resourceId: number; quantity: number; uomId: number; lot: string }[];
+};
+
+type Line = { key: number; resourceId: string; qty: string; uomId: string; lot: string };
+
+const selectClass = 'h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
+const th = 'px-3 py-2 text-left font-normal';
+
+/**
+ * The draft receipt editor. Edits stay in local state until Save or Post, which write the whole
+ * receipt against the version this editor loaded with; the page remounts it (key = version) after
+ * a refresh. The stock quantity beside each line comes from the server's `convert`, so the preview
+ * always follows the same rule as posting.
+ */
+export function ReceiptEditor({
+  id, code, version, initial, materials,
+}: { id: number; code: string; version: number; initial: DraftValue; materials: MaterialOption[] }) {
+  const router = useRouter();
+  const operator = useOperatorName();
+  const uid = useId();
+  const counter = useRef(0);
+  const [supplier, setSupplier] = useState(initial.supplier);
+  const [supplierRef, setSupplierRef] = useState(initial.supplierRef);
+  const [receivedDate, setReceivedDate] = useState(initial.receivedDate);
+  const [note, setNote] = useState(initial.note);
+  const [lines, setLines] = useState<Line[]>(() => initial.lines.map((l) => ({
+    key: ++counter.current, resourceId: String(l.resourceId), qty: String(l.quantity), uomId: String(l.uomId), lot: l.lot,
+  })));
+  const [error, setError] = useState<{ field?: string; message: string } | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [confirmPost, setConfirmPost] = useState(false);
+  const [preview, setPreview] = useState<{ sig: string; stock: (number | null)[] } | null>(null);
+
+  const material = (rid: string) => materials.find((m) => String(m.id) === rid);
+  const sig = JSON.stringify(lines.map((l) => [l.resourceId, l.uomId, l.qty]));
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(async () => {
+      const stock = await previewLinesAction(lines.map((l) => ({ resourceId: l.resourceId, uomId: l.uomId, quantity: l.qty })));
+      if (live) setPreview({ sig, stock });
+    }, 150);
+    return () => { live = false; clearTimeout(t); };
+    // `lines` is captured through `sig`, which changes exactly when the previewed fields do.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig]);
+  const stockOf = (i: number): number | null | undefined => (preview?.sig === sig ? preview.stock[i] : undefined);
+
+  const patch = (key: number, f: (l: Line) => Line) => setLines((all) => all.map((l) => (l.key === key ? f(l) : l)));
+  const body = () => ({
+    supplier, supplierRef, receivedDate, note,
+    lines: lines.map((l) => ({ resourceId: l.resourceId, quantity: l.qty, uomId: l.uomId, lot: l.lot })),
+  });
+
+  function finish(res: Awaited<ReturnType<typeof saveReceiptAction>>, done: () => void) {
+    if (res.ok) {
+      toast.success(res.message);
+      done();
+      router.refresh();
+      return;
+    }
+    if (res.stale) {
+      toast.error(res.error);
+      setConfirmPost(false);
+      router.refresh();
+      return;
+    }
+    setConfirmPost(false);
+    setError({ field: res.field, message: res.error });
+  }
+
+  const save = () => { setError(null); startTransition(async () => finish(await saveReceiptAction(id, version, body(), operator), () => {})); };
+  const post = () => { setError(null); startTransition(async () => finish(await postReceiptAction(id, version, body(), operator), () => setConfirmPost(false))); };
+  const cancel = () => startTransition(async () => finish(await cancelReceiptAction(id, version, operator), () => {}));
+
+  const headerErr = (f: string) => (error?.field === f ? error.message : undefined);
+  const hdr = (f: string) => (error?.field === f ? { 'aria-invalid': true as const, 'aria-describedby': `${uid}-${f}-error` } : {});
+  const lineFields = ['resourceId', 'quantity', 'uomId', 'lot', 'lines'];
+  const lineError = error && (!error.field || lineFields.includes(error.field)) ? error.message : null;
+
+  const changes = lines.map((l, i) => ({ l, m: material(l.resourceId), stock: stockOf(i) }));
+
+  return (
+    <div className="grid max-w-4xl gap-8">
+      <section aria-labelledby={`${uid}-details`} className="grid gap-3">
+        <h2 id={`${uid}-details`} className="text-base font-semibold">Details</h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid content-start gap-1.5">
+            <Label htmlFor={`${uid}-supplier`}>Supplier</Label>
+            <Input id={`${uid}-supplier`} value={supplier} maxLength={80} autoComplete="off" {...hdr('supplier')}
+              onChange={(e) => setSupplier(e.currentTarget.value)} />
+            {headerErr('supplier') && <p id={`${uid}-supplier-error`} className="text-[0.8125rem] text-destructive">{headerErr('supplier')}</p>}
+          </div>
+          <div className="grid content-start gap-1.5">
+            <Label htmlFor={`${uid}-ref`}>Supplier reference <span className="font-normal text-muted-foreground">optional</span></Label>
+            <Input id={`${uid}-ref`} value={supplierRef} maxLength={40} autoComplete="off" {...hdr('supplierRef')}
+              onChange={(e) => setSupplierRef(e.currentTarget.value)} />
+            {headerErr('supplierRef') && <p id={`${uid}-supplierRef-error`} className="text-[0.8125rem] text-destructive">{headerErr('supplierRef')}</p>}
+          </div>
+          <div className="grid content-start gap-1.5">
+            <Label htmlFor={`${uid}-date`}>Date received</Label>
+            <Input id={`${uid}-date`} type="date" value={receivedDate} {...hdr('receivedDate')}
+              onChange={(e) => setReceivedDate(e.currentTarget.value)} />
+            {headerErr('receivedDate') && <p id={`${uid}-receivedDate-error`} className="text-[0.8125rem] text-destructive">{headerErr('receivedDate')}</p>}
+          </div>
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor={`${uid}-note`}>Note <span className="font-normal text-muted-foreground">optional</span></Label>
+          <Textarea id={`${uid}-note`} rows={2} value={note} {...hdr('note')} onChange={(e) => setNote(e.currentTarget.value)} />
+          {headerErr('note') && <p id={`${uid}-note-error`} className="text-[0.8125rem] text-destructive">{headerErr('note')}</p>}
+        </div>
+      </section>
+
+      <section aria-labelledby={`${uid}-lines`} className="grid gap-3">
+        <h2 id={`${uid}-lines`} className="text-base font-semibold">Lines</h2>
+        <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
+          <table aria-label="Receipt lines" className="w-full min-w-[46rem] text-sm">
+            <thead className="border-b border-border text-xs text-muted-foreground">
+              <tr>
+                <th scope="col" className={th}>Material</th>
+                <th scope="col" className={th}>Quantity</th>
+                <th scope="col" className={th}>Unit</th>
+                <th scope="col" className={th}>Lot</th>
+                <th scope="col" className={`${th} text-right`}>Stock quantity</th>
+                <th scope="col" className="w-10 px-3 py-2"><span className="sr-only">Remove</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.length === 0 && (
+                <tr><td colSpan={6} className="px-3 py-4 text-muted-foreground">No lines yet. Add a material.</td></tr>
+              )}
+              {lines.map((l, i) => {
+                const n = i + 1;
+                const m = material(l.resourceId);
+                const stock = stockOf(i);
+                return (
+                  <tr key={l.key} aria-label={`Line ${n}`} className="border-b border-border align-top last:border-0">
+                    <td className="px-3 py-2">
+                      <select aria-label={`Line ${n} material`} className={selectClass} value={l.resourceId}
+                        onChange={(e) => {
+                          const v = e.currentTarget.value;
+                          const next = material(v);
+                          patch(l.key, (x) => ({ ...x, resourceId: v, uomId: next ? String(next.uomId) : '' }));
+                        }}>
+                        <option value="" disabled>Choose a material…</option>
+                        {materials.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                      </select>
+                    </td>
+                    <td className="px-3 py-2">
+                      <input aria-label={`Line ${n} quantity`} type="number" inputMode="decimal" min={0} step="any" value={l.qty}
+                        className="h-8 w-24 rounded-lg border border-input bg-transparent px-2 text-right text-sm tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                        onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, qty: v })); }} />
+                    </td>
+                    <td className="px-3 py-2">
+                      <select aria-label={`Line ${n} unit`} className={`${selectClass} w-28`} value={l.uomId} disabled={!m}
+                        onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, uomId: v })); }}>
+                        {!m && <option value="">–</option>}
+                        {m?.uoms.map((u) => <option key={u.id} value={u.id}>{u.code}</option>)}
+                      </select>
+                    </td>
+                    <td className="px-3 py-2">
+                      <input aria-label={`Line ${n} lot`} value={l.lot} maxLength={40} autoComplete="off"
+                        className="h-8 w-36 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                        onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, lot: v })); }} />
+                    </td>
+                    <td aria-label={`Line ${n} stock quantity`} data-testid="stock-preview"
+                      className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
+                      {!m || stock === undefined ? <span className="text-muted-foreground">…</span>
+                        : stock === null ? <span className="text-muted-foreground">–</span>
+                        : formatQty(stock, m.unit)}
+                    </td>
+                    <td className="px-3 py-1.5">
+                      <Button type="button" variant="ghost" size="icon-sm" className="text-destructive hover:text-destructive"
+                        aria-label={`Remove line ${n}`} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))}>
+                        <Trash2 aria-hidden />
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <Button type="button" variant="outline" size="sm"
+            onClick={() => setLines((all) => [...all, { key: ++counter.current, resourceId: '', qty: '1', uomId: '', lot: '' }])}>
+            <Plus aria-hidden />Add line
+          </Button>
+        </div>
+        {lineError && <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-2 text-destructive">{lineError}</p>}
+      </section>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" disabled={pending} onClick={save}>{pending ? 'Working…' : 'Save'}</Button>
+
+        <AlertDialog open={confirmPost} onOpenChange={setConfirmPost}>
+          <AlertDialogTrigger render={<Button disabled={pending} />} aria-label={`Post ${code}`}>Post receipt</AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{`Post ${code}?`}</AlertDialogTitle>
+              <AlertDialogDescription>Stock changes once posted, and the receipt can no longer be edited.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <ul aria-label="Stock changes" className="grid gap-1 rounded-md bg-muted px-3 py-2 tabular-nums">
+              {changes.length === 0 && <li className="text-muted-foreground">No lines to post.</li>}
+              {changes.map(({ l, m, stock }) => (
+                <li key={l.key}>
+                  {m ? `${m.label}: ` : ''}
+                  {m && stock !== undefined && stock !== null ? `+${formatQty(stock, m.unit)}` : 'cannot be converted'}
+                  {l.lot.trim() && <span className="text-muted-foreground"> · lot {l.lot.trim()}</span>}
+                </li>
+              ))}
+            </ul>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={pending}>Keep editing</AlertDialogCancel>
+              <AlertDialogAction onClick={(e) => { e.preventDefault(); post(); }} disabled={pending}>
+                {pending ? 'Posting…' : 'Post receipt'}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog>
+          <AlertDialogTrigger render={<Button variant="outline" disabled={pending} />} aria-label={`Cancel ${code}`}>Cancel receipt</AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{`Cancel ${code}?`}</AlertDialogTitle>
+              <AlertDialogDescription>The draft is kept for the record but can no longer be edited or posted.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={pending}>Keep receipt</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={cancel} disabled={pending}>Cancel receipt</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+    </div>
+  );
+}

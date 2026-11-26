@@ -34,6 +34,7 @@ export default function ResourcesPage() {
                   <th scope="col" className={cn(th, 'text-right')}>Available</th>
                   <th scope="col" className={cn(th, 'text-right')}>Minimum</th>
                   <th scope="col" className={cn(th, 'text-left')}>Status</th>
+                  <th scope="col" className={th}><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -52,6 +53,9 @@ export default function ResourcesPage() {
                       {r.isLow
                         ? <Badge variant="outline" className="border-risk/40 text-risk">Low</Badge>
                         : <span className="text-muted-foreground">OK</span>}
+                    </td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                      <Link href={`/receipts/new?material=${encodeURIComponent(r.code)}`} aria-label={`Receive stock: ${r.name}`} className={link}>Receive stock</Link>
                     </td>
                   </tr>
                 ))}

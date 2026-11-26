@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
+import { buttonVariants } from '@/components/ui/button';
 import { PageHeader } from '@/components/page-header';
 import { ConsumptionChart } from '@/components/consumption-chart';
 import { Badge } from '@/components/ui/badge';
@@ -55,6 +56,11 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
         <ChevronLeft aria-hidden className="size-3.5" />All resources
       </Link>
       <PageHeader
+        actions={isMaterial && resource.active ? (
+          <Link href={`/receipts/new?material=${encodeURIComponent(resource.code)}`} className={buttonVariants()}>
+            Receive stock
+          </Link>
+        ) : undefined}
         title={resource.name}
         description={
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -92,13 +98,14 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
             </p>
           ) : (
             <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
-              <table aria-label="Ledger" className="w-full min-w-[48rem] text-sm">
+              <table aria-label="Ledger" className="w-full min-w-[52rem] text-sm">
                 <thead className="border-b border-border text-xs text-muted-foreground">
                   <tr>
                     <th scope="col" className={cn(th, 'text-left')}>Time</th>
                     <th scope="col" className={cn(th, 'text-left')}>Type</th>
                     <th scope="col" className={cn(th, 'text-right')}>Quantity</th>
-                    <th scope="col" className={cn(th, 'text-left')}>Order</th>
+                    <th scope="col" className={cn(th, 'text-left')}>Order / receipt</th>
+                    <th scope="col" className={cn(th, 'text-left')}>Lot</th>
                     <th scope="col" className={cn(th, 'text-left')}>By</th>
                     <th scope="col" className={cn(th, 'text-left')}>Note</th>
                   </tr>
@@ -114,8 +121,11 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
                       <td className="px-3 py-2.5">
                         {m.orderCode
                           ? <Link href={`/orders/${m.orderCode}`} className="rounded-sm underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">{m.orderCode}</Link>
-                          : <span className="text-muted-foreground">–</span>}
+                          : m.receiptCode
+                            ? <Link href={`/receipts/${m.receiptCode}`} className="rounded-sm underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">{m.receiptCode}</Link>
+                            : <span className="text-muted-foreground">–</span>}
                       </td>
+                      <td className="px-3 py-2.5">{m.type === 'RESTOCK' && m.lot ? m.lot : <span className="text-muted-foreground">–</span>}</td>
                       <td className="px-3 py-2.5">{m.actor?.trim() || 'Unknown'}</td>
                       <td className="px-3 py-2.5 text-muted-foreground">{m.note || '–'}</td>
                     </tr>

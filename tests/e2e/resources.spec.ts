@@ -19,7 +19,7 @@ test('lists materials with Argon flagged Low, and machines and labour with consu
 
 test('a material detail page shows its ledger with the opening stock and the argon receipt as Restock rows', async ({ page }) => {
   await page.goto('/resources');
-  await page.getByRole('table', { name: 'Materials' }).getByRole('link', { name: 'Argon gas' }).click();
+  await page.getByRole('table', { name: 'Materials' }).getByRole('link', { name: 'Argon gas', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Argon gas' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Restock/ })).toHaveCount(0);
   await expect(page.getByRole('table', { name: 'Ledger' }).getByRole('row').filter({ hasText: 'Restock' })).toHaveCount(2); // PR-0001 and PR-0002

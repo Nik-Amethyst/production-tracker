@@ -10,6 +10,7 @@ test('every nav link loads its page and marks itself current', async ({ page }) 
   const pages = [
     ['Production board', '/board'],
     ['Orders', '/orders'],
+    ['Receipts', '/receipts'],
     ['Stock', '/resources'],
     ['Products', '/setup/products'],
     ['Materials', '/setup/materials'],
@@ -29,7 +30,7 @@ test('every nav link loads its page and marks itself current', async ({ page }) 
 
 test('the nav has Operations and Setup groups, and /workflow redirects to Stations', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('list', { name: 'Operations' }).getByRole('link')).toHaveText(['Dashboard', 'Production board', 'Orders', 'Stock']);
+  await expect(nav.getByRole('list', { name: 'Operations' }).getByRole('link')).toHaveText(['Dashboard', 'Production board', 'Orders', 'Receipts', 'Stock']);
   await expect(nav.getByRole('list', { name: 'Setup' }).getByRole('link')).toHaveText(['Products', 'Materials', 'Machines', 'Labour', 'Stations', 'Units']);
   await page.goto('/workflow');
   await expect(page).toHaveURL('/setup/stations');
@@ -114,7 +115,7 @@ test('unknown routes show the not-found page with a way home', async ({ page }) 
 
 test('no page is wider than a phone screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const path of ['/', '/board', '/orders', '/orders/ORD-0003', '/resources', '/resources/ARGON',
+  for (const path of ['/', '/board', '/orders', '/orders/ORD-0003', '/receipts', '/receipts/PR-0001', '/receipts/PR-0003', '/receipts/new', '/resources', '/resources/ARGON',
     '/setup/products', '/setup/products/CRANIAL', '/setup/products/CRANIAL/edit', '/setup/materials', '/setup/machines', '/setup/labour', '/setup/stations', '/setup/units']) {
     await page.goto(path);
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
