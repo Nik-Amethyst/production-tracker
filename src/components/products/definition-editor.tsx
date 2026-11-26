@@ -72,6 +72,19 @@ export function DefinitionEditor({
 
   function save() {
     setError(null);
+    // Catch unpicked choices here so the message names the line instead of "resource 0 not found".
+    const labelOf = (list: EditorOption[], id: string) => list.find((o) => String(o.id) === id)?.label;
+    for (const [i, o] of ops.entries()) {
+      if (o.resources.some((r) => r.resourceId === '')) {
+        return setError(`Operation ${i + 1}: choose a machine or labour line`);
+      }
+    }
+    for (const [k, b] of bom.entries()) {
+      if (b.resourceId === '') return setError(`BOM line ${k + 1}: choose a material`);
+      if (b.opKey === null || !ops.some((o) => o.key === b.opKey)) {
+        return setError(`Choose an operation for ${labelOf(materials, b.resourceId) ?? `BOM line ${k + 1}`}`);
+      }
+    }
     const num = (s: string) => (s.trim() === '' ? undefined : Number(s));
     const definition = {
       operations: ops.map((o, i) => ({
@@ -117,7 +130,7 @@ export function DefinitionEditor({
                   <Button type="button" variant="ghost" size="icon-sm" disabled={i === 0} aria-label={`Move operation ${n} up`} onClick={() => move(i, -1)}><ArrowUp aria-hidden /></Button>
                   <Button type="button" variant="ghost" size="icon-sm" disabled={i === ops.length - 1} aria-label={`Move operation ${n} down`} onClick={() => move(i, 1)}><ArrowDown aria-hidden /></Button>
                   <Button type="button" variant="ghost" size="icon-sm" className="text-destructive hover:text-destructive" aria-label={`Remove operation ${n}`}
-                    onClick={() => { setOps((all) => all.filter((x) => x.key !== o.key)); setBom((all) => all.filter((b) => b.opKey !== o.key)); }}>
+                    onClick={() => { setOps((all) => all.filter((x) => x.key !== o.key)); setBom((all) => all.map((b) => (b.opKey === o.key ? { ...b, opKey: null } : b))); }}>
                     <Trash2 aria-hidden />
                   </Button>
                 </div>

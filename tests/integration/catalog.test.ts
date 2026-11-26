@@ -91,6 +91,20 @@ describe('saveDefinition', () => {
     ['non-contiguous sequences', (d) => { d.operations[1].sequence = 3; d.bom[0].operationSeq = 3; }],
     ['a duplicate sequence', (d) => { d.operations[1].sequence = 1; }],
   ];
+  it('words an unassigned BOM line and an unpicked resource clearly', () => {
+    const d = good();
+    d.bom[0].operationSeq = 0;
+    expect(fail(saveDefinition(db, { id: pid, revision: 1, definition: d }, ctx)))
+      .toEqual({ code: 'INVALID_INPUT', message: 'Choose an operation for TI64', field: 'bom' });
+    const e = good();
+    e.operations[1].resources[0].resourceId = 0;
+    expect(fail(saveDefinition(db, { id: pid, revision: 1, definition: e }, ctx)))
+      .toEqual({ code: 'INVALID_INPUT', message: 'Operation 2: choose a machine or labour line', field: 'operations' });
+    const f = good();
+    f.bom[0].resourceId = 0;
+    expect(fail(saveDefinition(db, { id: pid, revision: 1, definition: f }, ctx)).message).toBe('Choose a material for every BOM line');
+  });
+
   it.each(cases)('rejects %s', (_name, mutate) => {
     const d = good();
     mutate(d);

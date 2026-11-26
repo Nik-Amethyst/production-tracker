@@ -102,3 +102,25 @@ test('operations can be moved and removed, and an incomplete operation is refuse
   await page.getByRole('button', { name: 'Save definition' }).click();
   await expect(page.getByText('Operation 7: choose a station')).toBeVisible();
 });
+
+test('removing an operation keeps its BOM lines unassigned until they are reassigned', async ({ page }) => {
+  await page.goto('/setup/products/CRANIAL/edit');
+  const bomOp = page.getByLabel('BOM line 1 operation');
+  const before = await bomOp.inputValue();
+  expect(before).not.toBe('');
+  const lines = await page.getByLabel(/^BOM line \d+ operation$/).count();
+  // Remove the operation that BOM line 1 is consumed at.
+  const opText = await bomOp.locator('option:checked').innerText();
+  const n = opText.split(' ')[0];
+  await page.getByRole('button', { name: `Remove operation ${n}`, exact: true }).click();
+  await expect(page.getByLabel(/^BOM line \d+ operation$/)).toHaveCount(lines);
+  await expect(bomOp).toHaveValue('');
+  await page.getByRole('button', { name: 'Save definition' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Choose an operation for' })).toBeVisible();
+  for (let k = 1; k <= lines; k++) {
+    const sel = page.getByLabel(`BOM line ${k} operation`);
+    if ((await sel.inputValue()) === '') await sel.selectOption({ index: 1 });
+  }
+  await page.getByRole('button', { name: 'Save definition' }).click();
+  await expect(page).toHaveURL('/setup/products/CRANIAL');
+});

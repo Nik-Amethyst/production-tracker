@@ -179,6 +179,9 @@ export function ReceiptEditor({
                       <select aria-label={`Line ${n} unit`} className={`${selectClass} w-28`} value={l.uomId} disabled={!m}
                         onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, uomId: v })); }}>
                         {!m && <option value="">–</option>}
+                        {m && l.uomId !== '' && !m.uoms.some((u) => String(u.id) === l.uomId) && (
+                          <option value={l.uomId} disabled>(unavailable)</option>
+                        )}
                         {m?.uoms.map((u) => <option key={u.id} value={u.id}>{u.code}</option>)}
                       </select>
                     </td>

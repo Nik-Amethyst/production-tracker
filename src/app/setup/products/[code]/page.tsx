@@ -65,9 +65,9 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
                 <p className={cn(!o.instructions && 'text-muted-foreground')}>{o.instructions || 'No instructions.'}</p>
                 <dl className="grid gap-1 text-[0.8125rem] sm:grid-cols-[8rem_1fr]">
                   <dt className="text-muted-foreground">Machines and labour</dt>
-                  <dd>{equipment.length ? equipment.map((r) => `${r.name} ${formatQty(r.quantityPerUnit, r.unit)}`).join(' · ') : 'None'}</dd>
+                  <dd>{equipment.length ? equipment.map((r) => `${r.name}${r.active ? '' : ' (archived)'} ${formatQty(r.quantityPerUnit, r.unit)}`).join(' · ') : 'None'}</dd>
                   <dt className="text-muted-foreground">Materials consumed</dt>
-                  <dd>{materials.length ? materials.map((b) => `${b.name} ${formatQty(b.quantityPerUnit, b.unit)}`).join(' · ') : 'None'}</dd>
+                  <dd>{materials.length ? materials.map((b) => `${b.name}${b.active ? '' : ' (archived)'} ${formatQty(b.quantityPerUnit, b.unit)}`).join(' · ') : 'None'}</dd>
                 </dl>
               </li>
             );

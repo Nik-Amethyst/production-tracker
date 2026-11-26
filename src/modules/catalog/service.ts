@@ -210,7 +210,7 @@ function checkDefinition(tx: Tx, def: ProductDefinition): Result<void> {
     const seen = new Set<number>();
     for (const l of o.resources) {
       const r = views.get(l.resourceId);
-      if (!r) return bad(`Operation ${o.sequence}: resource ${l.resourceId} not found`, 'operations');
+      if (!r) return bad(`Operation ${o.sequence}: choose a machine or labour line`, 'operations');
       if (r.kind === 'MATERIAL') return bad(`${r.name} is a material — put it in the BOM, not on an operation`, 'operations');
       if (!r.active) return bad(`${r.name} is archived`, 'operations');
       if (seen.has(l.resourceId)) return bad(`Operation ${o.sequence} lists ${r.name} twice`, 'operations');
@@ -220,10 +220,10 @@ function checkDefinition(tx: Tx, def: ProductDefinition): Result<void> {
   const seenBom = new Set<string>();
   for (const b of def.bom) {
     const r = views.get(b.resourceId);
-    if (!r) return bad(`Resource ${b.resourceId} not found`, 'bom');
+    if (!r) return bad('Choose a material for every BOM line', 'bom');
     if (r.kind !== 'MATERIAL') return bad(`${r.name} is not a material — only materials go in the BOM`, 'bom');
     if (!r.active) return bad(`${r.name} is archived`, 'bom');
-    if (!seqs.includes(b.operationSeq)) return bad(`${r.name}: operation ${b.operationSeq} does not exist`, 'bom');
+    if (!seqs.includes(b.operationSeq)) return bad(`Choose an operation for ${r.name}`, 'bom');
     const key = `${b.resourceId}:${b.operationSeq}`;
     if (seenBom.has(key)) return bad(`${r.name} appears twice for operation ${b.operationSeq}`, 'bom');
     seenBom.add(key);

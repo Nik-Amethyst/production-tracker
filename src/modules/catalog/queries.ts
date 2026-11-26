@@ -22,10 +22,10 @@ export type ProductHeader = {
 export type OperationView = {
   sequence: number; stationId: number; stationCode: string; stationName: string; stationActive: boolean;
   instructions: string;
-  resources: { resourceId: number; code: string; name: string; kind: ResourceView['kind']; unit: string; quantityPerUnit: number }[];
+  resources: { resourceId: number; code: string; name: string; kind: ResourceView['kind']; unit: string; active: boolean; quantityPerUnit: number }[];
 };
 export type BomLineView = {
-  resourceId: number; code: string; name: string; unit: string; quantityPerUnit: number; operationSeq: number;
+  resourceId: number; code: string; name: string; unit: string; active: boolean; quantityPerUnit: number; operationSeq: number;
 };
 export type ProductDetail = ProductHeader & {
   operations: OperationView[]; bom: BomLineView[]; orderable: boolean; reason: string | null;
@@ -58,7 +58,7 @@ function loadOperations(db: Reader, productId: number): OperationView[] {
     instructions: op.instructions,
     resources: lines.filter((l) => l.operationId === op.id).map((l) => {
       const r = views.get(l.resourceId)!;
-      return { resourceId: r.id, code: r.code, name: r.name, kind: r.kind, unit: r.unit, quantityPerUnit: l.quantityPerUnit };
+      return { resourceId: r.id, code: r.code, name: r.name, kind: r.kind, unit: r.unit, active: r.active, quantityPerUnit: l.quantityPerUnit };
     }),
   }));
 }
@@ -69,7 +69,7 @@ function loadBom(db: Reader, productId: number): BomLineView[] {
   const views = new Map(getResourcesByIds(db, lines.map((l) => l.resourceId)).map((r) => [r.id, r]));
   return lines.map((l) => {
     const r = views.get(l.resourceId)!;
-    return { resourceId: r.id, code: r.code, name: r.name, unit: r.unit, quantityPerUnit: l.quantityPerUnit, operationSeq: l.operationSeq };
+    return { resourceId: r.id, code: r.code, name: r.name, unit: r.unit, active: r.active, quantityPerUnit: l.quantityPerUnit, operationSeq: l.operationSeq };
   });
 }
 
