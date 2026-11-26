@@ -36,12 +36,13 @@ const th = 'px-3 py-2 text-left font-normal';
  * always follows the same rule as posting.
  */
 export function ReceiptEditor({
-  id, code, version, initial, materials,
+  id, code, version: loadedVersion, initial, materials,
 }: { id: number; code: string; version: number; initial: DraftValue; materials: MaterialOption[] }) {
   const router = useRouter();
   const operator = useOperatorName();
   const uid = useId();
   const counter = useRef(0);
+  const [version, setVersion] = useState(loadedVersion);
   const [supplier, setSupplier] = useState(initial.supplier);
   const [supplierRef, setSupplierRef] = useState(initial.supplierRef);
   const [receivedDate, setReceivedDate] = useState(initial.receivedDate);
@@ -88,6 +89,7 @@ export function ReceiptEditor({
       return;
     }
     setConfirmPost(false);
+    if (res.saved) setVersion((v) => v + 1); // the edits were saved before the post failed
     setError({ field: res.field, message: res.error });
   }
 

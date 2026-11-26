@@ -108,3 +108,22 @@ test('a posted receipt is read-only', async ({ page }) => {
   await expect(page.getByRole('button', { name: /Post|Save/ })).toHaveCount(0);
   await expect(page.getByRole('table', { name: 'Receipt lines' })).toContainText('30 m³');
 });
+
+test('a failed post keeps the saved edits and the right version, so Save works afterwards', async ({ page }) => {
+  await page.goto('/receipts/PR-0003');
+  await page.getByLabel('Supplier reference').fill('DN-9');
+  await page.getByRole('button', { name: 'Remove line 1' }).click();
+  await page.getByRole('button', { name: 'Post PR-0003' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Post receipt' }).click();
+  await expect(page.getByText('Add at least one line before posting')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Add line' }).click();
+  await page.getByLabel('Line 1 material').selectOption({ label: 'Sterile packaging kit' });
+  await page.getByLabel('Line 1 unit').selectOption({ label: 'box' });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Receipt saved')).toBeVisible();
+  await expect(page.getByText('This receipt changed — refreshed.')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel('Supplier reference')).toHaveValue('DN-9');
+  await expect(page.getByLabel('Line 1 quantity')).toHaveValue('1');
+});

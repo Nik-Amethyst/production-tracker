@@ -18,7 +18,7 @@ import { seedDemo } from '@/seed/seed';
 
 export type ActionResult =
   | { ok: true; message: string; code?: string }
-  | { ok: false; error: string; field?: string; stale?: true };
+  | { ok: false; error: string; field?: string; stale?: true; saved?: true };
 
 /** The order changed or disappeared since the page was rendered: the caller's data is out of date. */
 const STALE_CODES = new Set(['STALE_VERSION', 'NOT_FOUND']);

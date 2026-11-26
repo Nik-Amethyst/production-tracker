@@ -30,6 +30,7 @@ function num(v: unknown): number | undefined {
 
 function run<T>(
   label: string, command: () => Result<T>, onOk: (value: T) => { message: string; code?: string },
+  revalidate = true,
 ): ActionResult {
   try {
     const r = command();
@@ -40,7 +41,7 @@ function run<T>(
         ...(STALE_CODES.has(r.error.code) ? { stale: true as const } : {}),
       };
     }
-    revalidatePath('/', 'layout');
+    if (revalidate) revalidatePath('/', 'layout');
     return { ok: true, ...onOk(r.value) };
   } catch (e) {
     console.error(`[receipt action] ${label} failed`, e);
@@ -90,11 +91,16 @@ export async function postReceiptAction(id: unknown, version: unknown, input: un
   if (!isId(id) || !isId(version) || !isRecord(input)) return bad();
   const db = getDb();
   const ctx = { actor: normaliseActor(actor), now: new Date() };
+  // No revalidation after the save: the page would remount the editor (key = version) and wipe the
+  // error shown if the post then fails. The post's own success revalidates.
   const saved = run('updateReceipt', () => purchasing.updateReceipt(db, { id, version, ...toInput(input) }, ctx),
-    () => ({ message: 'Receipt saved' }));
+    () => ({ message: 'Receipt saved' }), false);
   if (!saved.ok) return saved;
-  return run('postReceipt', () => purchasing.postReceipt(db, { id, version: version + 1 }, ctx),
+  const posted = run('postReceipt', () => purchasing.postReceipt(db, { id, version: version + 1 }, ctx),
     () => ({ message: 'Receipt posted' }));
+  // The save went through (version + 1) even though the post failed: tell the editor so it keeps
+  // the right version instead of reporting a false stale draft on its next Save or Post.
+  return posted.ok ? posted : { ...posted, saved: true };
 }
 
 export async function cancelReceiptAction(id: unknown, version: unknown, actor: unknown): Promise<ActionResult> {
