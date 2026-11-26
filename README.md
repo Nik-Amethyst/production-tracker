@@ -1,16 +1,87 @@
 # Production Tracker
 
-A manufacturing order tracker for an implant production line. It follows each order through its
-workflow steps, reserves material when a step starts and records actual consumption when it
-completes, and keeps an append-only trail of every order change and stock movement (who, what,
-when). A dashboard shows KPIs, work in progress per step, late and at-risk orders, low stock and
-recent activity. This is a prototype backed by a local SQLite file.
+A small manufacturing execution system for an implant production line. Master data (units,
+materials, machines, labour, stations and products with a BOM and an SOP route) is managed in the
+app. Each order follows the route of its product, copied onto the order when it is created;
+material is reserved when a step starts and actual consumption is recorded when it completes.
+Stock comes in only through posted purchase receipts. Every order change and stock movement is an
+append-only record (who, what, when). A dashboard shows KPIs, work in progress per station, late
+and at-risk orders, low stock and recent activity. This is a prototype backed by a local SQLite
+file.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
 More screens: [production board](docs/screenshots/board.png) ·
 [order detail with a rework loop](docs/screenshots/order-detail.png) ·
-[resources](docs/screenshots/resources.png).
+[stock](docs/screenshots/resources.png) ·
+[product with BOM and SOP](docs/screenshots/product.png) ·
+[purchase receipt](docs/screenshots/receipt.png).
+
+## Features
+
+- **Products with an SOP and a BOM.** Each product has an ordered route of operations at stations
+  (instructions, machine and labour time per unit) and the materials each operation consumes.
+  Definitions are revisioned.
+- **Orders on a product route.** The route, quantities and product revision are copied onto the
+  order, so editing a product later never changes an order in progress.
+- **Purchase receipts.** Draft, then post. Lots and unit conversion (for example 3 argon
+  cylinders become 30 m³). This is the only way stock comes in.
+- **Master data CRUD** for units and conversions, materials, machines, labour, stations and
+  products. Archive anything; delete only what history does not reference.
+- **Traceability.** Append-only order events and a stock ledger with receipt code and lot.
+- **Production board, orders list, dashboard and stock pages** as before: capacity per station,
+  rework loops, planned vs actual consumption, late and at-risk orders.
+
+## Pages
+
+| Group | Page | Route |
+|---|---|---|
+| Operations | Dashboard | `/` |
+| Operations | Production board | `/board` |
+| Operations | Orders, order detail | `/orders`, `/orders/[code]` |
+| Operations | Receipts, receipt detail | `/receipts`, `/receipts/[code]` |
+| Operations | Stock, ledger per resource | `/resources`, `/resources/[code]` |
+| Setup | Products, product detail, definition editor | `/setup/products`, `/setup/products/[code]`, `/setup/products/[code]/edit` |
+| Setup | Materials, Machines, Labour | `/setup/materials`, `/setup/machines`, `/setup/labour` |
+| Setup | Stations | `/setup/stations` (`/workflow` redirects here) |
+| Setup | Units and conversions | `/setup/units` |
+
+## User manual
+
+**Set up master data** (Setup group in the sidebar), in this order:
+
+1. **Units.** Add units of measure and, if needed, conversions: a global one such as
+   `kg → g = 1000`, or a pack size for one material such as `cyl → m³ = 10` for argon.
+2. **Materials** (and **Machines**, **Labour**). Give each a code, a name and a stock unit.
+   Materials also take a low-stock threshold. The stock unit cannot change once the resource has
+   movements or is used by a product.
+3. **Stations.** The work centres, which are the board's columns: name, capacity (1 to 20),
+   whether it is an inspection step, and the column order.
+4. **Products.** Create a product, open it and choose **Edit definition**. Add operations (pick a
+   station, write instructions, add machine and labour hours per unit), attach BOM materials to
+   the operation that consumes them, and **Save**. Each save raises the product's revision.
+
+Every list has a search box and a **Show archived** toggle. **Archive** hides a record from new
+data and keeps history intact. **Delete** works only if nothing references the record; otherwise
+it says `<name> is in use — archive it instead.`
+
+**Receive stock.** Open **Receipts**, then **New receipt**. Enter the supplier and date, add lines
+(material, quantity, unit, lot) and **Save**. The unit list shows only units that convert to the
+material's stock unit. **Post receipt** adds the stock to the ledger (converted to the stock unit)
+and locks the receipt; a draft can be cancelled instead. Stock has no other way in. The demo
+data includes a draft, PR-0003, ready to post.
+
+**Run an order.**
+
+1. **New order** (sidebar): pick an orderable product (active, with a route whose stations are all
+   active), then case ref, quantity, priority and due date.
+2. On the **Production board**, press **Start** on a waiting card. A full station disables Start
+   and says why; short material refuses it with the exact shortfall.
+3. Press **Complete**, check the actual quantities (pre-filled with plan) and confirm.
+4. At an inspection step choose **Pass**, or **Fail** with a reason and an earlier operation to
+   rework from.
+5. Open an order for its timeline, the product revision it was built to, and planned vs actual
+   consumption. **Stock** shows on hand, reserved and available, with the ledger per resource.
 
 ## Run
 
@@ -39,7 +110,7 @@ npm run dev
 ```
 
 Then open http://localhost:3000. The database (`./data/app.db`) is created and migrated on startup
-and seeded on the first start (it keeps your data after that). No environment variables are required. Optional: `DB_PATH`, `SEED_MODE`, `PORT`.
+and seeded on the first start (it keeps your data after that; a database from an older schema is reseeded, see ADR-24). No environment variables are required. Optional: `DB_PATH`, `SEED_MODE`, `PORT`.
 
 Use **Reset demo data** in the sidebar any time to start over.
 
@@ -62,8 +133,10 @@ src/
   app/            Next.js routes, layout and server actions
   components/     UI components
   modules/
-    production/   orders, workflow steps and status rules
-    inventory/    resources, stock levels, reservations, restock
+    catalog/      stations, products, BOM and SOP definitions
+    production/   orders, their copied routes and status rules
+    inventory/    units and conversions, resources, stock levels, reservations
+    purchasing/   purchase receipts (draft, post, cancel)
     traceability/ append-only order event log
   shared/         DB client, formatting, common helpers
   seed/           demo data
@@ -75,8 +148,10 @@ tests/            unit, integration and e2e tests
 
 - [One-page summary](docs/SUMMARY.md) ([PDF](docs/SUMMARY.pdf)): requirements, functional
   specification, design, user manual. Regenerate the PDF with `npm run docs:summary`.
-- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-18.
+- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-24.
 - [AI usage](docs/AI_USAGE.md): how AI tools were used, what the human decided, how output was
   checked, known limitations.
 - [Design spec](docs/superpowers/specs/2026-11-25-manufacturing-tracker-design.md) and
-  [implementation plan](docs/superpowers/plans/2026-11-25-manufacturing-tracker.md).
+  [implementation plan](docs/superpowers/plans/2026-11-25-manufacturing-tracker.md); second round:
+  [master data spec](docs/superpowers/specs/2026-11-26-master-data-design.md) and
+  [plan](docs/superpowers/plans/2026-11-26-master-data.md).

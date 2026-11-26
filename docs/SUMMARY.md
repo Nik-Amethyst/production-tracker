@@ -11,39 +11,39 @@ traceable, and the app must be runnable locally or hosted.
 
 | Requirement | Functional specification |
 |---|---|
-| Create and advance orders | FS-1 create order (product, case ref, qty, priority, due date) · FS-2 start a step · FS-3 complete → next step · FS-4 inspection fail → rework to an earlier step · FS-5 cancel |
-| Orders at each step | FS-6 production board: one column per step, Waiting / In progress, capacity (e.g. 2/3) |
-| Resource consumption | FS-7 recipe per step; start reserves, complete records actual (pre-filled with plan) · FS-8 resources: on hand, reserved, available, ledger, restock · FS-9 planned vs actual per order |
-| Overview of all orders | FS-10 dashboard: KPIs, WIP per step, bottleneck, late / at risk, low stock, activity · FS-11 orders list with filters |
-| Traceable | FS-12 every state change and stock movement is an append-only event |
-| Hosted or local | FS-13 one Docker image · FS-14 reset demo data |
+| Create and advance orders | FS-1 create order from a product · FS-2 start · FS-3 complete → next · FS-4 inspection fail → rework · FS-5 cancel |
+| Orders at each step | FS-6 production board: one column per station, Waiting / In progress, capacity (e.g. 2/3) |
+| Resource consumption | FS-7 per-order recipe (SOP + BOM); start reserves, complete records actual · FS-8 stock ledger with receipt and lot · FS-9 planned vs actual |
+| Manage the setup | FS-10 CRUD, archive/delete for units, materials, machines, labour, stations · FS-11 products with revisioned SOP route and BOM |
+| Stock comes in | FS-12 purchase receipts: draft → post, lots, unit conversion (only inflow) |
+| Overview of all orders | FS-13 dashboard: KPIs, WIP, late / at risk, low stock · FS-14 orders list |
+| Traceable, runnable | FS-15 append-only events and movements · FS-16 Docker image · FS-17 reset demo |
 
 ## 3. Software design
 
-A **modular monolith**: one Next.js app, three modules that each own their tables and expose one
-public interface (boundaries enforced by lint). **Production** (steps, recipes, orders, state
-machine) depends on **Inventory** (resources, stock ledger) and **Traceability** (order event
-log); they depend on nothing. Each order command runs in one SQLite transaction with an optimistic
-version check. Key rules: **R2** start needs a free capacity slot and enough *available* material
-(on hand − reserved), else it is refused with the exact shortfall; **R4** complete releases the
-reservation and consumes actual quantities, never touching another order's reservation, so
-reserved ≤ on hand always holds; **R6** an inspection fail needs a reason and sends the order back
-to an earlier step, which consumes resources again (the cost of rework). Every order change is
-appended to `order_events` and every stock change to `stock_movements`; tests assert that cached
-stock equals the ledger sum. Rationale for each decision: `docs/DECISIONS.md`.
+A **modular monolith**: one Next.js app, five modules that each own their tables and expose one
+public interface (boundaries enforced by lint). **Production** (orders, state machine) depends on
+**Catalog** (stations, products, BOM, SOP), **Inventory** (units, resources, stock ledger) and
+**Traceability** (event log); **Purchasing** (receipts) depends on Inventory. Creating an order
+**copies the product's route, quantities and revision onto the order**, so editing a product never
+changes work in progress. Order commands run in one SQLite transaction with an optimistic version check. Key rules: **R2** start needs a free station slot and enough *available* material,
+else it is refused with the shortfall; **R4** complete releases the reservation and consumes
+actuals, so reserved ≤ on hand always holds; **R6** an inspection fail needs a reason and sends the
+order back, which consumes resources again. Posting a receipt converts units (one hop) in one transaction. Records
+that history references can be archived, not deleted. Tests assert that cached stock equals the ledger sum. Rationale: `docs/DECISIONS.md`.
 
 ## 4. Simplified user manual
 
-1. **New order** (sidebar): enter product, case ref, quantity, priority and due date.
-2. **Production board**: press **Start** on a waiting card. If the step is full, Start is disabled
-   and says why; if material is short, Start is refused with the exact shortfall.
-3. Press **Complete**, check the actual quantities (pre-filled with plan) and confirm; the order
-   moves to the next step.
-4. At **Quality Inspection**, choose **Pass**, or **Fail** with a reason and a rework step.
-5. **Resources**: watch on hand, reserved and available; open a resource for its ledger and
-   14-day chart; **Restock** a low material.
-6. **Dashboard**: KPIs, WIP per step with the bottleneck, late and at-risk orders, low stock and
-   recent activity. Click any order for its timeline and planned vs actual consumption.
+1. **Setup** (sidebar): add units, then materials, machines and labour, stations, and products. In
+   a product, **Edit definition** to build its route (operations at stations) and BOM, then Save.
+2. **Receipts**: **New receipt**, add lines (material, quantity, unit, lot), Save, **Post receipt**.
+3. **New order**: pick a product, enter case ref, quantity, priority and due date.
+4. **Production board**: **Start** a waiting card (a full station or short material refuses it
+   and says why), then **Complete** with the actual quantities. At inspection choose **Pass**, or
+   **Fail** with a reason and a rework operation.
+5. **Stock**: on hand, reserved, available, and the ledger per resource.
+6. **Dashboard** and **Orders**: KPIs, late and at-risk orders, and each order's timeline, product
+   revision and planned vs actual consumption.
 
 ## 5. Summary of the software
 
@@ -52,6 +52,6 @@ stock equals the ledger sum. Rationale for each decision: `docs/DECISIONS.md`.
 - **Run with Docker:** `docker compose up --build`, then open http://localhost:3000.
 - **Run with Node 20:** `npm ci && npm run dev`, then open http://localhost:3000 (it migrates and
   seeds itself; no environment variables needed).
-- **Tests:** 155 Vitest unit and integration tests and 37 Playwright end-to-end tests, all
+- **Tests:** 255 Vitest unit and integration tests and 58 Playwright end-to-end tests, all
   passing; ESLint and `tsc` type checks.
 - **Links:** repository _[to be added]_ · hosted app _[to be added]_.

@@ -62,8 +62,8 @@ the human delegated technical choices such as exact styling, seed data and folde
 
 ## How the output was checked
 
-- **Tests first** for domain rules and services. At the time of writing: 155 Vitest unit and
-  integration tests and 37 Playwright end-to-end tests, all passing locally.
+- **Tests first** for domain rules and services. At the time of writing: 255 Vitest unit and
+  integration tests and 58 Playwright end-to-end tests, all passing locally.
 - **The stock invariant.** Integration tests assert after each scenario that cached balances equal
   the sum of the ledger and that `reserved ≤ onHand`, including contention between two orders.
 - **Per-task review** by a reviewer that had not written the code.
@@ -85,6 +85,45 @@ These were found by the reviewer subagent, not by the implementer's own tests:
 - **Consumption totals disagreed between pages.** Totals used a rolling 14 × 24 h window while
   charts showed 14 calendar days. Both now use one window (ADR-16).
 
+## Second build round: master data, product routes and receipts
+
+After the first handover the human asked for the app to manage its own setup data, as a small
+MES: units, materials, machines, labour, stations, products with a BOM and an SOP route, and
+purchase receipts. It was the human's own idea; they said "just dive in", so the design choices
+were the orchestrator's calls and were not approved line by line (the design spec says so, and
+ADR-19 to ADR-24 record them).
+
+- **Design and plan.** The orchestrator wrote the
+  [design spec](superpowers/specs/2026-11-26-master-data-design.md) and the
+  [plan](superpowers/plans/2026-11-26-master-data.md) itself, with three approaches compared
+  (per-product route copied onto the order, chosen).
+- **Build.** Eight tasks, each by a fresh implementer subagent and then a reviewer subagent, as
+  in the first round. A ledger recorded rulings on anything the spec left open (for example PA12
+  opening stock, and moving one demo order's history by a day so a receipt precedes its use). The
+  whole-branch review and one fix wave ran before this documentation task, so the docs describe
+  the final code.
+- **Checked by.** 255 Vitest unit and integration tests and 58 Playwright end-to-end tests, all
+  passing locally, plus screenshots read by the orchestrator.
+
+### What review caught this round
+
+- **False "changed, refreshed" message after a failed post.** Saving a receipt bumped its
+  version, then a failed post made the page think another user had edited it. Fixed by tracking
+  the saved version locally.
+- **Silent loss of BOM lines.** Removing an operation in the product editor dropped its BOM lines
+  without a word; a BOM line with no operation gave a generic error. Lines are now kept and the
+  messages say what to choose.
+- **Archived resources lost their names.** The Complete dialog and the dashboard chart showed
+  blanks for archived resources that an in-progress order still used.
+- **Station deletion orphaned history.** The "in use" check missed stock movements and events
+  that refer to a station, so a station with only history could be deleted. The check now sees
+  them.
+- **Server actions that could throw.** A thrown error escaped to the user as a crash page; actions
+  now return a result for every failure.
+- **Unit changes on referenced resources and archived units.** Changing the unit of a resource
+  that something referenced was allowed, and an archived stock unit could not be received. Both
+  fixed.
+
 ## Known limitations
 
 - **Docker image and CI not yet executed.** Docker is not installed on the build machine, and the
@@ -95,6 +134,12 @@ These were found by the reviewer subagent, not by the implementer's own tests:
 - **Not yet hosted.** The hosted deploy waits on the account owner's approval.
 - **No authentication.** The operator name is self-declared (ADR-7).
 - **Single instance.** SQLite in one container; no horizontal scaling (ADR-2).
+- **Second-round design not approved line by line.** The master-data design was the orchestrator's
+  call ("just dive in"). Parked minor findings include a cosmetic " (archived)" suffix in one
+  editor message, and a receipt line whose unit shows "(unavailable)" is refused only by the
+  server.
+- **Demo database is disposable.** Migrations reseed the demo data (ADR-24); do not upgrade a
+  database you care about in place.
 - **Deferred minor findings.** Review logged a number of minor issues (for example, comma decimal
   input gives a generic error; some edge cases lack tests). They were triaged as not affecting the
   core rules and left for the refinement window.

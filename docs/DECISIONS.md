@@ -2,7 +2,10 @@
 
 Architecture decision records for the Production Tracker prototype. ADR-1 to ADR-11 were made
 during design (see the [design spec](superpowers/specs/2026-11-25-manufacturing-tracker-design.md)
-§11). ADR-12 to ADR-18 were made during the build, several in response to code review.
+§11). ADR-12 to ADR-18 were made during the build, several in response to code review. ADR-19 to
+ADR-24 come from the second round, which added master data, product routes and purchase receipts
+(see the [master data spec](superpowers/specs/2026-11-26-master-data-design.md)); they supersede
+parts of ADR-5, ADR-10 and ADR-18 as noted in those records.
 
 Each record states the context, the decision, the alternatives considered, the consequences, and
 the condition under which we would revisit it.
@@ -13,12 +16,12 @@ the condition under which we would revisit it.
 | [2](#adr-2-sqlite-over-postgresql) | SQLite over PostgreSQL | Accepted |
 | [3](#adr-3-append-only-event-log-and-stock-ledger) | Append-only event log and stock ledger | Accepted |
 | [4](#adr-4-reserve-on-start-consume-on-complete) | Reserve on start, consume on complete | Accepted |
-| [5](#adr-5-materials-block-work-machine-and-labour-do-not) | Materials block work; machine and labour do not | Accepted |
+| [5](#adr-5-materials-block-work-machine-and-labour-do-not) | Materials block work; machine and labour do not | Accepted (recipes now come from the order's route, ADR-19) |
 | [6](#adr-6-server-actions-no-public-rest-api) | Server actions, no public REST API | Accepted |
 | [7](#adr-7-no-authentication) | No authentication | Accepted |
 | [8](#adr-8-polling-over-websockets) | Polling over websockets | Accepted |
 | [9](#adr-9-one-docker-image-for-local-and-hosted) | One Docker image for local and hosted | Accepted (hosting not yet deployed) |
-| [10](#adr-10-workflow-as-seeded-read-only-data) | Workflow as seeded, read-only data | Accepted |
+| [10](#adr-10-workflow-as-seeded-read-only-data) | Workflow as seeded, read-only data | Superseded by ADR-19 and ADR-20 |
 | [11](#adr-11-modular-monolith-over-microservices) | Modular monolith over microservices | Accepted |
 | [12](#adr-12-due-date-as-a-calendar-date-late-after-end-of-day) | Due date as a calendar date; late after end of day | Accepted |
 | [13](#adr-13-display-times-in-the-servers-local-timezone-asiabangkok-in-docker) | Display times in the server's local timezone | Accepted |
@@ -26,7 +29,13 @@ the condition under which we would revisit it.
 | [15](#adr-15-self-hosted-fonts) | Self-hosted fonts | Accepted |
 | [16](#adr-16-one-shared-14-local-day-consumption-window) | One shared 14-local-day consumption window | Accepted |
 | [17](#adr-17-throw-on-invariant-bugs-return-rule-violations-for-user-errors) | Throw on invariant bugs; return rule violations for user errors | Accepted |
-| [18](#adr-18-event-payloads-carry-snapshots-of-names) | Event payloads carry snapshots of names | Accepted |
+| [18](#adr-18-event-payloads-carry-snapshots-of-names) | Event payloads carry snapshots of names | Accepted (extended by ADR-19) |
+| [19](#adr-19-per-product-route-copied-onto-the-order) | Per-product route copied onto the order | Accepted |
+| [20](#adr-20-catalog-and-purchasing-modules) | Catalog and purchasing modules | Accepted |
+| [21](#adr-21-receipts-are-the-only-stock-inflow) | Receipts are the only stock inflow | Accepted |
+| [22](#adr-22-archive-vs-delete-for-master-data) | Archive vs delete for master data | Accepted |
+| [23](#adr-23-unit-conversions-one-hop-material-specific-first) | Unit conversions: one hop, material-specific first | Accepted |
+| [24](#adr-24-last-write-wins-for-master-data-and-a-disposable-demo-database) | Last-write-wins for master data; disposable demo database | Accepted |
 
 ---
 
@@ -119,6 +128,10 @@ interim movements.
 
 ## ADR-5 Materials block work; machine and labour do not
 
+*Update (ADR-19): the recipe is no longer one per step. It comes from the order's copied route:
+machine and labour lines from the product's SOP and material lines from its BOM. The rule itself
+is unchanged.*
+
 **Context.** A recipe mixes stocked materials (powder, argon, packaging kits) with machine hours
 and labour hours.
 
@@ -204,6 +217,10 @@ account owner's approval; CI includes a job that builds the image and checks `/a
 persistent volumes.
 
 ## ADR-10 Workflow as seeded, read-only data
+
+**Status: superseded by [ADR-19](#adr-19-per-product-route-copied-onto-the-order) and
+[ADR-20](#adr-20-catalog-and-purchasing-modules).** Stations and routes are now editable master
+data and each order carries its own copy. The record below is kept as written at the time.
 
 **Context.** Steps, capacities and recipes should be configurable in principle, but an editor is
 a large feature.
@@ -355,6 +372,9 @@ rules are added.
 
 ## ADR-18 Event payloads carry snapshots of names
 
+*Update (ADR-19): orders also copy the product name, and events carry the `operationId`.
+Stations can now be renamed, so the snapshot matters more.*
+
 **Context.** The order timeline, recent activity and resource ledger show order codes and step
 names. Under ADR-11 no query may join across modules' tables. Review also found the order detail
 page crashing on a malformed event payload.
@@ -371,3 +391,140 @@ fail once Traceability is a separate service).
 event happened, which is what an audit trail needs. A renamed step keeps its old name in history.
 
 **When we'd revisit.** Not expected; this is how the log would work as a separate service.
+
+## ADR-19 Per-product route copied onto the order
+
+**Context.** The first build had one global workflow. Real implants differ: a polymer knee guide
+is printed on an SLS machine, an orbital floor implant skips CNC finishing. A product therefore
+needs its own route (SOP) and bill of materials (BOM). Editing a product must never change an
+order already in production.
+
+**Decision.** Products own an SOP (ordered operations at stations, each with instructions and
+machine and labour time per unit) and a BOM (materials per unit, attached to an operation).
+Creating an order copies the route, the resource lines and the product's revision onto it
+(`order_operations`, `order_operation_lines`). The state machine runs on that copy. Capacity is
+still the station's current capacity, counted across all orders. Saving a product definition
+replaces the SOP and BOM in one transaction, guarded by the revision, and raises it by one.
+
+**Alternatives.** Keep one global workflow and add only a BOM (an SOP that is just text, no
+different routes). A live route read from the product (simple, but an SOP edit changes orders in
+progress).
+
+**Consequences.** An order keeps the definition it was built to, which is how device history
+records work. The cost is more tables and an engine that reasons about "this order's route".
+Orders store the product name and operation names as snapshots (as in ADR-18). A product can take
+new orders only when it is active, has at least one operation and every station on its route is
+active.
+
+**When we'd revisit.** Planners need to revise a route for orders already in progress (an
+explicit "re-route" action), or SOP changes need approval before they take effect.
+
+## ADR-20 Catalog and purchasing modules
+
+**Context.** Stations, products and receipts are new domain areas. Adding them to Production or
+Inventory would blur the boundaries from ADR-11.
+
+**Decision.** Two new modules. **Catalog** owns stations, products, the BOM and the SOP.
+**Purchasing** owns receipts and their lines. Inventory additionally owns units of measure,
+conversions and the CRUD for materials, machines and labour. Dependencies: production depends on
+catalog, inventory and traceability; catalog depends on inventory; purchasing depends on
+inventory; inventory and traceability depend on nothing. ESLint enforces it. Whether something is
+"in use" is answered by the module that owns the history and composed in the server actions, so
+no module reads another's tables.
+
+**Alternatives.** Put products in Production and receipts in Inventory (fewer modules, but the
+engine and the ledger would own master data). One generic "master data" module (it would depend
+on everything).
+
+**Consequences.** Each module keeps one public interface and its own tables. Delete checks need
+a callback from the caller, which is a little more wiring.
+
+**When we'd revisit.** Purchasing grows (suppliers, purchase orders) and wants to be a service of
+its own, or catalog and production need to be merged for performance.
+
+## ADR-21 Receipts are the only stock inflow
+
+**Context.** The first build had a Restock button that added quantity with no provenance. With
+units, lots and conversion in scope, "where did this stock come from" has to have an answer.
+
+**Decision.** Stock enters only through a purchase receipt: a draft that is edited, then posted
+in one transaction. Posting converts every line to the material's stock unit, writes a `RESTOCK`
+movement per line with the receipt code and lot, raises on-hand and locks the receipt. If any
+line cannot be converted, nothing is posted. A draft can be cancelled. The Restock command and
+dialog were removed; "Receive stock" opens a receipt with the material filled in.
+
+**Alternatives.** Keep Restock beside receipts (two inflow paths, and stock with no lot).
+Stock adjustments and counts (out of scope).
+
+**Consequences.** Every unit of stock traces to a receipt, lot and supplier. A posted receipt
+cannot be edited; a correction would need a stock adjustment, which does not exist yet. The
+ledger invariant (cached balance equals the ledger sum) is unchanged.
+
+**When we'd revisit.** Stock counts, scrap or returns appear, or suppliers and purchase orders
+become real entities.
+
+## ADR-22 Archive vs delete for master data
+
+**Context.** Master data is referenced by orders, movements, receipts and routes. Deleting a
+referenced record would orphan history, and one of the anti-goals is a board that breaks when a
+station is archived with orders at it.
+
+**Decision.** Every master-data type can be archived and restored. A hard delete is allowed only
+when nothing references the record; otherwise it is refused with `<name> is in use — archive it
+instead.` Archived records disappear from pickers for new data, but existing references keep
+working: an archived station with orders stays on the board, marked *Archived*, and an archived
+resource keeps its name in the Complete dialog and charts. Codes are fixed after creation. A
+resource's unit cannot change once it has movements or is referenced by a product or receipt.
+
+**Alternatives.** Soft delete only (data never goes away, and junk entries accumulate). Cascade
+delete (destroys history).
+
+**Consequences.** History always resolves. The "is in use" checks are composed across modules
+(ADR-20) and were the source of several review findings, for example station deletion orphaning
+history, now covered by tests.
+
+**When we'd revisit.** Retention rules (purge archived data after a period) or multi-user
+permissions (who may delete) are needed.
+
+## ADR-23 Unit conversions: one hop, material-specific first
+
+**Context.** Suppliers deliver argon in cylinders and packaging in boxes, but stock is held in
+m³ and kits. Receipts need to convert.
+
+**Decision.** A conversion says 1 `from` = `factor` × `to`. It is either global (both units share a
+dimension, such as `kg → g`) or specific to one material (a pack size, such as `cyl → m³ = 10`
+for argon, where dimensions may differ). Either direction works; the reverse is 1/factor. Lookup
+order: same unit; the material's own conversion; a global conversion; otherwise
+`NO_CONVERSION`. One hop only, no chains.
+
+**Alternatives.** Chains through intermediate units (ambiguous, and a wrong factor hides
+easily). A fixed conversion table in code (not editable).
+
+**Consequences.** Predictable and easy to explain; a missing conversion fails loudly at post
+time and the line's unit picker offers only convertible units. Two hops (for example box → kit
+→ pcs) need an explicit conversion.
+
+**When we'd revisit.** Users routinely need chained conversions, or conversions that depend on
+the supplier.
+
+## ADR-24 Last-write-wins for master data, and a disposable demo database
+
+**Context.** The prototype is single-site with no authentication (ADR-7). Two risks differ:
+concurrent edits of master data are rare and low-stakes, while a product definition or a receipt
+is a document that must not be silently overwritten.
+
+**Decision.** Master-data edits (units, resources, stations, product header) are last-write-wins.
+Product definitions are guarded by their revision, and receipts by a version; a stale write is
+refused with a refresh message. The database is disposable demo data: migrations may drop and
+recreate domain tables and clear the seeded marker, so an existing database on the old schema is
+reseeded on the next start. Order history is therefore not carried across this schema change.
+
+**Alternatives.** Version-lock every record (more code for little gain here). Write data
+migrations that carry old orders onto the new route model (a lot of work for demo data).
+
+**Consequences.** Simple CRUD, and real conflict protection where documents are edited. Someone
+with a database they care about must not upgrade in place. There is no audit log of master-data
+edits; order traceability rests on the route copy and product revision (ADR-19).
+
+**When we'd revisit.** Real data enters the system (then proper data migrations) or several
+people edit master data at once (then optimistic locking everywhere and an audit log).
