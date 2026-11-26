@@ -31,9 +31,10 @@ export default function DashboardPage() {
   const atRisk = listOrders(db, {}, now).filter((o) => o.atRisk && !o.late).sort(byDue);
   const lowStock = getLowStock(db);
   const consumption = getConsumptionByDay(db, CONSUMPTION_DAYS, now);
-  const materials = listResources(db).filter((r) => r.kind === 'MATERIAL').map((r) => ({
-    resource: r, series: consumptionSeries(consumption, r.id, now, CONSUMPTION_DAYS),
-  }));
+  // Archived materials stay on the chart while they have consumption in the window.
+  const materials = listResources(db, { includeArchived: true }).filter((r) => r.kind === 'MATERIAL')
+    .map((r) => ({ resource: r, series: consumptionSeries(consumption, r.id, now, CONSUMPTION_DAYS) }))
+    .filter((m) => m.resource.active || m.series.total > 0);
   // A merged failed-inspection row swallows its rework event, so read a few extra.
   const activity = activityRows(recentActivity(db, ACTIVITY_ROWS * 2), ACTIVITY_ROWS);
 

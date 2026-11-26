@@ -73,6 +73,27 @@ test('start then complete a Design Review order moves it to 3D Printing', async 
   await expect(card(section(column(page, '3D Printing (SLM)'), 'Waiting'), code)).toBeVisible();
 });
 
+test('archiving a recipe resource mid-flight keeps its name and unit in the Complete dialog', async ({ page }) => {
+  const design = column(page, 'Design Review');
+  const code = await firstCode(section(design, 'Waiting'));
+  await section(design, 'Waiting').getByRole('button', { name: `Start ${code}` }).click();
+  await expect(card(section(design, 'In progress'), code)).toBeVisible();
+
+  await page.goto('/setup/labour');
+  await page.getByRole('button', { name: 'Archive Design engineer' }).click();
+  await expect(page.getByRole('button', { name: 'Restore Design engineer' })).toBeHidden();
+
+  for (const url of ['/board', `/orders/${code}`]) {
+    await page.goto(url);
+    await page.getByRole('button', { name: `Complete ${code}` }).click();
+    const dialog = page.getByRole('dialog', { name: 'Complete Design Review' });
+    await expect(dialog.getByLabel('Actual Design engineer')).toHaveValue('1.5');
+    await expect(dialog).not.toContainText(/Resource \d/);
+    await expect(dialog.getByText('h', { exact: true }).first()).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+});
+
 test('fail a QC order back to an earlier operation on its own route', async ({ page }) => {
   const qc = column(page, 'Quality Inspection');
   if ((await section(qc, 'In progress').getByRole('listitem').count()) === 0) {

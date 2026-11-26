@@ -15,7 +15,7 @@ export default function BoardPage() {
   // getBoard already orders each column with compareForColumn (urgent, due date, code).
   const columns = getBoard(db, new Date());
   // Send the client only names/units; each card's recipe and rework targets come from its own route.
-  const resources: ResourceRef[] = listResources(db).map(({ id, name, unit }) => ({ id, name, unit }));
+  const resources: ResourceRef[] = listResources(db, { includeArchived: true }).map(({ id, name, unit }) => ({ id, name, unit }));
 
   return (
     <>

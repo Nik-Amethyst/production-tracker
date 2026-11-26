@@ -117,7 +117,7 @@ function Actions({ order }: { order: OrderCard }) {
   // Recipe and rework targets come from the order's own copied route.
   const steps = order.route;
   const recipeIds = new Set(step.recipe.map((r) => r.resourceId));
-  const resources = listResources(db)
+  const resources = listResources(db, { includeArchived: true })
     .filter((r) => recipeIds.has(r.id))
     .map(({ id, name, unit }) => ({ id, name, unit }));
   const column = getBoard(db, new Date()).find((c) => c.step.id === step.stationId);

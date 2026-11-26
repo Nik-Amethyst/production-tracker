@@ -37,14 +37,13 @@ function run<T>(label: string, command: () => Result<T>, message: string, code?:
 export async function saveProductAction(input: unknown, actor: unknown): Promise<ActionResult> {
   if (!isRecord(input)) return bad();
   const ctx = { actor: normaliseActor(actor), now: new Date() };
-  const db = getDb();
   if (input.id !== undefined && input.id !== null && input.id !== '') {
     const id = Number(input.id);
     if (!isId(id)) return bad();
-    return run('updateProduct', () => catalog.updateProduct(db, { id, name: text(input.name), description: text(input.description) }, ctx), 'Product saved');
+    return run('updateProduct', () => catalog.updateProduct(getDb(), { id, name: text(input.name), description: text(input.description) }, ctx), 'Product saved');
   }
   const code = text(input.code).trim().toUpperCase();
-  return run('createProduct', () => catalog.createProduct(db, { code: text(input.code), name: text(input.name), description: text(input.description) }, ctx),
+  return run('createProduct', () => catalog.createProduct(getDb(), { code: text(input.code), name: text(input.name), description: text(input.description) }, ctx),
     'Product created', code);
 }
 
@@ -56,8 +55,10 @@ export async function setProductActiveAction(id: number, active: boolean): Promi
 
 export async function deleteProductAction(id: number): Promise<ActionResult> {
   if (!isId(id)) return bad();
-  const db = getDb();
-  return run('deleteProduct', () => catalog.deleteProduct(db, { id }, (pid) => production.isProductUsed(db, pid)), 'Product deleted');
+  return run('deleteProduct', () => {
+    const db = getDb();
+    return catalog.deleteProduct(db, { id }, (pid) => production.isProductUsed(db, pid));
+  }, 'Product deleted');
 }
 
 /** Save the whole SOP + BOM against the revision the editor loaded. */

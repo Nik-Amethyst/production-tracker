@@ -7,7 +7,7 @@
 import { revalidatePath } from 'next/cache';
 import { normaliseActor } from '@/shared/actor';
 import { getDb } from '@/shared/db/client';
-import type { Result } from '@/shared/result';
+import { err, type Result } from '@/shared/result';
 import * as inventory from '@/modules/inventory';
 import * as purchasing from '@/modules/purchasing';
 import type { ActionResult } from '@/app/actions';
@@ -66,17 +66,17 @@ function toInput(input: Raw): Partial<purchasing.ReceiptInput> {
 /** A new draft: supplier and date plus one line for the chosen material (1 in its stock unit). */
 export async function createReceiptAction(input: unknown, actor: unknown): Promise<ActionResult> {
   if (!isRecord(input)) return bad();
-  const db = getDb();
-  const resourceId = num(input.resourceId);
-  const material = resourceId === undefined ? undefined : inventory.listResources(db).find((r) => r.id === resourceId);
-  if (!material || material.kind !== 'MATERIAL') {
-    return { ok: false, error: 'Choose a material', field: 'resourceId' };
-  }
   const ctx = { actor: normaliseActor(actor), now: new Date() };
-  return run('createReceipt', () => purchasing.createReceipt(db, {
-    supplier: text(input.supplier), supplierRef: '', receivedDate: text(input.receivedDate), note: '',
-    lines: [{ resourceId: material.id, quantity: 1, uomId: material.uomId, lot: '' }],
-  }, ctx), (v) => ({ message: `${v.code} created`, code: v.code }));
+  const resourceId = num(input.resourceId);
+  return run('createReceipt', () => {
+    const db = getDb();
+    const material = resourceId === undefined ? undefined : inventory.listResources(db).find((r) => r.id === resourceId);
+    if (!material || material.kind !== 'MATERIAL') return err('INVALID_INPUT', 'Choose a material', 'resourceId');
+    return purchasing.createReceipt(db, {
+      supplier: text(input.supplier), supplierRef: '', receivedDate: text(input.receivedDate), note: '',
+      lines: [{ resourceId: material.id, quantity: 1, uomId: material.uomId, lot: '' }],
+    }, ctx);
+  }, (v) => ({ message: `${v.code} created`, code: v.code }));
 }
 
 export async function saveReceiptAction(id: unknown, version: unknown, input: unknown, actor: unknown): Promise<ActionResult> {
@@ -89,14 +89,13 @@ export async function saveReceiptAction(id: unknown, version: unknown, input: un
 /** Save the edits, then post. Two commands: a failed post leaves the saved draft for the user to fix. */
 export async function postReceiptAction(id: unknown, version: unknown, input: unknown, actor: unknown): Promise<ActionResult> {
   if (!isId(id) || !isId(version) || !isRecord(input)) return bad();
-  const db = getDb();
   const ctx = { actor: normaliseActor(actor), now: new Date() };
   // No revalidation after the save: the page would remount the editor (key = version) and wipe the
   // error shown if the post then fails. The post's own success revalidates.
-  const saved = run('updateReceipt', () => purchasing.updateReceipt(db, { id, version, ...toInput(input) }, ctx),
+  const saved = run('updateReceipt', () => purchasing.updateReceipt(getDb(), { id, version, ...toInput(input) }, ctx),
     () => ({ message: 'Receipt saved' }), false);
   if (!saved.ok) return saved;
-  const posted = run('postReceipt', () => purchasing.postReceipt(db, { id, version: version + 1 }, ctx),
+  const posted = run('postReceipt', () => purchasing.postReceipt(getDb(), { id, version: version + 1 }, ctx),
     () => ({ message: 'Receipt posted' }));
   // The save went through (version + 1) even though the post failed: tell the editor so it keeps
   // the right version instead of reporting a false stale draft on its next Save or Post.
@@ -113,8 +112,8 @@ export async function cancelReceiptAction(id: unknown, version: unknown, actor: 
 /** Stock quantity each line would post (null: not convertible or not a valid quantity). Read-only. */
 export async function previewLinesAction(lines: unknown): Promise<(number | null)[]> {
   if (!Array.isArray(lines)) return [];
-  const db = getDb();
   try {
+    const db = getDb();
     return lines.slice(0, 200).map((l: unknown) => {
       const r = isRecord(l) ? l : {};
       const resourceId = num(r.resourceId);
