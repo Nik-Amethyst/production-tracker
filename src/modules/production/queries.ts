@@ -1,7 +1,8 @@
 import { asc, eq } from 'drizzle-orm';
 import type { Db } from '@/shared/db/client';
 import { timeline } from '@/modules/traceability';
-import { orders, recipeLines, steps } from './schema';
+import { orders, recipeLines } from './schema';
+import { workflowStations, type WorkflowStation } from './workflow';
 import type { OrderStatus, Priority, Stage, StepDef } from './domain/machine';
 import { compareForColumn, isAtRisk, isLate } from './domain/status';
 
@@ -15,9 +16,7 @@ export type OrderCard = {
 export type BoardColumn = { step: StepInfo; inProgress: OrderCard[]; waiting: OrderCard[]; atCapacity: boolean };
 export type OrderFilter = { q?: string; status?: OrderStatus; stepId?: number; priority?: Priority; late?: boolean; atRisk?: boolean };
 
-type StepRow = typeof steps.$inferSelect;
-
-function toInfo(s: StepRow): StepInfo {
+function toInfo(s: WorkflowStation): StepInfo {
   return {
     id: s.id, code: s.code, name: s.name, sequence: s.sequence, capacity: s.capacity,
     isInspection: s.isInspection, description: s.description,
@@ -25,7 +24,7 @@ function toInfo(s: StepRow): StepInfo {
 }
 
 function loadInfos(db: Db): StepInfo[] {
-  return db.select().from(steps).orderBy(asc(steps.sequence)).all().map(toInfo);
+  return workflowStations(db).map(toInfo);
 }
 
 function loadCards(db: Db, now: Date): OrderCard[] {
@@ -93,7 +92,7 @@ export function listOrders(db: Db, filter: OrderFilter, now: Date): OrderCard[] 
 
 function loadDefs(db: Db): (StepDef & { description: string | null })[] {
   const lines = db.select().from(recipeLines).orderBy(asc(recipeLines.id)).all();
-  return db.select().from(steps).orderBy(asc(steps.sequence)).all().map((s) => ({
+  return workflowStations(db).map((s) => ({
     ...toInfo(s),
     recipe: lines.filter((l) => l.stepId === s.id)
       .map((l) => ({ resourceId: l.resourceId, quantityPerUnit: l.quantityPerUnit })),

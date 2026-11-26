@@ -59,14 +59,27 @@ const eslintConfig = [
       "no-restricted-imports": ["error", { patterns: [deepImportPattern] }],
     },
   },
-  // inventory / traceability import no other module (also keeps deep-import ban).
+  // inventory imports no other module (also keeps the deep-import ban).
   {
-    files: ["src/modules/inventory/**", "src/modules/traceability/**"],
+    files: ["src/modules/inventory/**"],
     rules: {
       "no-restricted-imports": [
         "error",
         {
-          paths: [productionBan, ...banOf("purchasing", "catalog")],
+          paths: [productionBan, ...banOf("purchasing", "catalog", "traceability")],
+          patterns: [deepImportPattern],
+        },
+      ],
+    },
+  },
+  // traceability imports no other module.
+  {
+    files: ["src/modules/traceability/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [productionBan, ...banOf("purchasing", "catalog", "inventory")],
           patterns: [deepImportPattern],
         },
       ],
@@ -80,6 +93,19 @@ const eslintConfig = [
         "error",
         {
           paths: [productionBan, ...banOf("traceability", "catalog")],
+          patterns: [deepImportPattern],
+        },
+      ],
+    },
+  },
+  // catalog may import only inventory.
+  {
+    files: ["src/modules/catalog/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [productionBan, ...banOf("traceability", "purchasing")],
           patterns: [deepImportPattern],
         },
       ],

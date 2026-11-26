@@ -1,0 +1,269 @@
+import { and, eq, inArray, max } from 'drizzle-orm';
+import { z } from 'zod';
+import { bomLines, products, sopOperationResources, sopOperations, stations } from './schema';
+import { err, ok, type Result } from '@/shared/result';
+import { runCommand } from '@/shared/db/command';
+import { codeSchema, nameSchema } from '@/shared/codes';
+import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT } from '@/shared/limits';
+import type { Db, Tx } from '@/shared/db/client';
+import { getResourcesByIds } from '@/modules/inventory';
+
+export type Ctx = { actor: string | null; now: Date };
+
+const STALE_PRODUCT = 'This product changed — refreshed.';
+const inUse = (name: string) => err('IN_USE', `${name} is in use — archive it instead.`);
+
+function invalid(input: unknown, schema: z.ZodType): Result<never> | null {
+  const p = schema.safeParse(input);
+  if (p.success) return null;
+  const issue = p.error.issues[0];
+  return err('INVALID_INPUT', issue.message, issue.path.length ? String(issue.path[0]) : undefined);
+}
+
+const description = z.string().max(MAX_TEXT, `Description must be ${MAX_TEXT} characters or fewer`);
+
+// ---------- stations ----------
+
+const stationFields = {
+  name: nameSchema,
+  capacity: z.number('Capacity must be a number').int('Capacity must be a whole number')
+    .min(1, 'Capacity must be from 1 to 20').max(20, 'Capacity must be from 1 to 20'),
+  isInspection: z.boolean('Inspection must be yes or no'),
+  description: description.default(''),
+};
+const createStationSchema = z.object({
+  code: codeSchema, ...stationFields, sortOrder: z.number().int('Order must be a whole number').optional(),
+});
+const updateStationSchema = z.object({
+  id: z.number().int(), ...stationFields, sortOrder: z.number('Order must be a whole number').int('Order must be a whole number'),
+});
+
+export function createStation(db: Db, input: unknown, _ctx?: Ctx): Result<{ id: number }> {
+  const bad = invalid(input, createStationSchema);
+  if (bad) return bad;
+  const v = createStationSchema.parse(input);
+  return runCommand(db, (tx) => {
+    if (tx.select().from(stations).where(eq(stations.code, v.code)).get()) {
+      return err('INVALID_INPUT', `Code ${v.code} is already used`, 'code');
+    }
+    const sortOrder = v.sortOrder ?? (tx.select({ m: max(stations.sortOrder) }).from(stations).get()?.m ?? 0) + 1;
+    return ok({ id: tx.insert(stations).values({ ...v, sortOrder }).returning({ id: stations.id }).get().id });
+  });
+}
+
+export function updateStation(
+  db: Db,
+  input: { id: number; name: string; capacity: number; isInspection: boolean; description: string; sortOrder: number },
+  _ctx?: Ctx,
+): Result<void> {
+  const bad = invalid(input, updateStationSchema);
+  if (bad) return bad;
+  const { id, ...v } = updateStationSchema.parse(input);
+  return runCommand(db, (tx) => {
+    if (!tx.select().from(stations).where(eq(stations.id, id)).get()) return err('NOT_FOUND', `Station ${id} not found`);
+    tx.update(stations).set(v).where(eq(stations.id, id)).run();
+    return ok(undefined);
+  });
+}
+
+export function setStationActive(db: Db, input: { id: number; active: boolean }): Result<void> {
+  return runCommand(db, (tx) => {
+    if (!tx.select().from(stations).where(eq(stations.id, input.id)).get()) return err('NOT_FOUND', `Station ${input.id} not found`);
+    tx.update(stations).set({ active: input.active }).where(eq(stations.id, input.id)).run();
+    return ok(undefined);
+  });
+}
+
+/** Does any product's SOP use this station? (Production orders are checked by the caller.) */
+export function isStationUsed(db: Db | Tx, stationId: number): boolean {
+  return !!db.select({ id: sopOperations.id }).from(sopOperations).where(eq(sopOperations.stationId, stationId)).get();
+}
+
+/** Does any product's SOP or BOM use this resource? */
+export function isResourceUsed(db: Db | Tx, resourceId: number): boolean {
+  return !!db.select({ id: sopOperationResources.id }).from(sopOperationResources)
+    .where(eq(sopOperationResources.resourceId, resourceId)).get()
+    || !!db.select({ id: bomLines.id }).from(bomLines).where(eq(bomLines.resourceId, resourceId)).get();
+}
+
+/** Hard delete; `isReferencedElsewhere` covers production tables (orders, recipe lines). */
+export function deleteStation(
+  db: Db, input: { id: number }, isReferencedElsewhere: (stationId: number) => boolean,
+): Result<void> {
+  return runCommand(db, (tx) => {
+    const s = tx.select().from(stations).where(eq(stations.id, input.id)).get();
+    if (!s) return err('NOT_FOUND', `Station ${input.id} not found`);
+    if (isStationUsed(tx, s.id) || isReferencedElsewhere(s.id)) return inUse(s.name);
+    tx.delete(stations).where(eq(stations.id, s.id)).run();
+    return ok(undefined);
+  });
+}
+
+// ---------- products ----------
+
+const productFields = { name: nameSchema, description: description.default('') };
+const createProductSchema = z.object({ code: codeSchema, ...productFields });
+const updateProductSchema = z.object({ id: z.number().int(), ...productFields });
+
+export function createProduct(
+  db: Db, input: { code: string; name: string; description: string }, ctx: Ctx,
+): Result<{ id: number }> {
+  const bad = invalid(input, createProductSchema);
+  if (bad) return bad;
+  const v = createProductSchema.parse(input);
+  return runCommand(db, (tx) => {
+    if (tx.select().from(products).where(eq(products.code, v.code)).get()) {
+      return err('INVALID_INPUT', `Code ${v.code} is already used`, 'code');
+    }
+    return ok({
+      id: tx.insert(products).values({ ...v, revision: 1, updatedAt: ctx.now.toISOString() })
+        .returning({ id: products.id }).get().id,
+    });
+  });
+}
+
+export function updateProduct(
+  db: Db, input: { id: number; name: string; description: string }, ctx?: Ctx,
+): Result<void> {
+  const bad = invalid(input, updateProductSchema);
+  if (bad) return bad;
+  const { id, ...v } = updateProductSchema.parse(input);
+  return runCommand(db, (tx) => {
+    if (!tx.select().from(products).where(eq(products.id, id)).get()) return err('NOT_FOUND', `Product ${id} not found`);
+    tx.update(products).set({ ...v, updatedAt: (ctx?.now ?? new Date()).toISOString() }).where(eq(products.id, id)).run();
+    return ok(undefined);
+  });
+}
+
+export function setProductActive(db: Db, input: { id: number; active: boolean }, ctx?: Ctx): Result<void> {
+  return runCommand(db, (tx) => {
+    if (!tx.select().from(products).where(eq(products.id, input.id)).get()) return err('NOT_FOUND', `Product ${input.id} not found`);
+    tx.update(products).set({ active: input.active, updatedAt: (ctx?.now ?? new Date()).toISOString() })
+      .where(eq(products.id, input.id)).run();
+    return ok(undefined);
+  });
+}
+
+/** Hard delete (with its SOP and BOM); `isReferencedElsewhere` covers production orders. */
+export function deleteProduct(
+  db: Db, input: { id: number }, isReferencedElsewhere: (productId: number) => boolean = () => false,
+): Result<void> {
+  return runCommand(db, (tx) => {
+    const p = tx.select().from(products).where(eq(products.id, input.id)).get();
+    if (!p) return err('NOT_FOUND', `Product ${input.id} not found`);
+    if (isReferencedElsewhere(p.id)) return inUse(p.name);
+    const opIds = tx.select({ id: sopOperations.id }).from(sopOperations).where(eq(sopOperations.productId, p.id)).all().map((o) => o.id);
+    if (opIds.length) tx.delete(sopOperationResources).where(inArray(sopOperationResources.operationId, opIds)).run();
+    tx.delete(sopOperations).where(eq(sopOperations.productId, p.id)).run();
+    tx.delete(bomLines).where(eq(bomLines.productId, p.id)).run();
+    tx.delete(products).where(eq(products.id, p.id)).run();
+    return ok(undefined);
+  });
+}
+
+// ---------- product definition ----------
+
+export type ProductDefinition = {
+  operations: {
+    sequence: number; stationId: number; instructions: string;
+    resources: { resourceId: number; quantityPerUnit: number }[];
+  }[];
+  bom: { resourceId: number; quantityPerUnit: number; operationSeq: number }[];
+};
+
+const qty = z.number('Quantity must be a number').positive('Quantity must be greater than 0')
+  .max(MAX_QTY, `Quantity must be ${MAX_QTY_TEXT} or less`);
+const definitionSchema = z.object({
+  operations: z.array(z.object({
+    sequence: z.number('Sequence must be a number').int('Sequence must be a whole number'),
+    stationId: z.number('Choose a station').int('Choose a station'),
+    instructions: z.string().max(MAX_TEXT, `Instructions must be ${MAX_TEXT} characters or fewer`).default(''),
+    resources: z.array(z.object({ resourceId: z.number().int('Choose a resource'), quantityPerUnit: qty })),
+  })),
+  bom: z.array(z.object({
+    resourceId: z.number().int('Choose a material'), quantityPerUnit: qty,
+    operationSeq: z.number('Choose an operation').int('Choose an operation'),
+  })),
+});
+const saveSchema = z.object({ id: z.number().int(), revision: z.number().int(), definition: definitionSchema });
+
+const bad = (message: string, field: string) => err('INVALID_INPUT', message, field);
+
+/** The §4.2 rules, against the current stations and resources. */
+function checkDefinition(tx: Tx, def: ProductDefinition): Result<void> {
+  const ops = def.operations;
+  if (ops.length === 0) return bad('Add at least one operation', 'operations');
+  const seqs = ops.map((o) => o.sequence).sort((a, b) => a - b);
+  if (seqs.some((s, i) => s !== i + 1)) return bad('Operation sequences must run 1, 2, 3 … without gaps', 'operations');
+
+  const stationIds = [...new Set(ops.map((o) => o.stationId))];
+  const found = new Map(tx.select().from(stations).where(inArray(stations.id, stationIds)).all().map((s) => [s.id, s]));
+  for (const o of ops) {
+    const s = found.get(o.stationId);
+    if (!s) return bad(`Operation ${o.sequence}: choose a station`, 'operations');
+    if (!s.active) return bad(`Station ${s.name} is archived`, 'operations');
+  }
+
+  const ids = [...ops.flatMap((o) => o.resources.map((r) => r.resourceId)), ...def.bom.map((b) => b.resourceId)];
+  const views = new Map(getResourcesByIds(tx, ids).map((r) => [r.id, r]));
+  for (const o of ops) {
+    const seen = new Set<number>();
+    for (const l of o.resources) {
+      const r = views.get(l.resourceId);
+      if (!r) return bad(`Operation ${o.sequence}: resource ${l.resourceId} not found`, 'operations');
+      if (r.kind === 'MATERIAL') return bad(`${r.name} is a material — put it in the BOM, not on an operation`, 'operations');
+      if (!r.active) return bad(`${r.name} is archived`, 'operations');
+      if (seen.has(l.resourceId)) return bad(`Operation ${o.sequence} lists ${r.name} twice`, 'operations');
+      seen.add(l.resourceId);
+    }
+  }
+  const seenBom = new Set<string>();
+  for (const b of def.bom) {
+    const r = views.get(b.resourceId);
+    if (!r) return bad(`Resource ${b.resourceId} not found`, 'bom');
+    if (r.kind !== 'MATERIAL') return bad(`${r.name} is not a material — only materials go in the BOM`, 'bom');
+    if (!r.active) return bad(`${r.name} is archived`, 'bom');
+    if (!seqs.includes(b.operationSeq)) return bad(`${r.name}: operation ${b.operationSeq} does not exist`, 'bom');
+    const key = `${b.resourceId}:${b.operationSeq}`;
+    if (seenBom.has(key)) return bad(`${r.name} appears twice for operation ${b.operationSeq}`, 'bom');
+    seenBom.add(key);
+  }
+  return ok(undefined);
+}
+
+/** Replace the SOP and BOM in one transaction, guarded by the product's revision. */
+export function saveDefinition(
+  db: Db, input: { id: number; revision: number; definition: ProductDefinition }, ctx: Ctx,
+): Result<{ revision: number }> {
+  const badInput = invalid(input, saveSchema);
+  if (badInput) return badInput;
+  const { id, revision, definition } = saveSchema.parse(input);
+  return runCommand(db, (tx) => {
+    const p = tx.select().from(products).where(eq(products.id, id)).get();
+    if (!p) return err('NOT_FOUND', `Product ${id} not found`);
+    if (p.revision !== revision) return err('STALE_VERSION', STALE_PRODUCT);
+    const valid = checkDefinition(tx, definition);
+    if (!valid.ok) return valid;
+
+    const oldOps = tx.select({ id: sopOperations.id }).from(sopOperations).where(eq(sopOperations.productId, id)).all().map((o) => o.id);
+    if (oldOps.length) tx.delete(sopOperationResources).where(inArray(sopOperationResources.operationId, oldOps)).run();
+    tx.delete(sopOperations).where(eq(sopOperations.productId, id)).run();
+    tx.delete(bomLines).where(eq(bomLines.productId, id)).run();
+
+    for (const o of [...definition.operations].sort((a, b) => a.sequence - b.sequence)) {
+      const opId = tx.insert(sopOperations).values({
+        productId: id, sequence: o.sequence, stationId: o.stationId, instructions: o.instructions,
+      }).returning({ id: sopOperations.id }).get().id;
+      if (o.resources.length) {
+        tx.insert(sopOperationResources).values(o.resources.map((r) => ({ operationId: opId, ...r }))).run();
+      }
+    }
+    if (definition.bom.length) tx.insert(bomLines).values(definition.bom.map((b) => ({ productId: id, ...b }))).run();
+
+    const next = p.revision + 1;
+    const res = tx.update(products).set({ revision: next, updatedAt: ctx.now.toISOString() })
+      .where(and(eq(products.id, id), eq(products.revision, revision))).run();
+    if (res.changes === 0) return err('STALE_VERSION', STALE_PRODUCT);
+    return ok({ revision: next });
+  });
+}

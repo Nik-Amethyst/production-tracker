@@ -120,6 +120,42 @@ export const STEPS: readonly SeedStep[] = [
   },
 ];
 
+/** The SLS polymer station: sorted right after PRINT, but not part of the global workflow (no recipe lines). */
+export const SLS_STATION = {
+  code: 'SLS', name: '3D Printing (SLS polymer)', capacity: 1, isInspection: false,
+  description: 'Selective laser sintering of PA12 nylon powder.',
+} as const;
+export type StationCode = StepCode | 'SLS';
+
+export type SeedProduct = {
+  code: string; name: string; description: string;
+  route: readonly StationCode[];
+  /** Per-unit overrides of a station recipe (material or machine/labour), by station then resource. */
+  recipe?: Partial<Record<StationCode, readonly (readonly [string, number])[]>>;
+};
+
+const METAL: readonly StationCode[] = ['DESIGN', 'PRINT', 'POST', 'CNC', 'QC', 'CLEAN', 'PACK'];
+const metal = (powder: number) => ({ PRINT: [['TI64', powder], ['ARGON', 2], ['SLM', 6], ['TECH', 0.5]] } as const);
+
+/** 8 products (§6): their SOP and BOM are derived from STEPS recipes plus the overrides here. */
+export const PRODUCTS: readonly SeedProduct[] = [
+  { code: 'CRANIAL', name: 'Cranial plate', description: 'Patient-specific titanium cranial plate.', route: METAL, recipe: metal(0.6) },
+  { code: 'MANDIBLE', name: 'Mandible reconstruction plate', description: 'Titanium plate for mandibular reconstruction.', route: METAL, recipe: metal(0.8) },
+  { code: 'ACETAB', name: 'Acetabular cup', description: 'Patient-specific titanium acetabular cup.', route: METAL, recipe: metal(1.2) },
+  { code: 'SPINE', name: 'Spinal cage', description: 'Titanium interbody fusion cage.', route: METAL, recipe: metal(0.4) },
+  { code: 'TALUS', name: 'Talus replacement', description: 'Patient-specific titanium talus.', route: METAL, recipe: metal(0.9) },
+  { code: 'HEMIPELVIS', name: 'Hemipelvis reconstruction implant', description: 'Large titanium pelvic reconstruction implant.', route: METAL, recipe: metal(2.5) },
+  {
+    code: 'ORBITAL', name: 'Orbital floor implant', description: 'Titanium orbital floor implant; no CNC finishing.',
+    route: ['DESIGN', 'PRINT', 'POST', 'QC', 'CLEAN', 'PACK'], recipe: metal(0.6),
+  },
+  {
+    code: 'KNEE-GUIDE', name: 'Knee cutting guide', description: 'Patient-specific polymer knee cutting guide.',
+    route: ['DESIGN', 'SLS', 'QC', 'CLEAN', 'PACK'],
+    recipe: { SLS: [['PA12', 0.3], ['SLS', 4], ['TECH', 0.5]] },
+  },
+];
+
 export const ACTORS = ['Ploy', 'Arthit', 'Nok', 'Somchai'] as const;
 
 /** Where an order's seeded history stops. */

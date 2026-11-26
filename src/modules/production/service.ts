@@ -11,7 +11,8 @@ import {
   type Line, type MovementRef, type ResourceView,
 } from '@/modules/inventory';
 import { record, type EventType, type NewEvent } from '@/modules/traceability';
-import { orders, recipeLines, steps } from './schema';
+import { orders, recipeLines } from './schema';
+import { workflowStations } from './workflow';
 import {
   decideCancel, decideComplete, decideFail, decideStart, plannedLines,
   type OrderState, type OrderStatus, type Priority, type Stage, type StepDef,
@@ -65,7 +66,7 @@ function toState(r: OrderRow): OrderState {
 
 function loadSteps(tx: Tx): StepDef[] {
   const lines = tx.select().from(recipeLines).orderBy(asc(recipeLines.id)).all();
-  return tx.select().from(steps).orderBy(asc(steps.sequence)).all().map((s) => ({
+  return workflowStations(tx).map((s) => ({
     id: s.id, code: s.code, name: s.name, sequence: s.sequence, capacity: s.capacity, isInspection: s.isInspection,
     recipe: lines.filter((l) => l.stepId === s.id)
       .map((l) => ({ resourceId: l.resourceId, quantityPerUnit: l.quantityPerUnit })),
@@ -278,4 +279,10 @@ export function cancelOrder(
     if (!saved.ok) return saved;
     return ok({ code: order.code });
   });
+}
+
+/** Is the station still referenced by production data (recipe lines or an order's current step)? */
+export function isStationUsed(db: Db | Tx, stationId: number): boolean {
+  return !!db.select({ id: recipeLines.id }).from(recipeLines).where(eq(recipeLines.stepId, stationId)).get()
+    || !!db.select({ id: orders.id }).from(orders).where(eq(orders.currentStepId, stationId)).get();
 }

@@ -1,6 +1,7 @@
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export * from '@/modules/production/schema';
+export * from '@/modules/catalog/schema';
 export * from '@/modules/inventory/schema';
 export * from '@/modules/traceability/schema';
 export * from '@/modules/purchasing/schema';

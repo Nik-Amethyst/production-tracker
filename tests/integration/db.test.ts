@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createTestDb } from '../helpers/db';
 import { runCommand } from '@/shared/db/command';
 import { err, ok } from '@/shared/result';
-import { steps } from '@/shared/db/schema';
+import { stations as steps } from '@/shared/db/schema';
 
 const row = {
-  code: 'S1', name: 'Step', sequence: 1, capacity: 1, isInspection: false, description: 'd',
+  code: 'S1', name: 'Step', sortOrder: 1, capacity: 1, isInspection: false, description: 'd',
 };
 
 describe('db', () => {

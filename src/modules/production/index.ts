@@ -8,3 +8,4 @@ export type { StepInfo, OrderCard, BoardColumn, OrderFilter } from './queries';
 export {
   getBoard, getOrderByCode, getOrderProgress, listOrders, getWorkflow, getStepRecipe, getKpis, getWip,
 } from './queries';
+export { isStationUsed } from './service';

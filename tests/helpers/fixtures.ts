@@ -1,4 +1,4 @@
-import { recipeLines, resources, steps as stepsTable, uoms } from '@/shared/db/schema';
+import { recipeLines, resources, stations as stepsTable, uoms } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import { receive } from '@/modules/inventory';
 import type { StepDef } from '@/modules/production';
@@ -23,7 +23,7 @@ export function seedWorkflow(db: Db): { steps: StepDef[]; res: Record<string, nu
   }
   const steps: StepDef[] = STEPS.map((s, i) => {
     const row = db.insert(stepsTable).values({
-      code: s.code, name: s.name, sequence: i + 1, capacity: s.capacity, isInspection: s.isInspection,
+      code: s.code, name: s.name, sortOrder: i + 1, capacity: s.capacity, isInspection: s.isInspection,
     }).returning({ id: stepsTable.id }).get();
     const recipe = s.recipe.map(([code, quantityPerUnit]) => ({ resourceId: res[code], quantityPerUnit }));
     db.insert(recipeLines).values(recipe.map((l) => ({ stepId: row.id, ...l }))).run();

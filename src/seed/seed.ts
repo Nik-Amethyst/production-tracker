@@ -10,15 +10,20 @@ import { eq } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
   appMeta, orderEvents, orders, purchaseReceipts, receiptLines, recipeLines, resources, stockMovements,
-  steps as stepsTable, uomConversions, uoms,
+  uomConversions, uoms,
+} from '@/shared/db/schema';
+import {
+  bomLines, products, sopOperationResources, sopOperations, stations as stationsTable,
 } from '@/shared/db/schema';
 import type { Result } from '@/shared/result';
 import { createReceipt, postReceipt } from '@/modules/purchasing';
+import { createProduct, createStation, saveDefinition, type ProductDefinition } from '@/modules/catalog';
 import {
   cancelOrder, completeStep, createOrder, failInspection, startStep, type Ctx,
 } from '@/modules/production';
 import {
-  ACTORS, CONVERSIONS, OPENING_LOTS, ORDERS, RECEIPTS, RESOURCES, STEPS, UOMS, actualPerUnit, type SeedOrder, type SeedReceipt, type StepCode,
+  ACTORS, CONVERSIONS, OPENING_LOTS, ORDERS, PRODUCTS, RECEIPTS, RESOURCES, SLS_STATION, STEPS, UOMS, actualPerUnit,
+  type SeedOrder, type SeedReceipt, type StationCode, type StepCode,
 } from './data';
 
 const HOUR = 3_600_000;
@@ -38,7 +43,7 @@ function localYmd(now: Date, plusDays: number): string {
 
 // ---------- definitions ----------
 
-type Defs = { res: Record<string, number>; uom: Record<string, number>; step: Record<StepCode, number> };
+type Defs = { res: Record<string, number>; uom: Record<string, number>; step: Record<StationCode, number> };
 
 /** Insert the resources, steps and recipe lines (no stock — that goes through receive). */
 export function insertDefinitions(db: Db): Defs {
@@ -57,17 +62,40 @@ export function insertDefinitions(db: Db): Defs {
         resourceId: c.resource ? res[c.resource] : null,
       }).run();
     }
-    const step = {} as Record<StepCode, number>;
-    STEPS.forEach((s, i) => {
-      const id = tx.insert(stepsTable).values({
-        code: s.code, name: s.name, sequence: i + 1, capacity: s.capacity,
-        isInspection: s.isInspection, description: s.description,
-      }).returning({ id: stepsTable.id }).get().id;
-      step[s.code] = id;
-      tx.insert(recipeLines).values(
-        s.recipe.map(([code, quantityPerUnit]) => ({ stepId: id, resourceId: res[code], quantityPerUnit })),
-      ).run();
+    const step = {} as Record<StationCode, number>;
+    const ctx = { actor: null, now: new Date() };
+    // Stations in board order: SLS sits right after PRINT. Only the 7 original steps get recipe lines,
+    // so SLS stays out of the global workflow today's orders run through.
+    const board = [...STEPS.slice(0, 2), SLS_STATION, ...STEPS.slice(2)];
+    board.forEach((s, i) => {
+      step[s.code] = must(createStation(db, {
+        code: s.code, name: s.name, capacity: s.capacity, isInspection: s.isInspection,
+        description: s.description, sortOrder: i + 1,
+      }, ctx), `station ${s.code}`).id;
     });
+    for (const s of STEPS) {
+      tx.insert(recipeLines).values(
+        s.recipe.map(([code, quantityPerUnit]) => ({ stepId: step[s.code], resourceId: res[code], quantityPerUnit })),
+      ).run();
+    }
+    const now = new Date();
+    for (const p of PRODUCTS) {
+      const id = must(createProduct(db, { code: p.code, name: p.name, description: p.description }, { actor: null, now }), `product ${p.code}`).id;
+      const def: ProductDefinition = { operations: [], bom: [] };
+      p.route.forEach((code, i) => {
+        const base = code === 'SLS' ? null : STEPS.find((x) => x.code === code)!;
+        const lines = p.recipe?.[code] ?? base!.recipe;
+        const kind = (c: string) => RESOURCES.find((r) => r.code === c)!.kind;
+        def.operations.push({
+          sequence: i + 1, stationId: step[code], instructions: base?.description ?? SLS_STATION.description,
+          resources: lines.filter(([c]) => kind(c) !== 'MATERIAL').map(([c, q]) => ({ resourceId: res[c], quantityPerUnit: q })),
+        });
+        for (const [c, q] of lines.filter(([c]) => kind(c) === 'MATERIAL')) {
+          def.bom.push({ resourceId: res[c], quantityPerUnit: q, operationSeq: i + 1 });
+        }
+      });
+      must(saveDefinition(db, { id, revision: 1, definition: def }, { actor: null, now }), `definition ${p.code}`);
+    }
     return { res, uom, step };
   });
 }
@@ -144,7 +172,11 @@ function wipe(db: Db): void {
   db.delete(purchaseReceipts).run();
   db.delete(orders).run();
   db.delete(recipeLines).run();
-  db.delete(stepsTable).run();
+  db.delete(sopOperationResources).run();
+  db.delete(sopOperations).run();
+  db.delete(bomLines).run();
+  db.delete(products).run();
+  db.delete(stationsTable).run();
   db.delete(uomConversions).run();
   db.delete(resources).run();
   db.delete(uoms).run();

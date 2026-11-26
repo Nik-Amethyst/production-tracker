@@ -1,18 +1,9 @@
 import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
-export const steps = sqliteTable('steps', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  code: text('code').notNull().unique(),
-  name: text('name').notNull(),
-  sequence: integer('sequence').notNull().unique(),
-  capacity: integer('capacity').notNull(),
-  isInspection: integer('is_inspection', { mode: 'boolean' }).notNull().default(false),
-  description: text('description').notNull().default(''),
-});
-
 export const recipeLines = sqliteTable('recipe_lines', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  stepId: integer('step_id').notNull().references(() => steps.id),
+  // No FK: refers to catalog's stations.id (module boundary).
+  stepId: integer('step_id').notNull(),
   // No FK: crosses the module boundary into inventory.
   resourceId: integer('resource_id').notNull(),
   quantityPerUnit: real('quantity_per_unit').notNull(),
