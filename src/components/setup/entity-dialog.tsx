@@ -37,11 +37,13 @@ const selectClass = 'h-8 w-full rounded-lg border border-input bg-transparent px
  * booleans) to a server action, which does the parsing; `extra` carries the row id when editing.
  */
 export function EntityDialog({
-  triggerLabel, triggerAriaLabel, primary, title, description, fields, action, extra, submitLabel = 'Save', successMessage,
+  triggerLabel, triggerAriaLabel, primary, title, description, fields, action, extra, submitLabel = 'Save', successMessage, onSuccess,
 }: {
   triggerLabel: ReactNode; triggerAriaLabel?: string; primary?: boolean; title: string; description?: string; fields: FormField[];
   action: (input: Record<string, unknown>, actor: unknown) => Promise<ActionResult>;
   extra?: Record<string, unknown>; submitLabel?: string; successMessage?: string;
+  /** Runs after a successful save (e.g. to navigate to the new record). */
+  onSuccess?: (res: Extract<ActionResult, { ok: true }>) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
@@ -58,17 +60,18 @@ export function EntityDialog({
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>
         <EntityForm key={formKey} fields={fields} action={action} extra={extra} submitLabel={submitLabel}
-          successMessage={successMessage} onDone={() => { setOpen(false); setFormKey((k) => k + 1); }} />
+          successMessage={successMessage} onSuccess={onSuccess} onDone={() => { setOpen(false); setFormKey((k) => k + 1); }} />
       </DialogContent>
     </Dialog>
   );
 }
 
 function EntityForm({
-  fields, action, extra, submitLabel, successMessage, onDone,
+  fields, action, extra, submitLabel, successMessage, onSuccess, onDone,
 }: {
   fields: FormField[]; action: (input: Record<string, unknown>, actor: unknown) => Promise<ActionResult>;
   extra?: Record<string, unknown>; submitLabel: string; successMessage?: string; onDone: () => void;
+  onSuccess?: (res: Extract<ActionResult, { ok: true }>) => void;
 }) {
   const operator = useOperatorName();
   const uid = useId();
@@ -88,6 +91,7 @@ function EntityForm({
       if (res.ok) {
         toast.success(successMessage ?? res.message);
         onDone();
+        onSuccess?.(res);
         return;
       }
       setError({ field: res.field, message: res.error });

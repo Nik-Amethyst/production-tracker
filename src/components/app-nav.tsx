@@ -3,14 +3,14 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  Boxes, Cog, LayoutDashboard, ListOrdered, Ruler, SquareKanban, Users, Warehouse, Workflow,
+  Boxes, Cog, LayoutDashboard, ListOrdered, Package, Ruler, SquareKanban, Users, Warehouse, Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 type NavLink = { href: string; label: string; icon: LucideIcon };
 
-// Receipts and Products join their groups when their pages exist (Tasks 6 and 7).
+// Receipts joins Operations when its page exists (Task 7).
 const GROUPS: { label: string; links: NavLink[] }[] = [
   {
     label: 'Operations',
@@ -24,6 +24,7 @@ const GROUPS: { label: string; links: NavLink[] }[] = [
   {
     label: 'Setup',
     links: [
+      { href: '/setup/products', label: 'Products', icon: Package },
       { href: '/setup/materials', label: 'Materials', icon: Boxes },
       { href: '/setup/machines', label: 'Machines', icon: Cog },
       { href: '/setup/labour', label: 'Labour', icon: Users },
