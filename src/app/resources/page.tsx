@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { PageHeader } from '@/components/page-header';
-import { RestockDialog } from '@/components/restock-dialog';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
 import { getConsumptionTotals, listResources } from '@/modules/inventory';
@@ -35,7 +34,6 @@ export default function ResourcesPage() {
                   <th scope="col" className={cn(th, 'text-right')}>Available</th>
                   <th scope="col" className={cn(th, 'text-right')}>Minimum</th>
                   <th scope="col" className={cn(th, 'text-left')}>Status</th>
-                  <th scope="col" className={cn(th, 'text-right')}><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -55,7 +53,6 @@ export default function ResourcesPage() {
                         ? <Badge variant="outline" className="border-risk/40 text-risk">Low</Badge>
                         : <span className="text-muted-foreground">OK</span>}
                     </td>
-                    <td className="px-3 py-2 text-right"><RestockDialog resource={r} /></td>
                   </tr>
                 ))}
               </tbody>

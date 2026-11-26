@@ -1,6 +1,6 @@
 export type ViolationCode =
   | 'NOT_FOUND' | 'NOT_ACTIVE' | 'WRONG_STAGE' | 'AT_CAPACITY' | 'INSUFFICIENT_STOCK'
-  | 'OVER_AVAILABLE' | 'NOT_INSPECTION' | 'INVALID_REWORK_TARGET' | 'STALE_VERSION' | 'INVALID_INPUT';
+  | 'IN_USE' | 'NO_CONVERSION' | 'OVER_AVAILABLE' | 'NOT_INSPECTION' | 'INVALID_REWORK_TARGET' | 'STALE_VERSION' | 'INVALID_INPUT';
 export type RuleViolation = { code: ViolationCode; message: string; field?: string };
 export type Result<T> = { ok: true; value: T } | { ok: false; error: RuleViolation };
 

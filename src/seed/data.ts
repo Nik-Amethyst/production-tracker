@@ -3,6 +3,33 @@
  * Also used by tests/helpers/fixtures.ts.
  */
 
+export type SeedUom = { code: string; name: string; dimension: 'MASS' | 'VOLUME' | 'COUNT' | 'TIME' };
+
+export const UOMS: readonly SeedUom[] = [
+  { code: 'kg', name: 'Kilogram', dimension: 'MASS' },
+  { code: 'g', name: 'Gram', dimension: 'MASS' },
+  { code: 'm³', name: 'Cubic metre', dimension: 'VOLUME' },
+  { code: 'L', name: 'Litre', dimension: 'VOLUME' },
+  { code: 'cyl', name: 'Cylinder', dimension: 'COUNT' },
+  { code: 'kit', name: 'Kit', dimension: 'COUNT' },
+  { code: 'box', name: 'Box', dimension: 'COUNT' },
+  { code: 'pcs', name: 'Pieces', dimension: 'COUNT' },
+  { code: 'h', name: 'Hour', dimension: 'TIME' },
+  { code: 'min', name: 'Minute', dimension: 'TIME' },
+  { code: 'cycle', name: 'Cycle', dimension: 'COUNT' },
+];
+
+/** 1 `from` = `factor` × `to`; `resource` (a resource code) makes it a pack size for that material. */
+export type SeedConversion = { from: string; to: string; factor: number; resource?: string };
+
+export const CONVERSIONS: readonly SeedConversion[] = [
+  { from: 'kg', to: 'g', factor: 1000 },
+  { from: 'm³', to: 'L', factor: 1000 },
+  { from: 'h', to: 'min', factor: 60 },
+  { from: 'cyl', to: 'm³', factor: 10, resource: 'ARGON' },
+  { from: 'box', to: 'kit', factor: 10, resource: 'PACK' },
+];
+
 export type SeedResource = {
   code: string; name: string; kind: 'MATERIAL' | 'MACHINE' | 'LABOUR'; unit: string;
   initialStock: number | null; lowStockThreshold: number | null;
@@ -12,7 +39,9 @@ export const RESOURCES: readonly SeedResource[] = [
   { code: 'TI64', name: 'Ti-6Al-4V powder', kind: 'MATERIAL', unit: 'kg', initialStock: 30, lowStockThreshold: 5 },
   { code: 'ARGON', name: 'Argon gas', kind: 'MATERIAL', unit: 'm³', initialStock: 60, lowStockThreshold: 20 },
   { code: 'PACK', name: 'Sterile packaging kit', kind: 'MATERIAL', unit: 'kit', initialStock: 40, lowStockThreshold: 10 },
+  { code: 'PA12', name: 'PA12 nylon powder', kind: 'MATERIAL', unit: 'kg', initialStock: 10, lowStockThreshold: 3 },
   { code: 'SLM', name: 'SLM printer', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
+  { code: 'SLS', name: 'SLS printer', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
   { code: 'FURNACE', name: 'Heat-treatment furnace', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
   { code: 'CNC', name: 'CNC machine', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
   { code: 'CMM', name: 'CMM machine', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },

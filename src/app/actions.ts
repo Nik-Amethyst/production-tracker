@@ -10,7 +10,7 @@ import { revalidatePath } from 'next/cache';
 import { normaliseActor } from '@/shared/actor';
 import { getDb } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
-import { restock, type Line } from '@/modules/inventory';
+import type { Line } from '@/modules/inventory';
 import {
   cancelOrder, completeStep, createOrder, failInspection, startStep, type Ctx,
 } from '@/modules/production';
@@ -89,17 +89,6 @@ export async function cancelOrderAction(
   return badIds(orderId, version) ?? run('cancelOrder',
     () => cancelOrder(getDb(), { orderId, version, reason }, ctx(actor)),
     ({ code }) => ({ message: `${code} cancelled`, code }));
-}
-
-export async function restockAction(
-  resourceId: number, quantity: number, note: string, actor: unknown,
-): Promise<ActionResult> {
-  if (!isId(resourceId)) return { ok: false, error: 'Invalid resource reference. Reload the page.' };
-  return run('restock',
-    () => restock(getDb(), {
-      resourceId, quantity, note: typeof note === 'string' && note.trim() !== '' ? note.trim() : undefined,
-    }, ctx(actor)),
-    () => ({ message: 'Restock recorded' }));
 }
 
 export async function resetDemoAction(): Promise<ActionResult> {

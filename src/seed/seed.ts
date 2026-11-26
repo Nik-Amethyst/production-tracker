@@ -10,14 +10,15 @@ import { eq } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
   appMeta, orderEvents, orders, recipeLines, resources, stockMovements, steps as stepsTable,
+  uomConversions, uoms,
 } from '@/shared/db/schema';
 import type { Result } from '@/shared/result';
-import { restock } from '@/modules/inventory';
+import { receive } from '@/modules/inventory';
 import {
   cancelOrder, completeStep, createOrder, failInspection, startStep, type Ctx,
 } from '@/modules/production';
 import {
-  ACTORS, ORDERS, RESOURCES, STEPS, actualPerUnit, type SeedOrder, type StepCode,
+  ACTORS, CONVERSIONS, ORDERS, RESOURCES, STEPS, UOMS, actualPerUnit, type SeedOrder, type StepCode,
 } from './data';
 
 const HOUR = 3_600_000;
@@ -39,14 +40,22 @@ function localYmd(now: Date, plusDays: number): string {
 
 type Defs = { res: Record<string, number>; step: Record<StepCode, number> };
 
-/** Insert the resources, steps and recipe lines (no stock — that goes through restock). */
+/** Insert the resources, steps and recipe lines (no stock — that goes through receive). */
 export function insertDefinitions(db: Db): Defs {
   return db.transaction((tx) => {
+    const uom: Record<string, number> = {};
+    for (const u of UOMS) uom[u.code] = tx.insert(uoms).values(u).returning({ id: uoms.id }).get().id;
     const res: Record<string, number> = {};
     for (const r of RESOURCES) {
       res[r.code] = tx.insert(resources).values({
-        code: r.code, name: r.name, kind: r.kind, unit: r.unit, lowStockThreshold: r.lowStockThreshold,
+        code: r.code, name: r.name, kind: r.kind, uomId: uom[r.unit], lowStockThreshold: r.lowStockThreshold,
       }).returning({ id: resources.id }).get().id;
+    }
+    for (const c of CONVERSIONS) {
+      tx.insert(uomConversions).values({
+        fromUomId: uom[c.from], toUomId: uom[c.to], factor: c.factor,
+        resourceId: c.resource ? res[c.resource] : null,
+      }).run();
     }
     const step = {} as Record<StepCode, number>;
     STEPS.forEach((s, i) => {
@@ -120,7 +129,9 @@ function wipe(db: Db): void {
   db.delete(orders).run();
   db.delete(recipeLines).run();
   db.delete(stepsTable).run();
+  db.delete(uomConversions).run();
   db.delete(resources).run();
+  db.delete(uoms).run();
   db.delete(appMeta).run();
   // sqlite_sequence is deliberately kept: ids are never reused after a reset, so a stale tab
   // acting on an old order id gets "Order not found" instead of hitting a different new order.
@@ -143,8 +154,11 @@ function seedInTransaction(db: Db, now: Date): void {
 
   for (const r of RESOURCES) {
     if (r.initialStock === null) continue;
-    must(restock(db, { resourceId: defs.res[r.code], quantity: r.initialStock, note: 'Opening stock' },
-      { actor: 'Somchai', now: new Date(start) }), `restock ${r.code}`);
+    // Temporary until receipts arrive: opening stock goes through receive with the receipt fields null.
+    must(db.transaction((tx) => receive(
+      tx, [{ resourceId: defs.res[r.code], quantity: r.initialStock! }],
+      { receiptId: null, receiptCode: null, actor: 'Somchai', at: new Date(start).toISOString() },
+    )), `receive ${r.code}`);
   }
 
   const ids: number[] = [];

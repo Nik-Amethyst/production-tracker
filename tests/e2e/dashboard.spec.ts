@@ -51,8 +51,8 @@ test('consumption card shows one titled chart per material with a 14-day total a
   await page.goto('/');
   const card = page.getByRole('region', { name: 'Consumption last 14 days' });
   const items = card.getByRole('listitem');
-  await expect(items).toHaveCount(3);
-  for (const name of ['Argon gas', 'Sterile packaging kit', 'Ti-6Al-4V powder']) {
+  await expect(items).toHaveCount(4);
+  for (const name of ['Argon gas', 'PA12 nylon powder', 'Sterile packaging kit', 'Ti-6Al-4V powder']) {
     const item = items.filter({ has: page.getByRole('heading', { name: new RegExp(`^${name}`) }) });
     await expect(item.locator('svg.recharts-surface')).toBeVisible();
     await expect(item.getByText(/in 14 days$/)).toBeVisible();

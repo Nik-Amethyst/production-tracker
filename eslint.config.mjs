@@ -36,6 +36,12 @@ const eslintConfig = [
       "src/components/ui/**",
     ],
   },
+  // Unused parameters are allowed when prefixed with an underscore (e.g. a reserved `_ctx`).
+  {
+    rules: {
+      "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
+    },
+  },
   // Module boundary: no deep imports into modules from outside them.
   {
     files: ["**/*.{ts,tsx,mjs,js}"],

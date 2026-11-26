@@ -1,9 +1,8 @@
 import { eq, inArray } from 'drizzle-orm';
-import { resources, stockMovements } from './schema';
+import { resources, stockMovements, uoms } from './schema';
 import { err, ok, type Result } from '@/shared/result';
 import { roundQty } from '@/shared/qty';
-import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT, tooLong } from '@/shared/limits';
-import { runCommand } from '@/shared/db/command';
+import { MAX_QTY, MAX_QTY_TEXT } from '@/shared/limits';
 import type { Db, Tx } from '@/shared/db/client';
 import {
   checkCanConsume, checkCanReserve,
@@ -11,14 +10,16 @@ import {
 } from './domain/stock';
 
 type Row = typeof resources.$inferSelect;
+export type ResourceRow = { r: Row; unit: string };
 
-export function toView(r: Row): ResourceView {
+export function toView({ r, unit }: ResourceRow): ResourceView {
   const material = r.kind === 'MATERIAL';
   const onHand = material ? r.onHand : 0;
   const reserved = material ? r.reserved : 0;
   const available = material ? roundQty(r.onHand - r.reserved) : 0;
   return {
-    id: r.id, code: r.code, name: r.name, kind: r.kind as ResourceKind, unit: r.unit,
+    id: r.id, code: r.code, name: r.name, kind: r.kind as ResourceKind, unit,
+    uomId: r.uomId, description: r.description, active: r.active,
     onHand, reserved, available, lowStockThreshold: r.lowStockThreshold,
     isLow: material && r.lowStockThreshold != null && available < r.lowStockThreshold,
   };
@@ -28,17 +29,23 @@ type Reader = Pick<Db, 'select'>;
 
 export function getResourcesByIds(tx: Tx | Reader, ids: number[]): ResourceView[] {
   if (ids.length === 0) return [];
-  return tx.select().from(resources).where(inArray(resources.id, [...new Set(ids)])).all().map(toView);
+  return tx.select({ r: resources, unit: uoms.code }).from(resources)
+    .innerJoin(uoms, eq(resources.uomId, uoms.id))
+    .where(inArray(resources.id, [...new Set(ids)])).all().map(toView);
 }
 
 function move(
   tx: Tx, resourceId: number, type: string, quantity: number,
-  ref: MovementRef | null, ctx?: { actor: string | null; at: string; note?: string },
+  ref: MovementRef | null, ctx?: {
+    actor: string | null; at: string; note?: string;
+    receiptId?: number | null; receiptCode?: string | null; lot?: string | null;
+  },
 ) {
   tx.insert(stockMovements).values({
     resourceId, type, quantity,
     orderId: ref?.orderId ?? null, orderCode: ref?.orderCode ?? null, stepId: ref?.stepId ?? null,
     actor: ref?.actor ?? ctx?.actor ?? null, note: ctx?.note ?? null, at: ref?.at ?? ctx!.at,
+    receiptId: ctx?.receiptId ?? null, receiptCode: ctx?.receiptCode ?? null, lot: ctx?.lot ?? null,
   }).run();
 }
 
@@ -104,26 +111,37 @@ export function consume(tx: Tx, reserved: Line[], actual: Line[], ref: MovementR
   return ok(undefined);
 }
 
-export function restock(
-  db: Db,
-  input: { resourceId: number; quantity: number; note?: string },
-  ctx: { actor: string | null; now: Date },
-): Result<void> {
-  return runCommand(db, (tx) => {
-    if (!Number.isFinite(input.quantity) || roundQty(input.quantity) <= 0) {
+export type ReceiveLine = { resourceId: number; quantity: number; lot?: string | null };
+export type ReceiveRef = {
+  receiptId: number | null; receiptCode: string | null; actor: string | null; at: string;
+};
+
+/**
+ * Book received stock (already in each material's stock unit): one RESTOCK movement per line
+ * carrying the receipt fields and lot, and onHand goes up. Call inside a transaction; an err
+ * result must roll it back (runCommand does).
+ */
+export function receive(tx: Tx, lines: ReceiveLine[], ref: ReceiveRef): Result<void> {
+  const views = getResourcesByIds(tx, lines.map((l) => l.resourceId));
+  for (const l of lines) {
+    const r = views.find((v) => v.id === l.resourceId);
+    if (!r) return err('NOT_FOUND', `Resource ${l.resourceId} not found`);
+    if (r.kind !== 'MATERIAL') return err('INVALID_INPUT', `${r.name} is not a stock material`, 'resourceId');
+    if (!Number.isFinite(l.quantity) || roundQty(l.quantity) <= 0) {
       return err('INVALID_INPUT', 'Quantity must be greater than 0', 'quantity');
     }
-    if (input.quantity > MAX_QTY) {
+    if (l.quantity > MAX_QTY) {
       return err('INVALID_INPUT', `Quantity must be ${MAX_QTY_TEXT} or less`, 'quantity');
     }
-    if (tooLong(input.note)) return err('INVALID_INPUT', `Note must be ${MAX_TEXT} characters or fewer`, 'note');
-    const [r] = getResourcesByIds(tx, [input.resourceId]);
-    if (!r) return err('NOT_FOUND', `Resource ${input.resourceId} not found`);
-    if (r.kind !== 'MATERIAL') return err('INVALID_INPUT', `${r.name} is not a stock material`, 'resourceId');
-    setStock(tx, r.id, { onHand: roundQty(r.onHand + input.quantity) });
-    move(tx, r.id, 'RESTOCK', roundQty(input.quantity), null, {
-      actor: ctx.actor, at: ctx.now.toISOString(), note: input.note,
+  }
+  for (const l of lines) {
+    const r = views.find((v) => v.id === l.resourceId)!;
+    const q = roundQty(l.quantity);
+    r.onHand = roundQty(r.onHand + q);
+    setStock(tx, r.id, { onHand: r.onHand });
+    move(tx, r.id, 'RESTOCK', q, null, {
+      actor: ref.actor, at: ref.at, receiptId: ref.receiptId, receiptCode: ref.receiptCode, lot: l.lot ?? null,
     });
-    return ok(undefined);
-  });
+  }
+  return ok(undefined);
 }

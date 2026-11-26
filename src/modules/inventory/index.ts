@@ -1,6 +1,15 @@
 export type { ResourceKind, Line, MovementRef, ResourceView } from './domain/stock';
 export { checkCanReserve, checkCanConsume } from './domain/stock';
-export { reserve, release, consume, restock, getResourcesByIds } from './service';
+export { reserve, release, consume, receive, getResourcesByIds } from './service';
+export type { ReceiveLine, ReceiveRef } from './service';
+export { convert, convertibleUoms } from './convert';
+export type { Conversion, Uom } from './convert';
+export {
+  listUoms, createUom, updateUom, setUomActive, deleteUom,
+  listConversions, createConversion, updateConversion, deleteConversion,
+  createResource, updateResource, setResourceActive, deleteResource,
+} from './master';
+export type { MasterCtx } from './master';
 export type { Movement } from './queries';
 export {
   listResources, getResourceByCode, getResourceLedger, getLowStock, getConsumptionByDay, getConsumptionTotals,

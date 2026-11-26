@@ -2,7 +2,6 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
-import { RestockDialog } from '@/components/restock-dialog';
 import { ConsumptionChart } from '@/components/consumption-chart';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
@@ -67,7 +66,6 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
             )}
           </span>
         }
-        actions={isMaterial ? <RestockDialog resource={resource} variant="default" /> : undefined}
       />
       <div className="grid gap-8">
         <section aria-labelledby="summary-h" className="grid gap-3">

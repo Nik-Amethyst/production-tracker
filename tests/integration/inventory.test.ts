@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb, assertStockReconciles } from '../helpers/db';
+import { seedUoms } from '../helpers/fixtures';
 import { resources, stockMovements } from '@/shared/db/schema';
 import { runCommand } from '@/shared/db/command';
 import { consumptionSeries } from '@/lib/consumption-series';
@@ -8,7 +9,7 @@ import { ok } from '@/shared/result';
 import type { Db } from '@/shared/db/client';
 import {
   consume, getConsumptionByDay, getConsumptionTotals, getResourceByCode, getResourceLedger, getLowStock,
-  listResources, release, reserve, restock, type MovementRef,
+  listResources, receive, release, reserve, type MovementRef,
 } from '@/modules/inventory';
 
 let db: Db;
@@ -18,25 +19,33 @@ const P = 1;
 
 beforeEach(() => {
   db = createTestDb();
+  const u = seedUoms(db);
   db.insert(resources).values([
-    { code: 'POWDER', name: 'Powder', kind: 'MATERIAL', unit: 'kg', lowStockThreshold: 2 },
-    { code: 'TECH', name: 'Technician', kind: 'LABOUR', unit: 'h' },
+    { code: 'POWDER', name: 'Powder', kind: 'MATERIAL', uomId: u.kg, lowStockThreshold: 2 },
+    { code: 'TECH', name: 'Technician', kind: 'LABOUR', uomId: u.h },
   ]).run();
 });
+
+/** Receive stock through the one inventory entry point, in its own transaction. */
+function recv(resourceId: number, quantity: number, at = ctx.now.toISOString(), lot: string | null = null) {
+  return runCommand(db, (tx) => receive(
+    tx, [{ resourceId, quantity, lot }], { receiptId: 1, receiptCode: 'PR-0001', actor: ctx.actor, at },
+  ));
+}
 
 const moves = () => db.select().from(stockMovements).all();
 const powder = () => getResourceByCode(db, 'POWDER')!;
 
-describe('restock', () => {
+describe('receive', () => {
   it('adds stock and writes one RESTOCK movement', () => {
-    expect(restock(db, { resourceId: P, quantity: 10 }, ctx).ok).toBe(true);
+    expect(recv(P, 10).ok).toBe(true);
     expect(powder().onHand).toBe(10);
     expect(moves().map((m) => m.type)).toEqual(['RESTOCK']);
     assertStockReconciles(db);
   });
   it('rejects 0 and negative', () => {
     for (const q of [0, -5]) {
-      const r = restock(db, { resourceId: P, quantity: q }, ctx);
+      const r = recv(P, q);
       expect(!r.ok && r.error.code).toBe('INVALID_INPUT');
       expect(!r.ok && r.error.field).toBe('quantity');
     }
@@ -44,35 +53,41 @@ describe('restock', () => {
   });
   it('rejects a quantity that rounds to 0, and anything over 1,000,000 (incl. Infinity)', () => {
     for (const q of [0.0004, 1_000_000.5, Infinity, NaN]) {
-      const r = restock(db, { resourceId: P, quantity: q }, ctx);
+      const r = recv(P, q);
       expect(!r.ok && r.error.code, String(q)).toBe('INVALID_INPUT');
       expect(!r.ok && r.error.field).toBe('quantity');
     }
-    const big = restock(db, { resourceId: P, quantity: 2_000_000 }, ctx);
+    const big = recv(P, 2_000_000);
     expect(!big.ok && big.error.message).toBe('Quantity must be 1,000,000 or less');
     expect(moves()).toHaveLength(0);
-    expect(restock(db, { resourceId: P, quantity: 1_000_000 }, ctx).ok).toBe(true);
-    expect(restock(db, { resourceId: P, quantity: 0.0005 }, ctx).ok).toBe(true);
+    expect(recv(P, 1_000_000).ok).toBe(true);
+    expect(recv(P, 0.0005).ok).toBe(true);
     expect(moves().map((m) => m.quantity)).toEqual([1_000_000, 0.001]);
   });
-  it('caps the note at 500 characters', () => {
-    const r = restock(db, { resourceId: P, quantity: 1, note: 'x'.repeat(501) }, ctx);
-    expect(!r.ok && r.error).toEqual({
-      code: 'INVALID_INPUT', message: 'Note must be 500 characters or fewer', field: 'note',
-    });
+  it('rejects a bad line and books nothing from the lines before it', () => {
+    const r = runCommand(db, (tx) => receive(
+      tx, [{ resourceId: P, quantity: 1 }, { resourceId: 2, quantity: 1 }],
+      { receiptId: null, receiptCode: null, actor: null, at: ctx.now.toISOString() },
+    ));
+    expect(r.ok).toBe(false);
     expect(moves()).toHaveLength(0);
-    expect(restock(db, { resourceId: P, quantity: 1, note: 'x'.repeat(500) }, ctx).ok).toBe(true);
+    expect(powder().onHand).toBe(0);
+  });
+  it('writes the receipt code and lot on the movement', () => {
+    recv(P, 4, ctx.now.toISOString(), 'LOT-9');
+    expect(moves()[0]).toMatchObject({ type: 'RESTOCK', receiptId: 1, receiptCode: 'PR-0001', lot: 'LOT-9', quantity: 4 });
+    assertStockReconciles(db);
   });
   it('rejects non-material and unknown', () => {
-    expect(restock(db, { resourceId: 2, quantity: 1 }, ctx).ok).toBe(false);
-    const r = restock(db, { resourceId: 99, quantity: 1 }, ctx);
+    expect(recv(2, 1).ok).toBe(false);
+    const r = recv(99, 1);
     expect(!r.ok && r.error.code).toBe('NOT_FOUND');
   });
 });
 
 describe('reserve / consume', () => {
   it('reserve then consume with overrun', () => {
-    restock(db, { resourceId: P, quantity: 10 }, ctx);
+    recv(P, 10);
     expect(runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 1.1 }], ref)).ok).toBe(true);
     expect(powder().reserved).toBe(1.1);
     const r = runCommand(db, (tx) =>
@@ -88,14 +103,14 @@ describe('reserve / consume', () => {
     expect(db.select().from(resources).where(eq(resources.id, 2)).get()!.onHand).toBe(0);
   });
   it('release returns reservation', () => {
-    restock(db, { resourceId: P, quantity: 5 }, ctx);
+    recv(P, 5);
     runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 2 }], ref));
     runCommand(db, (tx) => { release(tx, [{ resourceId: P, quantity: 2 }], ref); return ok(undefined); });
     expect(powder().reserved).toBe(0);
     assertStockReconciles(db);
   });
   it('does not drift on repeated 0.1 reservations', () => {
-    restock(db, { resourceId: P, quantity: 0.3 }, ctx);
+    recv(P, 0.3);
     for (let i = 0; i < 3; i++) {
       expect(runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 0.1 }], ref)).ok).toBe(true);
     }
@@ -121,7 +136,7 @@ describe('contention and invariants', () => {
   const snapshot = () => ({ m: moves().length, p: powder() });
 
   it("another order's reservation caps the overrun", () => {
-    restock(db, { resourceId: P, quantity: 5 }, ctx);
+    recv(P, 5);
     expect(runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 3 }], ref)).ok).toBe(true);
     expect(runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 1.9 }], refB)).ok).toBe(true);
     const own = [{ resourceId: P, quantity: 1.9 }];
@@ -141,7 +156,7 @@ describe('contention and invariants', () => {
   });
 
   it('over-release throws and leaves no movement', () => {
-    restock(db, { resourceId: P, quantity: 5 }, ctx);
+    recv(P, 5);
     runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: 1 }], ref));
     const before = snapshot();
     expect(() => runCommand(db, (tx) => { release(tx, [{ resourceId: P, quantity: 1.5 }], ref); return ok(undefined); })).toThrow(/over-released/);
@@ -164,13 +179,14 @@ describe('contention and invariants', () => {
 
 describe('queries', () => {
   it('lists, flags low stock, and shows ledger newest first', () => {
-    restock(db, { resourceId: P, quantity: 1 }, ctx);
-    restock(db, { resourceId: P, quantity: 0.5, note: 'x' }, { ...ctx, now: new Date('2026-03-11T10:00:00.000Z') });
+    recv(P, 1);
+    recv(P, 0.5, '2026-03-11T10:00:00.000Z', 'L1');
     expect(listResources(db).map((r) => r.code)).toEqual(['POWDER', 'TECH']);
     expect(getLowStock(db).map((r) => r.code)).toEqual(['POWDER']);
     const l = getResourceLedger(db, P);
     expect(l.map((m) => m.quantity)).toEqual([0.5, 1]);
-    expect(l[0].note).toBe('x');
+    expect(l[0].lot).toBe('L1');
+    expect(l[0].receiptCode).toBe('PR-0001');
   });
   it('groups consumption by local day within window', () => {
     const now = new Date('2026-03-20T12:00:00');

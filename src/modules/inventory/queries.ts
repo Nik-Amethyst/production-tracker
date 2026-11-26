@@ -1,5 +1,5 @@
 import { and, desc, eq, gte } from 'drizzle-orm';
-import { resources, stockMovements } from './schema';
+import { resources, stockMovements, uoms } from './schema';
 import { roundQty } from '@/shared/qty';
 import type { Db } from '@/shared/db/client';
 import { toView } from './service';
@@ -14,19 +14,27 @@ export type Movement = {
   stepId: number | null;
   actor: string | null;
   note: string | null;
+  receiptId: number | null;
+  receiptCode: string | null;
+  lot: string | null;
   at: string;
 };
 
 const KIND_ORDER: Record<string, number> = { MATERIAL: 0, MACHINE: 1, LABOUR: 2 };
 
-export function listResources(db: Db): ResourceView[] {
-  return db.select().from(resources).all().map(toView).sort(
+export function listResources(
+  db: Db, opts: { kind?: ResourceView['kind']; includeArchived?: boolean } = {},
+): ResourceView[] {
+  return db.select({ r: resources, unit: uoms.code }).from(resources)
+    .innerJoin(uoms, eq(resources.uomId, uoms.id)).all().map(toView)
+    .filter((v) => (opts.includeArchived || v.active) && (!opts.kind || v.kind === opts.kind)).sort(
     (a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9) || a.name.localeCompare(b.name),
   );
 }
 
 export function getResourceByCode(db: Db, code: string): ResourceView | null {
-  const r = db.select().from(resources).where(eq(resources.code, code)).get();
+  const r = db.select({ r: resources, unit: uoms.code }).from(resources)
+    .innerJoin(uoms, eq(resources.uomId, uoms.id)).where(eq(resources.code, code)).get();
   return r ? toView(r) : null;
 }
 

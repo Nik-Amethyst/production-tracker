@@ -15,7 +15,11 @@ export type ResourceView = {
   code: string;
   name: string;
   kind: ResourceKind;
+  /** The stock unit's code (e.g. `kg`). */
   unit: string;
+  uomId: number;
+  description: string;
+  active: boolean;
   onHand: number;
   reserved: number;
   available: number;

@@ -1,14 +1,32 @@
-import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, real, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+
+export const uoms = sqliteTable('uoms', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  dimension: text('dimension').notNull(),
+  active: integer('active', { mode: 'boolean' }).notNull().default(true),
+});
+
+export const uomConversions = sqliteTable('uom_conversions', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  fromUomId: integer('from_uom_id').notNull().references(() => uoms.id),
+  toUomId: integer('to_uom_id').notNull().references(() => uoms.id),
+  factor: real('factor').notNull(),
+  resourceId: integer('resource_id').references(() => resources.id),
+}, (t) => [unique('uom_conversions_from_to_resource').on(t.fromUomId, t.toUomId, t.resourceId)]);
 
 export const resources = sqliteTable('resources', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   code: text('code').notNull().unique(),
   name: text('name').notNull(),
   kind: text('kind').notNull(),
-  unit: text('unit').notNull(),
+  uomId: integer('uom_id').notNull().references(() => uoms.id),
+  description: text('description').notNull().default(''),
   onHand: real('on_hand').notNull().default(0),
   reserved: real('reserved').notNull().default(0),
   lowStockThreshold: real('low_stock_threshold'),
+  active: integer('active', { mode: 'boolean' }).notNull().default(true),
 });
 
 export const stockMovements = sqliteTable('stock_movements', {
@@ -21,5 +39,8 @@ export const stockMovements = sqliteTable('stock_movements', {
   quantity: real('quantity').notNull(),
   actor: text('actor'),
   note: text('note'),
+  receiptId: integer('receipt_id'),
+  receiptCode: text('receipt_code'),
+  lot: text('lot'),
   at: text('at').notNull(),
 });
