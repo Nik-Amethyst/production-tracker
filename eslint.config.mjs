@@ -21,6 +21,11 @@ const productionBan = {
     "inventory and traceability must not depend on the production module (dependency direction).",
 };
 
+const banOf = (...names) => names.map((n) => ({
+  name: `@/modules/${n}`,
+  message: `This module must not depend on ${n} (dependency direction).`,
+}));
+
 const eslintConfig = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
@@ -54,13 +59,29 @@ const eslintConfig = [
       "no-restricted-imports": ["error", { patterns: [deepImportPattern] }],
     },
   },
-  // inventory / traceability may not import production (also keeps deep-import ban).
+  // inventory / traceability import no other module (also keeps deep-import ban).
   {
     files: ["src/modules/inventory/**", "src/modules/traceability/**"],
     rules: {
       "no-restricted-imports": [
         "error",
-        { paths: [productionBan], patterns: [deepImportPattern] },
+        {
+          paths: [productionBan, ...banOf("purchasing", "catalog")],
+          patterns: [deepImportPattern],
+        },
+      ],
+    },
+  },
+  // purchasing may import only inventory.
+  {
+    files: ["src/modules/purchasing/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [productionBan, ...banOf("traceability", "catalog")],
+          patterns: [deepImportPattern],
+        },
       ],
     },
   },

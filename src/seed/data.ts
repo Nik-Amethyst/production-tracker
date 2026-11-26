@@ -37,7 +37,7 @@ export type SeedResource = {
 
 export const RESOURCES: readonly SeedResource[] = [
   { code: 'TI64', name: 'Ti-6Al-4V powder', kind: 'MATERIAL', unit: 'kg', initialStock: 30, lowStockThreshold: 5 },
-  { code: 'ARGON', name: 'Argon gas', kind: 'MATERIAL', unit: 'm³', initialStock: 60, lowStockThreshold: 20 },
+  { code: 'ARGON', name: 'Argon gas', kind: 'MATERIAL', unit: 'm³', initialStock: 30, lowStockThreshold: 20 },
   { code: 'PACK', name: 'Sterile packaging kit', kind: 'MATERIAL', unit: 'kit', initialStock: 40, lowStockThreshold: 10 },
   { code: 'PA12', name: 'PA12 nylon powder', kind: 'MATERIAL', unit: 'kg', initialStock: 10, lowStockThreshold: 3 },
   { code: 'SLM', name: 'SLM printer', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
@@ -49,6 +49,28 @@ export const RESOURCES: readonly SeedResource[] = [
   { code: 'ENG', name: 'Design engineer', kind: 'LABOUR', unit: 'h', initialStock: null, lowStockThreshold: null },
   { code: 'TECH', name: 'Technician', kind: 'LABOUR', unit: 'h', initialStock: null, lowStockThreshold: null },
   { code: 'QA', name: 'QA inspector', kind: 'LABOUR', unit: 'h', initialStock: null, lowStockThreshold: null },
+];
+
+/** Opening-stock lots (PR-0001), by material code; the quantities are RESOURCES[].initialStock. */
+export const OPENING_LOTS: Readonly<Record<string, string>> = {
+  TI64: 'TI64-2611-A', ARGON: 'AR-2611-A', PACK: 'PK-2611-A', PA12: 'PA12-2611-A',
+};
+
+/** Receipts after the opening stock. `daysAgo` null = created now and left as a draft. */
+export type SeedReceipt = {
+  supplier: string; supplierRef: string; note: string; daysAgo: number | null;
+  lines: { resource: string; quantity: number; unit: string; lot: string }[];
+};
+
+export const RECEIPTS: readonly SeedReceipt[] = [
+  {
+    supplier: 'Nordic Gas Supply', supplierRef: 'DN-4471', note: 'Argon top-up in cylinders', daysAgo: 5,
+    lines: [{ resource: 'ARGON', quantity: 3, unit: 'cyl', lot: 'AR-2611-B' }],
+  },
+  {
+    supplier: 'MedPack Ltd', supplierRef: '', note: 'Waiting for the delivery to arrive', daysAgo: null,
+    lines: [{ resource: 'PACK', quantity: 2, unit: 'box', lot: '' }],
+  },
 ];
 
 export type StepCode = 'DESIGN' | 'PRINT' | 'POST' | 'CNC' | 'QC' | 'CLEAN' | 'PACK';
@@ -119,7 +141,10 @@ export type SeedOrder = {
 
 export const REWORK_REASON = 'Porosity found in CT scan';
 
-/** 15 orders, in creation order (ORD-0001 … ORD-0015). */
+/**
+ * 15 orders, in creation order (ORD-0001 … ORD-0015). ORD-0008 is created late enough (hour 158) that
+ * its argon is reserved only after the PR-0002 cylinders arrive (opening argon is 30 m³).
+ */
 export const ORDERS: readonly SeedOrder[] = [
   { product: 'Cranial plate — left parietal', caseRef: 'CASE-2611-01', quantity: 2, priority: 'NORMAL', dueInDays: -4, createdAtHour: 1, end: { kind: 'COMPLETED' } },
   { product: 'Mandible reconstruction plate', caseRef: 'CASE-2611-02', quantity: 1, priority: 'NORMAL', dueInDays: -2, createdAtHour: 10, end: { kind: 'COMPLETED' } },
@@ -134,7 +159,7 @@ export const ORDERS: readonly SeedOrder[] = [
   { product: 'Orbital floor implant', caseRef: 'CASE-2611-05', quantity: 1, priority: 'NORMAL', dueInDays: 1, createdAtHour: 60, end: { kind: 'AT', step: 'PACK', stage: 'WAITING' } },
   { product: 'Spinal cage L4–L5', caseRef: 'CASE-2611-06', quantity: 3, priority: 'NORMAL', dueInDays: 2, createdAtHour: 80, end: { kind: 'AT', step: 'CLEAN', stage: 'IN_PROGRESS' } },
   { product: 'Zygomatic implant', caseRef: 'CASE-2611-07', quantity: 1, priority: 'NORMAL', dueInDays: -1, createdAtHour: 100, end: { kind: 'AT', step: 'QC', stage: 'WAITING' } },
-  { product: 'Tibial plateau plate', caseRef: 'CASE-2611-08', quantity: 3, priority: 'NORMAL', dueInDays: 5, createdAtHour: 130, end: { kind: 'AT', step: 'CNC', stage: 'IN_PROGRESS' } },
+  { product: 'Tibial plateau plate', caseRef: 'CASE-2611-08', quantity: 3, priority: 'NORMAL', dueInDays: 5, createdAtHour: 158, end: { kind: 'AT', step: 'CNC', stage: 'IN_PROGRESS' } },
   { product: 'Cranial plate — right frontal', caseRef: 'CASE-2611-09', quantity: 1, priority: 'NORMAL', dueInDays: 6, createdAtHour: 160, end: { kind: 'AT', step: 'POST', stage: 'IN_PROGRESS' } },
   { product: 'Sternal reconstruction plate', caseRef: 'CASE-2611-10', quantity: 2, priority: 'NORMAL', dueInDays: 7, createdAtHour: 180, end: { kind: 'AT', step: 'POST', stage: 'WAITING' } },
   { product: 'Spinal cage C5–C6', caseRef: 'CASE-2611-11', quantity: 2, priority: 'URGENT', dueInDays: 1, createdAtHour: 200, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },

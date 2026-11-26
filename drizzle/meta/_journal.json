@@ -15,6 +15,13 @@
       "when": 1795678463802,
       "tag": "0001_rapid_rocket_raccoon",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795678931310,
+      "tag": "0002_black_madripoor",
+      "breakpoints": true
     }
   ]
 }

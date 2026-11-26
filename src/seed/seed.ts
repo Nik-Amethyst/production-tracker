@@ -9,16 +9,16 @@
 import { eq } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
-  appMeta, orderEvents, orders, recipeLines, resources, stockMovements, steps as stepsTable,
-  uomConversions, uoms,
+  appMeta, orderEvents, orders, purchaseReceipts, receiptLines, recipeLines, resources, stockMovements,
+  steps as stepsTable, uomConversions, uoms,
 } from '@/shared/db/schema';
 import type { Result } from '@/shared/result';
-import { receive } from '@/modules/inventory';
+import { createReceipt, postReceipt } from '@/modules/purchasing';
 import {
   cancelOrder, completeStep, createOrder, failInspection, startStep, type Ctx,
 } from '@/modules/production';
 import {
-  ACTORS, CONVERSIONS, ORDERS, RESOURCES, STEPS, UOMS, actualPerUnit, type SeedOrder, type StepCode,
+  ACTORS, CONVERSIONS, OPENING_LOTS, ORDERS, RECEIPTS, RESOURCES, STEPS, UOMS, actualPerUnit, type SeedOrder, type SeedReceipt, type StepCode,
 } from './data';
 
 const HOUR = 3_600_000;
@@ -38,7 +38,7 @@ function localYmd(now: Date, plusDays: number): string {
 
 // ---------- definitions ----------
 
-type Defs = { res: Record<string, number>; step: Record<StepCode, number> };
+type Defs = { res: Record<string, number>; uom: Record<string, number>; step: Record<StepCode, number> };
 
 /** Insert the resources, steps and recipe lines (no stock — that goes through receive). */
 export function insertDefinitions(db: Db): Defs {
@@ -68,8 +68,22 @@ export function insertDefinitions(db: Db): Defs {
         s.recipe.map(([code, quantityPerUnit]) => ({ stepId: id, resourceId: res[code], quantityPerUnit })),
       ).run();
     });
-    return { res, step };
+    return { res, uom, step };
   });
+}
+
+function receiptInput(r: SeedReceipt, defs: Defs, at: Date) {
+  return {
+    supplier: r.supplier, supplierRef: r.supplierRef, receivedDate: localYmd(at, 0), note: r.note,
+    lines: r.lines.map((l) => ({
+      resourceId: defs.res[l.resource], quantity: l.quantity, uomId: defs.uom[l.unit], lot: l.lot,
+    })),
+  };
+}
+
+/** Post a just-created draft (its version is still 0). */
+function postById(db: Db, id: number, ctx: Ctx, what: string): void {
+  must(postReceipt(db, { id, version: 0 }, ctx), what);
 }
 
 // ---------- history plan ----------
@@ -126,6 +140,8 @@ function plan(start: number, now: Date): Planned[] {
 function wipe(db: Db): void {
   db.delete(orderEvents).run();
   db.delete(stockMovements).run();
+  db.delete(receiptLines).run();
+  db.delete(purchaseReceipts).run();
   db.delete(orders).run();
   db.delete(recipeLines).run();
   db.delete(stepsTable).run();
@@ -152,14 +168,28 @@ function seedInTransaction(db: Db, now: Date): void {
   const defs = insertDefinitions(db);
   const start = now.getTime() - HISTORY_DAYS * HOUR * 24;
 
-  for (const r of RESOURCES) {
-    if (r.initialStock === null) continue;
-    // Temporary until receipts arrive: opening stock goes through receive with the receipt fields null.
-    must(db.transaction((tx) => receive(
-      tx, [{ resourceId: defs.res[r.code], quantity: r.initialStock! }],
-      { receiptId: null, receiptCode: null, actor: 'Somchai', at: new Date(start).toISOString() },
-    )), `receive ${r.code}`);
-  }
+  // PR-0001: the opening stock, one posted receipt with a lot per material.
+  const opening = new Date(start);
+  const openingId = must(createReceipt(db, {
+    supplier: 'Initial stock count', supplierRef: '', receivedDate: localYmd(opening, 0), note: 'Opening stock',
+    lines: RESOURCES.filter((r) => r.initialStock !== null).map((r) => ({
+      resourceId: defs.res[r.code], quantity: r.initialStock!, uomId: defs.uom[r.unit], lot: OPENING_LOTS[r.code] ?? '',
+    })),
+  }, { actor: 'Somchai', now: opening }), 'receipt PR-0001').id;
+  postById(db, openingId, { actor: 'Somchai', now: opening }, 'post PR-0001');
+
+  // Later posted receipts are applied in time order, between the order commands.
+  const later = RECEIPTS.filter((r) => r.daysAgo !== null)
+    .map((r) => ({ r, at: new Date(now.getTime() - r.daysAgo! * 24 * HOUR) }))
+    .sort((x, y) => x.at.getTime() - y.at.getTime());
+  const receiveDue = (until: number) => {
+    while (later.length && later[0].at.getTime() <= until) {
+      const { r, at } = later.shift()!;
+      const ctx: Ctx = { actor: 'Somchai', now: at };
+      const id = must(createReceipt(db, receiptInput(r, defs, at), ctx), 'receipt').id;
+      postById(db, id, ctx, 'post receipt');
+    }
+  };
 
   const ids: number[] = [];
   const version = (orderIndex: number) =>
@@ -167,6 +197,7 @@ function seedInTransaction(db: Db, now: Date): void {
   const recipeOf = (code: StepCode) => STEPS.find((s) => s.code === code)!;
 
   for (const p of plan(start, now)) {
+    receiveDue(p.at);
     const o = ORDERS[p.orderIndex];
     const ctx: Ctx = { actor: ACTORS[(p.orderIndex + p.seq) % ACTORS.length], now: new Date(p.at) };
     const what = `order ${p.orderIndex + 1} ${p.action.type}`;
@@ -199,6 +230,12 @@ function seedInTransaction(db: Db, now: Date): void {
         must(cancelOrder(db, { orderId: ids[p.orderIndex], version: version(p.orderIndex), reason: a.reason }, ctx), what);
         break;
     }
+  }
+
+  receiveDue(now.getTime());
+  // Drafts are created last, left for the user to post.
+  for (const r of RECEIPTS.filter((x) => x.daysAgo === null)) {
+    must(createReceipt(db, receiptInput(r, defs, now), { actor: null, now }), 'draft receipt');
   }
 
   db.insert(appMeta).values({ key: SEEDED_AT, value: now.toISOString() }).run();

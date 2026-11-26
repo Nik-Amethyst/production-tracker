@@ -1,0 +1,222 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createTestDb, assertStockReconciles } from '../helpers/db';
+import { stockMovements } from '@/shared/db/schema';
+import type { Db } from '@/shared/db/client';
+import type { Result } from '@/shared/result';
+import {
+  createConversion, createResource, createUom, getResourceByCode, setResourceActive,
+} from '@/modules/inventory';
+import {
+  cancelReceipt, createReceipt, getReceiptByCode, isResourceUsed, isUomUsed, listReceipts,
+  postReceipt, updateReceipt,
+} from '@/modules/purchasing';
+
+let db: Db;
+let uom: Record<string, number>;
+let res: Record<string, number>;
+const ctx = { actor: 'alice', now: new Date('2026-03-10T10:00:00.000Z') };
+
+function must<T>(r: Result<T>): T {
+  if (!r.ok) throw new Error(`${r.error.code}: ${r.error.message}`);
+  return r.value;
+}
+const code = <T>(r: Result<T>) => (r.ok ? 'ok' : r.error.code);
+
+const header = { supplier: 'Acme Gas', supplierRef: 'DN-1', receivedDate: '2026-03-09', note: '' };
+const line = (r: string, quantity: number, u: string, lot = '') =>
+  ({ resourceId: res[r], quantity, uomId: uom[u], lot });
+
+function draft(lines = [line('ARGON', 3, 'cyl', 'L1')], extra = {}) {
+  return must(createReceipt(db, { ...header, ...extra, lines }, ctx));
+}
+const detail = (c: string) => getReceiptByCode(db, c)!;
+
+beforeEach(() => {
+  db = createTestDb();
+  uom = {};
+  for (const [c, name, dimension] of [
+    ['kg', 'Kilogram', 'MASS'], ['m³', 'Cubic metre', 'VOLUME'], ['cyl', 'Cylinder', 'COUNT'],
+    ['kit', 'Kit', 'COUNT'], ['box', 'Box', 'COUNT'], ['pcs', 'Pieces', 'COUNT'],
+  ]) uom[c] = must(createUom(db, { code: c, name, dimension }, ctx)).id;
+  res = {};
+  for (const [c, name, u] of [['ARGON', 'Argon gas', 'm³'], ['PACK', 'Packaging kit', 'kit'], ['TI64', 'Ti powder', 'kg']]) {
+    res[c] = must(createResource(db, {
+      code: c, name, kind: 'MATERIAL', uomId: uom[u], description: '', lowStockThreshold: 1,
+    }, ctx)).id;
+  }
+  must(createConversion(db, { fromUomId: uom.cyl, toUomId: uom['m³'], factor: 10, resourceId: res.ARGON }, ctx));
+  must(createConversion(db, { fromUomId: uom.box, toUomId: uom.kit, factor: 10, resourceId: res.PACK }, ctx));
+});
+
+describe('create and codes', () => {
+  it('creates drafts with sequential PR- codes, with or without lines', () => {
+    expect(draft().code).toBe('PR-0001');
+    expect(draft([]).code).toBe('PR-0002');
+    const d = detail('PR-0001');
+    expect(d).toMatchObject({ status: 'DRAFT', version: 0, supplier: 'Acme Gas', postedAt: null });
+    expect(d.lines).toMatchObject([{ materialName: 'Argon gas', unit: 'cyl', stockUnit: 'm³', stockQuantity: null, lot: 'L1' }]);
+  });
+
+  it('lists newest first with line count and totals, filterable by status', () => {
+    const a = draft();
+    draft([line('ARGON', 1, 'cyl'), line('PACK', 2, 'box')]);
+    must(postReceipt(db, { id: a.id, version: 0 }, ctx));
+    expect(listReceipts(db).map((r) => [r.code, r.status, r.lineCount])).toEqual([
+      ['PR-0002', 'DRAFT', 2], ['PR-0001', 'POSTED', 1],
+    ]);
+    expect(listReceipts(db)[0].totals).toEqual(expect.arrayContaining([
+      { unit: 'box', quantity: 2 }, { unit: 'cyl', quantity: 1 },
+    ]));
+    expect(listReceipts(db, { status: 'POSTED' }).map((r) => r.code)).toEqual(['PR-0001']);
+  });
+});
+
+describe('posting', () => {
+  it('converts 3 cyl of ARGON to +30 m³ and stores stockQuantity', () => {
+    const r = draft();
+    must(postReceipt(db, { id: r.id, version: 0 }, ctx));
+    expect(getResourceByCode(db, 'ARGON')!.onHand).toBe(30);
+    const d = detail('PR-0001');
+    expect(d).toMatchObject({ status: 'POSTED', version: 1, postedBy: 'alice', postedAt: ctx.now.toISOString() });
+    expect(d.lines[0].stockQuantity).toBe(30);
+    assertStockReconciles(db);
+  });
+
+  it('writes RESTOCK movements carrying the receipt code and lot', () => {
+    draft([line('ARGON', 3, 'cyl', 'L1'), line('TI64', 5, 'kg', 'T9')]);
+    must(postReceipt(db, { id: 1, version: 0 }, ctx));
+    const moves = db.select().from(stockMovements).all();
+    expect(moves.map((m) => [m.type, m.receiptCode, m.lot, m.quantity, m.actor])).toEqual([
+      ['RESTOCK', 'PR-0001', 'L1', 30, 'alice'], ['RESTOCK', 'PR-0001', 'T9', 5, 'alice'],
+    ]);
+    expect(moves.every((m) => m.receiptId === 1)).toBe(true);
+  });
+
+  it('is immutable afterwards: update, post and cancel give WRONG_STATUS', () => {
+    const r = draft();
+    must(postReceipt(db, { id: r.id, version: 0 }, ctx));
+    expect(code(updateReceipt(db, { id: r.id, version: 1, ...header, lines: [] }, ctx))).toBe('WRONG_STATUS');
+    expect(code(postReceipt(db, { id: r.id, version: 1 }, ctx))).toBe('WRONG_STATUS');
+    expect(code(cancelReceipt(db, { id: r.id, version: 1 }, ctx))).toBe('WRONG_STATUS');
+    expect(getResourceByCode(db, 'ARGON')!.onHand).toBe(30);
+  });
+
+  it('rejects the whole post when one line has no conversion, leaving nothing changed', () => {
+    const r = draft([line('ARGON', 3, 'cyl'), line('TI64', 5, 'box')]);
+    const out = postReceipt(db, { id: r.id, version: 0 }, ctx);
+    expect(!out.ok && out.error).toMatchObject({
+      code: 'NO_CONVERSION', message: 'No conversion from box to kg for Ti powder',
+    });
+    expect(getResourceByCode(db, 'ARGON')!.onHand).toBe(0);
+    expect(db.select().from(stockMovements).all()).toHaveLength(0);
+    expect(detail('PR-0001')).toMatchObject({ status: 'DRAFT', version: 0 });
+    expect(detail('PR-0001').lines.every((l) => l.stockQuantity === null)).toBe(true);
+  });
+
+  it('rejects posting with 0 lines', () => {
+    const r = draft([]);
+    expect(code(postReceipt(db, { id: r.id, version: 0 }, ctx))).toBe('INVALID_INPUT');
+    expect(detail('PR-0001').status).toBe('DRAFT');
+  });
+
+  it('rejects an archived material at post, and at create', () => {
+    const r = draft();
+    must(setResourceActive(db, { id: res.ARGON, active: false }));
+    const out = postReceipt(db, { id: r.id, version: 0 }, ctx);
+    expect(!out.ok && out.error.code).toBe('NOT_ACTIVE');
+    expect(getResourceByCode(db, 'ARGON')!.onHand).toBe(0);
+    expect(code(createReceipt(db, { ...header, lines: [line('ARGON', 1, 'cyl')] }, ctx))).toBe('NOT_ACTIVE');
+  });
+
+  it('rounds through roundQty', () => {
+    const r = draft([line('PACK', 0.1234, 'box')]);
+    must(postReceipt(db, { id: r.id, version: 0 }, ctx));
+    expect(getResourceByCode(db, 'PACK')!.onHand).toBe(1.23);
+  });
+});
+
+describe('update and cancel', () => {
+  it('replaces header and all lines of a draft and bumps the version', () => {
+    const r = draft();
+    must(updateReceipt(db, {
+      id: r.id, version: 0, ...header, supplier: 'Other', lines: [line('PACK', 2, 'box', 'P1'), line('TI64', 1, 'kg')],
+    }, ctx));
+    const d = detail('PR-0001');
+    expect(d).toMatchObject({ supplier: 'Other', version: 1 });
+    expect(d.lines.map((l) => l.materialCode)).toEqual(['PACK', 'TI64']);
+  });
+
+  it('cancels a draft, with no stock change', () => {
+    const r = draft();
+    must(cancelReceipt(db, { id: r.id, version: 0 }, ctx));
+    expect(detail('PR-0001').status).toBe('CANCELLED');
+    expect(code(postReceipt(db, { id: r.id, version: 1 }, ctx))).toBe('WRONG_STATUS');
+    expect(db.select().from(stockMovements).all()).toHaveLength(0);
+  });
+
+  it('reports a missing receipt as NOT_FOUND', () => {
+    expect(code(postReceipt(db, { id: 99, version: 0 }, ctx))).toBe('NOT_FOUND');
+  });
+});
+
+describe('versions', () => {
+  const STALE = 'This receipt changed — refreshed.';
+  it('a stale version on update or post gives STALE_VERSION with the exact copy', () => {
+    const r = draft();
+    must(updateReceipt(db, { id: r.id, version: 0, ...header, lines: [line('ARGON', 1, 'cyl')] }, ctx));
+    const u = updateReceipt(db, { id: r.id, version: 0, ...header, lines: [] }, ctx);
+    expect(!u.ok && u.error).toMatchObject({ code: 'STALE_VERSION', message: STALE });
+    const p = postReceipt(db, { id: r.id, version: 0 }, ctx);
+    expect(!p.ok && p.error).toMatchObject({ code: 'STALE_VERSION', message: STALE });
+    expect(code(cancelReceipt(db, { id: r.id, version: 0 }, ctx))).toBe('STALE_VERSION');
+    expect(detail('PR-0001').lines).toHaveLength(1);
+  });
+});
+
+describe('validation', () => {
+  const field = (r: Result<unknown>) => (r.ok ? 'ok' : `${r.error.code}:${r.error.field}`);
+  const make = (over: object) => createReceipt(db, { ...header, lines: [], ...over }, ctx);
+
+  it('receivedDate must be a calendar date', () => {
+    for (const d of ['2026-02-30', '2026-13-01', 'yesterday', '2026-3-9', '']) {
+      expect(field(make({ receivedDate: d }))).toBe('INVALID_INPUT:receivedDate');
+    }
+    expect(code(make({ receivedDate: '2028-02-29' }))).toBe('ok');
+  });
+
+  it('quantity must be > 0 and at most MAX_QTY', () => {
+    for (const q of [0, -1, 0.0004, NaN, Infinity, 1_000_001]) {
+      expect(field(make({ lines: [line('ARGON', q, 'cyl')] }))).toBe('INVALID_INPUT:quantity');
+    }
+    expect(code(make({ lines: [line('ARGON', 1_000_000, 'cyl')] }))).toBe('ok');
+  });
+
+  it('supplier must be 1-80 characters; reference, lot and note are bounded', () => {
+    expect(field(make({ supplier: '   ' }))).toBe('INVALID_INPUT:supplier');
+    expect(field(make({ supplier: 'x'.repeat(81) }))).toBe('INVALID_INPUT:supplier');
+    expect(code(make({ supplier: 'x'.repeat(80) }))).toBe('ok');
+    expect(field(make({ supplierRef: 'x'.repeat(41) }))).toBe('INVALID_INPUT:supplierRef');
+    expect(field(make({ lines: [line('ARGON', 1, 'cyl', 'x'.repeat(41))] }))).toBe('INVALID_INPUT:lot');
+    expect(field(make({ note: 'x'.repeat(501) }))).toBe('INVALID_INPUT:note');
+  });
+
+  it('rejects unknown and non-material resources', () => {
+    expect(code(make({ lines: [{ resourceId: 999, quantity: 1, uomId: uom.kg, lot: '' }] }))).toBe('NOT_FOUND');
+    const tech = must(createResource(db, {
+      code: 'TECH', name: 'Tech', kind: 'LABOUR', uomId: uom.pcs, description: '', lowStockThreshold: null,
+    }, ctx)).id;
+    expect(code(make({ lines: [{ resourceId: tech, quantity: 1, uomId: uom.pcs, lot: '' }] }))).toBe('INVALID_INPUT');
+  });
+});
+
+describe('usage checks', () => {
+  it('isResourceUsed and isUomUsed follow receipt lines, drafts included', () => {
+    expect(isResourceUsed(db, res.ARGON)).toBe(false);
+    expect(isUomUsed(db, uom.cyl)).toBe(false);
+    draft();
+    expect(isResourceUsed(db, res.ARGON)).toBe(true);
+    expect(isResourceUsed(db, res.PACK)).toBe(false);
+    expect(isUomUsed(db, uom.cyl)).toBe(true);
+    expect(isUomUsed(db, uom.box)).toBe(false);
+  });
+});

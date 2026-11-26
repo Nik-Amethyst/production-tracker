@@ -8,7 +8,8 @@ import {
   cancelOrder, createOrder, getBoard, getKpis, getOrderProgress, listOrders, startStep,
 } from '@/modules/production';
 import { eventsOfType, timeline } from '@/modules/traceability';
-import { getResourceByCode, getLowStock } from '@/modules/inventory';
+import { getResourceByCode, getLowStock, listResources } from '@/modules/inventory';
+import { getReceiptByCode, listReceipts } from '@/modules/purchasing';
 
 const origTz = process.env.TZ;
 process.env.TZ = 'Asia/Bangkok';
@@ -90,6 +91,33 @@ describe('seedDemo end state', () => {
 
   it('reconciles stock with the ledger', () => {
     assertStockReconciles(db);
+  });
+
+  it("today's material balances equal the values from before receipts existed", () => {
+    // Snapshot taken from the seed before Task 2 (opening argon was 60, now 30 + PR-0002's 30).
+    const snap = listResources(db).filter((r) => r.kind === 'MATERIAL')
+      .map((r) => [r.code, r.onHand, r.reserved, r.available]);
+    expect(snap).toEqual([
+      ['ARGON', 22.8, 6, 16.8], ['PA12', 10, 0, 10], ['PACK', 37, 0, 37], ['TI64', 18.95, 1.8, 17.15],
+    ]);
+  });
+
+  it('seeds receipts PR-0001..0003: two posted with lots, one draft', () => {
+    const all = listReceipts(db);
+    expect(all.map((r) => [r.code, r.status])).toEqual([
+      ['PR-0003', 'DRAFT'], ['PR-0002', 'POSTED'], ['PR-0001', 'POSTED'],
+    ]);
+    const first = getReceiptByCode(db, 'PR-0001')!;
+    expect(first.note).toBe('Opening stock');
+    expect(first.lines.every((l) => l.lot !== '' && l.stockQuantity === l.quantity)).toBe(true);
+    expect(first.lines.find((l) => l.materialCode === 'PA12')!.quantity).toBe(10);
+    const second = getReceiptByCode(db, 'PR-0002')!;
+    expect(second.postedAt).toBe(new Date(now.getTime() - 5 * 86_400_000).toISOString());
+    expect(second.lines).toMatchObject([{ materialCode: 'ARGON', quantity: 3, unit: 'cyl', stockQuantity: 30 }]);
+    const draft = getReceiptByCode(db, 'PR-0003')!;
+    expect(draft.lines).toMatchObject([{ materialCode: 'PACK', quantity: 2, unit: 'box', stockQuantity: null }]);
+    const moves = db.select().from(stockMovements).all().filter((m) => m.type === 'RESTOCK');
+    expect(moves.every((m) => m.receiptCode === 'PR-0001' || m.receiptCode === 'PR-0002')).toBe(true);
   });
 
   it('records seeded_at and back-dates every event chronologically within 12 days', () => {
