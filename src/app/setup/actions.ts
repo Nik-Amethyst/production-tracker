@@ -1,0 +1,190 @@
+'use server';
+
+/**
+ * Setup server actions: create, edit, archive/restore and delete master data. Same contract as
+ * `src/app/actions.ts` (a plain ActionResult, never a throw). This is also where the cross-module
+ * "is it in use?" checks are composed, because the owning modules may not import each other.
+ */
+import { revalidatePath } from 'next/cache';
+import { normaliseActor } from '@/shared/actor';
+import { getDb } from '@/shared/db/client';
+import { err, ok, type Result } from '@/shared/result';
+import * as catalog from '@/modules/catalog';
+import * as inventory from '@/modules/inventory';
+import * as production from '@/modules/production';
+import * as purchasing from '@/modules/purchasing';
+import type { ActionResult } from '@/app/actions';
+
+const UNEXPECTED = 'Something went wrong on the server. Try again.';
+
+type Raw = Record<string, unknown>;
+const isRecord = (x: unknown): x is Raw => typeof x === 'object' && x !== null;
+
+function run<T>(label: string, command: () => Result<T>, message: string): ActionResult {
+  try {
+    const r = command();
+    if (!r.ok) {
+      return {
+        ok: false, error: r.error.message,
+        ...(r.error.field === undefined ? {} : { field: r.error.field }),
+      };
+    }
+    revalidatePath('/', 'layout');
+    return { ok: true, message };
+  } catch (e) {
+    console.error(`[setup action] ${label} failed`, e);
+    return { ok: false, error: UNEXPECTED };
+  }
+}
+
+const bad = (): ActionResult => ({ ok: false, error: 'Invalid request. Reload the page.' });
+const isId = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+
+/** Form text to a number; blank is undefined (so "optional" and "required" are the service's call). */
+function num(v: unknown): number | undefined {
+  if (typeof v === 'number') return v;
+  if (typeof v !== 'string' || v.trim() === '') return undefined;
+  return Number(v);
+}
+const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+const idOf = (v: unknown): number | undefined => (v === undefined || v === null || v === '' ? undefined : Number(v));
+
+// ---------- units ----------
+
+export async function saveUomAction(input: unknown, actor: unknown): Promise<ActionResult> {
+  if (!isRecord(input)) return bad();
+  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const id = idOf(input.id);
+  if (id !== undefined) {
+    if (!isId(id)) return bad();
+    return run('updateUom', () => inventory.updateUom(getDb(), {
+      id, name: text(input.name), dimension: text(input.dimension),
+    }, ctx), 'Unit saved');
+  }
+  return run('createUom', () => inventory.createUom(getDb(), {
+    code: text(input.code), name: text(input.name), dimension: text(input.dimension),
+  }, ctx), 'Unit created');
+}
+
+export async function setUomActiveAction(id: number, active: boolean): Promise<ActionResult> {
+  if (!isId(id)) return bad();
+  return run('setUomActive', () => inventory.setUomActive(getDb(), { id, active }), active ? 'Unit restored' : 'Unit archived');
+}
+
+export async function deleteUomAction(id: number): Promise<ActionResult> {
+  if (!isId(id)) return bad();
+  const db = getDb();
+  return run('deleteUom', () => inventory.deleteUom(db, { id }, (uomId) => purchasing.isUomUsed(db, uomId)), 'Unit deleted');
+}
+
+// ---------- conversions ----------
+
+export async function saveConversionAction(input: unknown, actor: unknown): Promise<ActionResult> {
+  if (!isRecord(input)) return bad();
+  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const id = idOf(input.id);
+  if (id !== undefined) {
+    if (!isId(id)) return bad();
+    return run('updateConversion', () => inventory.updateConversion(getDb(), { id, factor: num(input.factor) as number }, ctx), 'Conversion saved');
+  }
+  return run('createConversion', () => inventory.createConversion(getDb(), {
+    fromUomId: num(input.fromUomId), toUomId: num(input.toUomId), factor: num(input.factor),
+    resourceId: num(input.resourceId) ?? null,
+  }, ctx), 'Conversion created');
+}
+
+export async function deleteConversionAction(id: number): Promise<ActionResult> {
+  if (!isId(id)) return bad();
+  return run('deleteConversion', () => inventory.deleteConversion(getDb(), { id }), 'Conversion deleted');
+}
+
+// ---------- materials, machines, labour ----------
+
+const KINDS = ['MATERIAL', 'MACHINE', 'LABOUR'] as const;
+
+export async function saveResourceAction(input: unknown, actor: unknown): Promise<ActionResult> {
+  if (!isRecord(input)) return bad();
+  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const common = {
+    name: text(input.name), uomId: num(input.uomId) as number, description: text(input.description),
+    lowStockThreshold: num(input.lowStockThreshold) ?? null,
+  };
+  const id = idOf(input.id);
+  if (id !== undefined) {
+    if (!isId(id)) return bad();
+    return run('updateResource', () => inventory.updateResource(getDb(), { id, ...common }, ctx), 'Saved');
+  }
+  const kind = KINDS.find((k) => k === input.kind);
+  if (!kind) return bad();
+  return run('createResource', () => inventory.createResource(getDb(), { code: text(input.code), kind, ...common }, ctx), 'Created');
+}
+
+export async function setResourceActiveAction(id: number, active: boolean): Promise<ActionResult> {
+  if (!isId(id)) return bad();
+  return run('setResourceActive', () => inventory.setResourceActive(getDb(), { id, active }), active ? 'Restored' : 'Archived');
+}
+
+export async function deleteResourceAction(id: number): Promise<ActionResult> {
+  if (!isId(id)) return bad();
+  const db = getDb();
+  return run('deleteResource', () => inventory.deleteResource(db, { id }, (resourceId) =>
+    catalog.isResourceUsed(db, resourceId) || production.isResourceUsed(db, resourceId)
+    || purchasing.isResourceUsed(db, resourceId)), 'Deleted');
+}
+
+// ---------- stations ----------
+
+export async function saveStationAction(input: unknown, actor: unknown): Promise<ActionResult> {
+  if (!isRecord(input)) return bad();
+  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const common = {
+    name: text(input.name), capacity: num(input.capacity) as number,
+    isInspection: input.isInspection === true || input.isInspection === 'on', description: text(input.description),
+  };
+  const id = idOf(input.id);
+  if (id !== undefined) {
+    if (!isId(id)) return bad();
+    const current = catalog.listStations(getDb(), { includeArchived: true }).find((s) => s.id === id);
+    if (!current) return { ok: false, error: 'That station no longer exists. Reload the page.' };
+    return run('updateStation', () => catalog.updateStation(getDb(), { id, ...common, sortOrder: current.sortOrder }, ctx), 'Station saved');
+  }
+  return run('createStation', () => catalog.createStation(getDb(), { code: text(input.code), ...common }, ctx), 'Station created');
+}
+
+export async function setStationActiveAction(id: number, active: boolean): Promise<ActionResult> {
+  if (!isId(id)) return bad();
+  return run('setStationActive', () => catalog.setStationActive(getDb(), { id, active }), active ? 'Station restored' : 'Station archived');
+}
+
+export async function deleteStationAction(id: number): Promise<ActionResult> {
+  if (!isId(id)) return bad();
+  const db = getDb();
+  return run('deleteStation', () => catalog.deleteStation(db, { id }, (stationId) => production.isStationUsed(db, stationId)), 'Station deleted');
+}
+
+/** Swap a station with its neighbour in board order, renumbering so ties can't stall a move. */
+export async function moveStationAction(id: number, direction: 'up' | 'down'): Promise<ActionResult> {
+  if (!isId(id) || (direction !== 'up' && direction !== 'down')) return bad();
+  const db = getDb();
+  return run('moveStation', () => {
+    const all = catalog.listStations(db, { includeArchived: true });
+    const from = all.findIndex((s) => s.id === id);
+    if (from < 0) return err('NOT_FOUND', 'That station no longer exists. Reload the page.');
+    // Step over archived neighbours so the move is always visible when archived stations are hidden.
+    const step = direction === 'up' ? -1 : 1;
+    let to = from + step;
+    while (all[from].active && all[to] && !all[to].active) to += step;
+    if (!all[to]) return ok(undefined);
+    const order = [...all];
+    [order[from], order[to]] = [order[to], order[from]];
+    for (const [i, s] of order.entries()) {
+      if (s.sortOrder === i + 1) continue;
+      const r = catalog.updateStation(db, {
+        id: s.id, name: s.name, capacity: s.capacity, isInspection: s.isInspection,
+        description: s.description, sortOrder: i + 1,
+      });
+      if (!r.ok) return r;
+    }
+    return ok(undefined);
+  }, 'Station moved');
+}

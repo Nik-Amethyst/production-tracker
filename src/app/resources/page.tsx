@@ -6,7 +6,7 @@ import { getConsumptionTotals, listResources } from '@/modules/inventory';
 import { formatQty } from '@/shared/format';
 import { cn } from '@/lib/utils';
 
-export const metadata = { title: 'Resources' };
+export const metadata = { title: 'Stock' };
 
 const th = 'px-3 py-2 font-normal';
 const link = 'rounded-sm font-medium underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30';
@@ -20,7 +20,7 @@ export default function ResourcesPage() {
   const others = all.filter((r) => r.kind !== 'MATERIAL');
   return (
     <>
-      <PageHeader title="Resources" description="Materials, machines and people the steps consume." />
+      <PageHeader title="Stock" description="Materials on hand, and the machines and people the steps consume." />
       <div className="grid gap-8">
         <section aria-labelledby="materials-h" className="grid gap-3">
           <h2 id="materials-h" className="text-base font-semibold">Materials</h2>

@@ -76,11 +76,17 @@ function uomUsed(tx: Tx, id: number): boolean {
       .where(or(eq(uomConversions.fromUomId, id), eq(uomConversions.toUomId, id))).get();
 }
 
-export function deleteUom(db: Db, input: { id: number }): Result<void> {
+/**
+ * `isReferencedElsewhere` covers tables in other modules (purchasing receipt lines); inventory
+ * imports none of them, so the caller composes it.
+ */
+export function deleteUom(
+  db: Db, input: { id: number }, isReferencedElsewhere: (uomId: number) => boolean = () => false,
+): Result<void> {
   return runCommand(db, (tx) => {
     const u = tx.select().from(uoms).where(eq(uoms.id, input.id)).get();
     if (!u) return err('NOT_FOUND', `Unit ${input.id} not found`);
-    if (uomUsed(tx, u.id)) return inUse(u.code);
+    if (uomUsed(tx, u.id) || isReferencedElsewhere(u.id)) return inUse(u.code);
     tx.delete(uoms).where(eq(uoms.id, u.id)).run();
     return ok(undefined);
   });
