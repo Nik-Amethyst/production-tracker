@@ -165,7 +165,7 @@ function variance(planned: number, actual: number, unit: string): { text: string
 const th = 'px-3 py-2 font-normal';
 
 function Consumption({ visits }: { visits: Visit[] }) {
-  const multi = new Set(visits.filter((v) => v.visit > 1).map((v) => v.stepId));
+  const multi = new Set(visits.filter((v) => v.visit > 1).map((v) => v.key));
   const totals = new Map<number, { name: string; unit: string; planned: number; actual: number }>();
   for (const v of visits) {
     for (const l of v.lines) {
@@ -192,7 +192,7 @@ function Consumption({ visits }: { visits: Visit[] }) {
               <tr className="bg-muted/50">
                 <th scope="colgroup" colSpan={4} className="px-3 py-1.5 text-left font-medium">
                   {v.stepName}
-                  {multi.has(v.stepId) && <span className="font-normal text-muted-foreground"> · visit {v.visit}</span>}
+                  {multi.has(v.key) && <span className="font-normal text-muted-foreground"> · visit {v.visit}</span>}
                   <span className="font-normal text-muted-foreground">
                     {' '}· {v.failed ? 'failed inspection' : 'completed'} {formatDateTime(v.at)}
                   </span>

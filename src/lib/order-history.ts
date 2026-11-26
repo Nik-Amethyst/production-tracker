@@ -1,7 +1,7 @@
 import type { OrderEvent } from '@/modules/traceability';
 
 export type Line = { resourceId: number; resourceName: string; unit: string; planned: number; actual: number };
-export type Visit = { stepId: number; stepName: string; visit: number; failed: boolean; at: string; lines: Line[] };
+export type Visit = { key: string; stepId: number; stepName: string; visit: number; failed: boolean; at: string; lines: Line[] };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -17,16 +17,22 @@ export function asLines(payload: unknown): Line[] {
   return payload.lines.filter(isLine);
 }
 
-/** One entry per completed or failed visit, numbered per step (1st time, 2nd time…). */
+/**
+ * One entry per completed or failed visit, numbered per operation (1st time, 2nd time…).
+ * Events carry the order operation id in their payload; older events fall back to the station id.
+ * A route may visit one station twice, so the station id alone cannot tell two operations apart.
+ */
 export function consumptionVisits(events: OrderEvent[]): Visit[] {
-  const seen = new Map<number, number>();
+  const seen = new Map<string, number>();
   const out: Visit[] = [];
   for (const e of events) {
     if ((e.type !== 'COMPLETED_STEP' && e.type !== 'INSPECTION_FAILED') || e.stepId === null) continue;
-    const visit = (seen.get(e.stepId) ?? 0) + 1;
-    seen.set(e.stepId, visit);
+    const opId = isObj(e.payload) && isNum(e.payload.operationId) ? e.payload.operationId : null;
+    const key = opId === null ? `step:${e.stepId}` : `op:${opId}`;
+    const visit = (seen.get(key) ?? 0) + 1;
+    seen.set(key, visit);
     out.push({
-      stepId: e.stepId, stepName: e.stepName ?? `Step ${e.stepId}`, visit,
+      key, stepId: e.stepId, stepName: e.stepName ?? `Step ${e.stepId}`, visit,
       failed: e.type === 'INSPECTION_FAILED', at: e.at, lines: asLines(e.payload),
     });
   }

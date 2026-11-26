@@ -33,6 +33,24 @@ suite('consumptionVisits', () => {
   });
 });
 
+suite('consumptionVisits with a repeated station', () => {
+  it('keeps two operations at the same station apart by operationId', () => {
+    const v = consumptionVisits([
+      ev({ type: 'COMPLETED_STEP', stepId: 7, payload: { operationId: 101, lines: [good] } }),
+      ev({ type: 'COMPLETED_STEP', stepId: 7, payload: { operationId: 102, lines: [good] } }),
+      ev({ type: 'INSPECTION_FAILED', stepId: 7, payload: { operationId: 102, lines: [] } }),
+    ]);
+    expect(v.map((x) => [x.key, x.visit])).toEqual([['op:101', 1], ['op:102', 1], ['op:102', 2]]);
+  });
+  it('falls back to the station id for events without an operationId', () => {
+    const v = consumptionVisits([
+      ev({ type: 'COMPLETED_STEP', stepId: 7, payload: { lines: [] } }),
+      ev({ type: 'COMPLETED_STEP', stepId: 7, payload: { lines: [] } }),
+    ]);
+    expect(v.map((x) => [x.key, x.visit])).toEqual([['step:7', 1], ['step:7', 2]]);
+  });
+});
+
 suite('describe', () => {
   it('falls back to a readable form for unknown types', () => {
     expect(describe(ev({ type: 'PART_SCRAPPED' as never }), undefined).text).toBe('Part scrapped');
