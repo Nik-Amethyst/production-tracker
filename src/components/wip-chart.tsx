@@ -26,6 +26,17 @@ const SURFACE = '#FFFFFF';
 const BAR = 18;
 const ROW = 44;
 
+/** Label width: the longest step name at 13px, with the tick gap, floored and capped so the plot keeps room. */
+const LABEL_MIN = 156;
+const LABEL_MAX = 210;
+const LABEL_PX_PER_CHAR = 7.4;
+const LABEL_GAP = 16;
+
+function labelWidth(names: string[]): number {
+  const longest = Math.max(0, ...names.map((n) => n.length));
+  return Math.min(LABEL_MAX, Math.max(LABEL_MIN, Math.ceil(longest * LABEL_PX_PER_CHAR) + LABEL_GAP));
+}
+
 type Datum = WipRow & { total: number };
 
 /** Stacked horizontal bars (in progress + waiting) per step, capacity as a tick on each bar. */
@@ -33,6 +44,7 @@ export function WipChart({ rows }: { rows: WipRow[] }) {
   const data: Datum[] = rows.map((r) => ({ ...r, total: r.inProgress + r.waiting }));
   const max = Math.max(1, ...data.map((d) => Math.max(d.total, d.capacity)));
   const bottleneck = rows.find((r) => r.isBottleneck);
+  const axisWidth = labelWidth(rows.map((r) => r.stepName));
 
   return (
     <div>
@@ -45,7 +57,7 @@ export function WipChart({ rows }: { rows: WipRow[] }) {
               axisLine={{ stroke: RULE }} tick={{ fill: MUTED, fontSize: 12 }}
             />
             <YAxis
-              type="category" dataKey="stepName" width={156} tickLine={false} axisLine={false}
+              type="category" dataKey="stepName" width={axisWidth} tickLine={false} axisLine={false}
               interval={0}
               tick={({ x, y, payload }: TickProps) => (
                 <StepTick x={Number(x ?? 0)} y={Number(y ?? 0)} name={payload?.value ?? ''}
