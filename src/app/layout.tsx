@@ -83,7 +83,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           </aside>
 
           <main className="min-w-0 px-4 py-6 md:px-8 md:py-8">
-            <div className="mx-auto max-w-[1280px]">{children}</div>
+            {/* Pages marked data-wide (the board) use the full width; the rest stay readable at 1280px. */}
+            <div className="mx-auto max-w-[1280px] has-[[data-wide]]:max-w-none">{children}</div>
           </main>
         </div>
         <Toaster theme="light" position="bottom-right" richColors={false} closeButton />

@@ -27,8 +27,9 @@ export default function BoardPage() {
         title="Production board"
         description="Every active order at its current step. Urgent orders and the earliest due dates sit at the top of each column."
       />
-      <div className="-mx-4 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8">
-        <div className="grid min-w-max auto-cols-[15rem] grid-flow-col gap-3">
+      {/* Columns share the width with a 13.5rem floor: 5 fit at 1440px, all 7 at 1920px; past that the board scrolls sideways. */}
+      <div data-wide className="-mx-4 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8">
+        <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(13.5rem, 1fr))` }}>
           {columns.map((col) => {
             const def = workflow.find((s) => s.id === col.step.id)!;
             const recipeIds = new Set(def.recipe.map((r) => r.resourceId));
