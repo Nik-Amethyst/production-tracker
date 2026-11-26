@@ -89,11 +89,11 @@ describe('conversion rules', () => {
     expect(code(createConversion(db, { fromUomId: uom.g, toUomId: uom.kg, factor: 5 }, ctx))).toBe('INVALID_INPUT');
   });
   it('lets a unit be deleted once its conversion is gone', () => {
-    expect(code(deleteUom(db, { id: uom.cyl }))).toBe('IN_USE');
+    expect(code(deleteUom(db, { id: uom.cyl }, never))).toBe('IN_USE');
     const id = must(createConversion(db, { fromUomId: uom.box, toUomId: uom.kit, factor: 10, resourceId: res.PACK }, ctx)).id;
-    expect(code(deleteUom(db, { id: uom.box }))).toBe('IN_USE');
+    expect(code(deleteUom(db, { id: uom.box }, never))).toBe('IN_USE');
     must(deleteConversion(db, { id }));
-    expect(code(deleteUom(db, { id: uom.box }))).toBe('ok');
+    expect(code(deleteUom(db, { id: uom.box }, never))).toBe('ok');
   });
 });
 
@@ -149,9 +149,9 @@ describe('delete', () => {
     expect(getResourceByCode(db, 'TECH')).toBeNull();
   });
   it('refuses a unit used by a resource or a conversion', () => {
-    expect(code(deleteUom(db, { id: uom.kg }))).toBe('IN_USE');
-    expect(code(deleteUom(db, { id: uom.g }))).toBe('IN_USE');
-    expect(code(deleteUom(db, { id: uom.box }))).toBe('ok');
+    expect(code(deleteUom(db, { id: uom.kg }, never))).toBe('IN_USE');
+    expect(code(deleteUom(db, { id: uom.g }, never))).toBe('IN_USE');
+    expect(code(deleteUom(db, { id: uom.box }, never))).toBe('ok');
   });
 });
 

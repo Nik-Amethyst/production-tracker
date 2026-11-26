@@ -81,7 +81,7 @@ function uomUsed(tx: Tx, id: number): boolean {
  * imports none of them, so the caller composes it.
  */
 export function deleteUom(
-  db: Db, input: { id: number }, isReferencedElsewhere: (uomId: number) => boolean = () => false,
+  db: Db, input: { id: number }, isReferencedElsewhere: (uomId: number) => boolean,
 ): Result<void> {
   return runCommand(db, (tx) => {
     const u = tx.select().from(uoms).where(eq(uoms.id, input.id)).get();

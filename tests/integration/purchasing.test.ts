@@ -4,7 +4,7 @@ import { stockMovements } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import {
-  createConversion, createResource, createUom, getResourceByCode, setResourceActive,
+  createConversion, createResource, createUom, deleteUom, getResourceByCode, listUoms, setResourceActive,
 } from '@/modules/inventory';
 import {
   cancelReceipt, createReceipt, getReceiptByCode, isResourceUsed, isUomUsed, listReceipts,
@@ -218,5 +218,17 @@ describe('usage checks', () => {
     expect(isResourceUsed(db, res.PACK)).toBe(false);
     expect(isUomUsed(db, uom.cyl)).toBe(true);
     expect(isUomUsed(db, uom.box)).toBe(false);
+  });
+
+  it('deleteUom, composed with isUomUsed, refuses a unit a receipt line uses', () => {
+    draft(); // a draft ARGON line in cyl
+    const inUse = (id: number) => isUomUsed(db, id);
+    const r = deleteUom(db, { id: uom.cyl }, inUse);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe('IN_USE');
+      expect(r.error.message).toBe('cyl is in use — archive it instead.');
+    }
+    expect(listUoms(db, { includeArchived: true }).some((u) => u.id === uom.cyl)).toBe(true);
   });
 });
