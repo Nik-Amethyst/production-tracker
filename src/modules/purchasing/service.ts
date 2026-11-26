@@ -70,8 +70,9 @@ function checkLines(tx: Tx, lines: ReceiptLineInput[], checkUnits = false): Resu
     if (!v) return err('NOT_FOUND', `Material ${l.resourceId} not found`, 'resourceId');
     if (v.kind !== 'MATERIAL') return err('INVALID_INPUT', `${v.name} is not a stock material`, 'resourceId');
     if (!v.active) return err('NOT_ACTIVE', `${v.name} is archived`, 'resourceId');
-    // On save (not post): the unit must exist, be active and convert to the material's stock unit.
-    if (checkUnits && !convertibleUoms(tx, v.id).some((u) => u.id === l.uomId && u.active)) {
+    // On save (not post): the unit must exist, be active (the material's own stock unit may be
+    // archived: it stays receivable) and convert to the material's stock unit.
+    if (checkUnits && !convertibleUoms(tx, v.id).some((u) => u.id === l.uomId && (u.active || u.id === v.uomId))) {
       return err('INVALID_INPUT', `${v.name} cannot be received in that unit`, 'uomId');
     }
   }

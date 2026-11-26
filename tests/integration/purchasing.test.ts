@@ -145,6 +145,17 @@ describe('posting', () => {
     expect(detail(r.code).version).toBe(0);
   });
 
+  it('still allows receiving in the material\'s own stock unit after that unit is archived', () => {
+    must(setUomActive(db, { id: uom.kg, active: false }));
+    const r = draft([line('TI64', 2, 'kg')]);
+    must(postReceipt(db, { id: r.id, version: 0 }, ctx));
+    expect(getResourceByCode(db, 'TI64')!.onHand).toBe(2);
+    // Another archived unit (not the stock unit) is still refused.
+    must(setUomActive(db, { id: uom.cyl, active: false }));
+    const out = createReceipt(db, { ...header, lines: [line('ARGON', 1, 'cyl')] }, ctx);
+    expect(!out.ok && out.error.field).toBe('uomId');
+  });
+
   it('rounds through roundQty', () => {
     const r = draft([line('PACK', 0.1234, 'box')]);
     must(postReceipt(db, { id: r.id, version: 0 }, ctx));

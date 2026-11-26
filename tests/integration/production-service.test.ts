@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { assertStockReconciles, createTestDb } from '../helpers/db';
 import { seedWorkflow } from '../helpers/fixtures';
-import { orderEvents, orders, resources, stockMovements } from '@/shared/db/schema';
+import { orderEvents, orderOperationLines, orders, resources, stockMovements } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import { createResource, deleteResource, type Line } from '@/modules/inventory';
@@ -620,6 +620,20 @@ describe('deleting master data that history points to', () => {
     expect(isResourceUsed(db, glue)).toBe(true);
     const r = deleteResource(db, { id: glue }, (rid) => catalogUsesResource(db, rid) || isResourceUsed(db, rid));
     expect(r).toEqual({ ok: false, error: { code: 'IN_USE', message: 'Bone glue is in use — archive it instead.' } });
+  });
+});
+
+describe('a created but never started order', () => {
+  it('still pins a machine on its route: the composed resource callback says IN_USE', () => {
+    const id = create();
+    expect(movesOf(id)).toHaveLength(0);
+    const machine = db.select({ rid: resources.id }).from(orderOperationLines)
+      .innerJoin(resources, eq(resources.id, orderOperationLines.resourceId))
+      .where(eq(resources.kind, 'MACHINE')).get()!.rid;
+    const refs = (rid: number) => catalogUsesResource(db, rid) || isResourceUsed(db, rid);
+    const out = deleteResource(db, { id: machine }, refs);
+    expect(!out.ok && out.error.code).toBe('IN_USE');
+    expect(db.select().from(resources).where(eq(resources.id, machine)).get()).toBeDefined();
   });
 });
 

@@ -157,12 +157,25 @@ describe('delete', () => {
 
 describe('unit change', () => {
   const edit = (id: number, uomId: number) =>
-    updateResource(db, { id, name: 'Ti powder', uomId, description: '', lowStockThreshold: 1 }, ctx);
+    updateResource(db, { id, name: 'Ti powder', uomId, description: '', lowStockThreshold: 1 }, never, ctx);
   it('is rejected once the material has movements', () => {
     must(recv(res.TI64, 5));
     const r = edit(res.TI64, uom.g);
     expect(!r.ok && r.error.message).toBe('Ti powder has stock history — its unit cannot change');
     expect(getResourceByCode(db, 'TI64')!.unit).toBe('kg');
+  });
+  it('is rejected when the resource is referenced elsewhere (SOP/BOM/receipts), even with no movements', () => {
+    const seen: number[] = [];
+    const r = updateResource(db, { id: res.TI64, name: 'Ti powder', uomId: uom.g, description: '', lowStockThreshold: 1 },
+      (id) => { seen.push(id); return true; }, ctx);
+    expect(!r.ok && r.error).toEqual({
+      code: 'INVALID_INPUT', field: 'uomId',
+      message: 'Ti powder is used in a recipe, order or receipt — its unit cannot change',
+    });
+    expect(seen).toEqual([res.TI64]);
+    expect(getResourceByCode(db, 'TI64')!.unit).toBe('kg');
+    // Renaming without a unit change never asks the callback.
+    expect(code(updateResource(db, { id: res.TI64, name: 'Ti', uomId: uom.kg, description: '', lowStockThreshold: 1 }, () => true, ctx))).toBe('ok');
   });
   it('succeeds with no movements, and the view shows the new code', () => {
     must(edit(res.TI64, uom.g));

@@ -199,6 +199,7 @@ export function createResource(db: Db, input: unknown, _ctx?: MasterCtx): Result
 export function updateResource(
   db: Db,
   input: { id: number; name: string; uomId: number; description: string; lowStockThreshold: number | null },
+  isReferencedElsewhere: (resourceId: number) => boolean,
   _ctx?: MasterCtx,
 ): Result<void> {
   const bad = invalid(input, updateResourceSchema);
@@ -212,6 +213,10 @@ export function updateResource(
     if (v.uomId !== r.uomId) {
       if (tx.select({ id: stockMovements.id }).from(stockMovements).where(eq(stockMovements.resourceId, r.id)).get()) {
         return err('INVALID_INPUT', `${r.name} has stock history — its unit cannot change`, 'uomId');
+      }
+      // SOP/BOM/receipt quantities are in the stock unit: changing it would silently change what they mean.
+      if (isReferencedElsewhere(r.id)) {
+        return err('INVALID_INPUT', `${r.name} is used in a recipe, order or receipt — its unit cannot change`, 'uomId');
       }
       const u = checkUom(tx, v.uomId);
       if (!u.ok) return u;

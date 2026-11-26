@@ -73,8 +73,10 @@ export async function setUomActiveAction(id: number, active: boolean): Promise<A
 
 export async function deleteUomAction(id: number): Promise<ActionResult> {
   if (!isId(id)) return bad();
-  const db = getDb();
-  return run('deleteUom', () => inventory.deleteUom(db, { id }, (uomId) => purchasing.isUomUsed(db, uomId)), 'Unit deleted');
+  return run('deleteUom', () => {
+    const db = getDb();
+    return inventory.deleteUom(db, { id }, (uomId) => purchasing.isUomUsed(db, uomId));
+  }, 'Unit deleted');
 }
 
 // ---------- conversions ----------
@@ -112,7 +114,10 @@ export async function saveResourceAction(input: unknown, actor: unknown): Promis
   const id = idOf(input.id);
   if (id !== undefined) {
     if (!isId(id)) return bad();
-    return run('updateResource', () => inventory.updateResource(getDb(), { id, ...common }, ctx), 'Saved');
+    return run('updateResource', () => {
+      const db = getDb();
+      return inventory.updateResource(db, { id, ...common }, (rid) => resourceUsedElsewhere(db, rid), ctx);
+    }, 'Saved');
   }
   const kind = KINDS.find((k) => k === input.kind);
   if (!kind) return bad();
@@ -124,12 +129,17 @@ export async function setResourceActiveAction(id: number, active: boolean): Prom
   return run('setResourceActive', () => inventory.setResourceActive(getDb(), { id, active }), active ? 'Restored' : 'Archived');
 }
 
+/** Is the resource on any SOP/BOM, order recipe or receipt line? Composed here: modules can't import each other. */
+const resourceUsedElsewhere = (db: ReturnType<typeof getDb>, resourceId: number): boolean =>
+  catalog.isResourceUsed(db, resourceId) || production.isResourceUsed(db, resourceId)
+  || purchasing.isResourceUsed(db, resourceId);
+
 export async function deleteResourceAction(id: number): Promise<ActionResult> {
   if (!isId(id)) return bad();
-  const db = getDb();
-  return run('deleteResource', () => inventory.deleteResource(db, { id }, (resourceId) =>
-    catalog.isResourceUsed(db, resourceId) || production.isResourceUsed(db, resourceId)
-    || purchasing.isResourceUsed(db, resourceId)), 'Deleted');
+  return run('deleteResource', () => {
+    const db = getDb();
+    return inventory.deleteResource(db, { id }, (resourceId) => resourceUsedElsewhere(db, resourceId));
+  }, 'Deleted');
 }
 
 // ---------- stations ----------
@@ -144,9 +154,12 @@ export async function saveStationAction(input: unknown, actor: unknown): Promise
   const id = idOf(input.id);
   if (id !== undefined) {
     if (!isId(id)) return bad();
-    const current = catalog.listStations(getDb(), { includeArchived: true }).find((s) => s.id === id);
-    if (!current) return { ok: false, error: 'That station no longer exists. Reload the page.' };
-    return run('updateStation', () => catalog.updateStation(getDb(), { id, ...common, sortOrder: current.sortOrder }, ctx), 'Station saved');
+    return run('updateStation', () => {
+      const db = getDb();
+      const current = catalog.listStations(db, { includeArchived: true }).find((s) => s.id === id);
+      if (!current) return err('NOT_FOUND', 'That station no longer exists. Reload the page.');
+      return catalog.updateStation(db, { id, ...common, sortOrder: current.sortOrder }, ctx);
+    }, 'Station saved');
   }
   return run('createStation', () => catalog.createStation(getDb(), { code: text(input.code), ...common }, ctx), 'Station created');
 }
@@ -158,15 +171,17 @@ export async function setStationActiveAction(id: number, active: boolean): Promi
 
 export async function deleteStationAction(id: number): Promise<ActionResult> {
   if (!isId(id)) return bad();
-  const db = getDb();
-  return run('deleteStation', () => catalog.deleteStation(db, { id }, (stationId) => production.isStationUsed(db, stationId)), 'Station deleted');
+  return run('deleteStation', () => {
+    const db = getDb();
+    return catalog.deleteStation(db, { id }, (stationId) => production.isStationUsed(db, stationId));
+  }, 'Station deleted');
 }
 
 /** Swap a station with its neighbour in board order, renumbering so ties can't stall a move. */
 export async function moveStationAction(id: number, direction: 'up' | 'down'): Promise<ActionResult> {
   if (!isId(id) || (direction !== 'up' && direction !== 'down')) return bad();
-  const db = getDb();
   return run('moveStation', () => {
+    const db = getDb();
     const all = catalog.listStations(db, { includeArchived: true });
     const from = all.findIndex((s) => s.id === id);
     if (from < 0) return err('NOT_FOUND', 'That station no longer exists. Reload the page.');
