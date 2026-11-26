@@ -35,7 +35,7 @@ that history references can be archived, not deleted. Tests assert that cached s
 ## 4. Simplified user manual
 
 1. **Setup** (sidebar): add units, then materials, machines and labour, stations, and products. In
-   a product, **Edit definition** to build its route (operations at stations) and BOM, then Save.
+   a product, **Edit definition** to build its route (operations at stations) and BOM, then Save definition.
 2. **Receipts**: **New receipt**, add lines (material, quantity, unit, lot), Save, **Post receipt**.
 3. **New order**: pick a product, enter case ref, quantity, priority and due date.
 4. **Production board**: **Start** a waiting card (a full station or short material refuses it

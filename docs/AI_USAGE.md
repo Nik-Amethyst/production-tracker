@@ -113,13 +113,17 @@ ADR-19 to ADR-24 record them).
 - **Silent loss of BOM lines.** Removing an operation in the product editor dropped its BOM lines
   without a word; a BOM line with no operation gave a generic error. Lines are now kept and the
   messages say what to choose.
-- **Archived resources lost their names.** The Complete dialog and the dashboard chart showed
-  blanks for archived resources that an in-progress order still used.
-- **Station deletion orphaned history.** The "in use" check missed stock movements and events
-  that refer to a station, so a station with only history could be deleted. The check now sees
-  them.
-- **Server actions that could throw.** A thrown error escaped to the user as a crash page; actions
-  now return a result for every failure.
+- **Archived resources lost their names in the Complete dialog.** On in-flight orders the
+  Complete/Fail dialog listed archived resources as "Resource N" with no unit.
+- **Dashboard chart dropped archived materials.** The consumption chart left out the history of
+  archived materials.
+- **Station deletion would have orphaned history (caught before it could ship).** The Task 3
+  reviewer found that production's `isStationUsed` did not check stock movements and order
+  events, which would have let a station with history be deleted once Task 4 removed recipe
+  lines. It was carried into Task 4 as a requirement and built there.
+- **Server actions that could throw.** Some server actions called `getDb()` or read queries
+  outside the `run()` try block, breaking the rule that actions never throw. They were moved
+  inside.
 - **Unit changes on referenced resources and archived units.** Changing the unit of a resource
   that something referenced was allowed, and an archived stock unit could not be received. Both
   fixed.

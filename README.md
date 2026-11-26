@@ -59,7 +59,7 @@ More screens: [production board](docs/screenshots/board.png) ·
    whether it is an inspection step, and the column order.
 4. **Products.** Create a product, open it and choose **Edit definition**. Add operations (pick a
    station, write instructions, add machine and labour hours per unit), attach BOM materials to
-   the operation that consumes them, and **Save**. Each save raises the product's revision.
+   the operation that consumes them, and **Save definition**. Each save raises the product's revision.
 
 Every list has a search box and a **Show archived** toggle. **Archive** hides a record from new
 data and keeps history intact. **Delete** works only if nothing references the record; otherwise
