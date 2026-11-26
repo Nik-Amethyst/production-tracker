@@ -4,7 +4,7 @@ import { stockMovements } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import {
-  createConversion, createResource, createUom, deleteUom, getResourceByCode, listUoms, setResourceActive,
+  createConversion, createResource, deleteConversion, createUom, deleteUom, getResourceByCode, listUoms, setResourceActive, setUomActive,
 } from '@/modules/inventory';
 import {
   cancelReceipt, createReceipt, getReceiptByCode, isResourceUsed, isUomUsed, listReceipts,
@@ -102,7 +102,9 @@ describe('posting', () => {
   });
 
   it('rejects the whole post when one line has no conversion, leaving nothing changed', () => {
+    const conv = must(createConversion(db, { fromUomId: uom.box, toUomId: uom.kg, factor: 5, resourceId: res.TI64 }, ctx));
     const r = draft([line('ARGON', 3, 'cyl'), line('TI64', 5, 'box')]);
+    must(deleteConversion(db, { id: conv.id }));
     const out = postReceipt(db, { id: r.id, version: 0 }, ctx);
     expect(!out.ok && out.error).toMatchObject({
       code: 'NO_CONVERSION', message: 'No conversion from box to kg for Ti powder',
@@ -126,6 +128,21 @@ describe('posting', () => {
     expect(!out.ok && out.error.code).toBe('NOT_ACTIVE');
     expect(getResourceByCode(db, 'ARGON')!.onHand).toBe(0);
     expect(code(createReceipt(db, { ...header, lines: [line('ARGON', 1, 'cyl')] }, ctx))).toBe('NOT_ACTIVE');
+  });
+
+  it('rejects an unknown, archived or non-convertible unit on create and update (field uomId)', () => {
+    const bad = (uomId: number) => createReceipt(db, { ...header, lines: [{ ...line('ARGON', 1, 'cyl'), uomId }] }, ctx);
+    for (const out of [bad(9999), bad(uom.kg)]) {
+      expect(!out.ok && out.error).toMatchObject({ code: 'INVALID_INPUT', field: 'uomId' });
+    }
+    must(setUomActive(db, { id: uom.cyl, active: false }));
+    const archived = bad(uom.cyl);
+    expect(!archived.ok && archived.error).toMatchObject({ code: 'INVALID_INPUT', field: 'uomId' });
+    must(setUomActive(db, { id: uom.cyl, active: true }));
+    const r = draft();
+    const out = updateReceipt(db, { id: r.id, version: 0, ...header, lines: [{ ...line('ARGON', 1, 'cyl'), uomId: 9999 }] }, ctx);
+    expect(!out.ok && out.error).toMatchObject({ code: 'INVALID_INPUT', field: 'uomId' });
+    expect(detail(r.code).version).toBe(0);
   });
 
   it('rounds through roundQty', () => {

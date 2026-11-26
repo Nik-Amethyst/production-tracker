@@ -6,7 +6,7 @@ import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT } from '@/shared/limits';
 import { normaliseActor } from '@/shared/actor';
 import { runCommand } from '@/shared/db/command';
 import type { Db, Tx } from '@/shared/db/client';
-import { convert, getResourcesByIds, receive, type MasterCtx } from '@/modules/inventory';
+import { convert, convertibleUoms, getResourcesByIds, receive, type MasterCtx } from '@/modules/inventory';
 import { purchaseReceipts, receiptLines } from './schema';
 
 export type Ctx = MasterCtx;
@@ -63,13 +63,17 @@ function wrongStatus(r: Row, verb: string) {
 }
 
 /** Lines must reference active materials and existing units. */
-function checkLines(tx: Tx, lines: ReceiptLineInput[]): Result<void> {
+function checkLines(tx: Tx, lines: ReceiptLineInput[], checkUnits = false): Result<void> {
   const views = getResourcesByIds(tx, lines.map((l) => l.resourceId));
   for (const l of lines) {
     const v = views.find((x) => x.id === l.resourceId);
     if (!v) return err('NOT_FOUND', `Material ${l.resourceId} not found`, 'resourceId');
     if (v.kind !== 'MATERIAL') return err('INVALID_INPUT', `${v.name} is not a stock material`, 'resourceId');
     if (!v.active) return err('NOT_ACTIVE', `${v.name} is archived`, 'resourceId');
+    // On save (not post): the unit must exist, be active and convert to the material's stock unit.
+    if (checkUnits && !convertibleUoms(tx, v.id).some((u) => u.id === l.uomId && u.active)) {
+      return err('INVALID_INPUT', `${v.name} cannot be received in that unit`, 'uomId');
+    }
   }
   return ok(undefined);
 }
@@ -87,7 +91,7 @@ export function createReceipt(db: Db, input: unknown, ctx: Ctx): Result<{ id: nu
   if (!p.ok) return p;
   const v = p.value;
   return runCommand(db, (tx) => {
-    const checked = checkLines(tx, v.lines);
+    const checked = checkLines(tx, v.lines, true);
     if (!checked.ok) return checked;
     const { max } = tx.select({ max: sql<number | null>`max(cast(substr(${purchaseReceipts.code}, 4) as integer))` })
       .from(purchaseReceipts).get()!;
@@ -125,7 +129,7 @@ export function updateReceipt(
   return runCommand(db, (tx) => {
     const r = loadDraft(tx, input.id, input.version, 'changed');
     if (!r.ok) return r;
-    const checked = checkLines(tx, v.lines);
+    const checked = checkLines(tx, v.lines, true);
     if (!checked.ok) return checked;
     const saved = save(tx, r.value, {
       supplier: v.supplier, supplierRef: v.supplierRef, receivedDate: v.receivedDate, note: v.note,
