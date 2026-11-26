@@ -25,7 +25,7 @@ export default function ResourcesPage() {
       <div className="grid gap-8">
         <section aria-labelledby="materials-h" className="grid gap-3">
           <h2 id="materials-h" className="text-base font-semibold">Materials</h2>
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
             <table aria-labelledby="materials-h" className="w-full min-w-[48rem] text-sm tabular-nums">
               <thead className="border-b border-border text-xs text-muted-foreground">
                 <tr>
@@ -65,7 +65,7 @@ export default function ResourcesPage() {
 
         <section aria-labelledby="other-h" className="grid gap-3">
           <h2 id="other-h" className="text-base font-semibold">Machines &amp; labour</h2>
-          <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
             <table aria-label="Machines and labour" className="w-full min-w-[40rem] text-sm tabular-nums">
               <thead className="border-b border-border text-xs text-muted-foreground">
                 <tr>

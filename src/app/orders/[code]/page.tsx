@@ -153,7 +153,7 @@ function Consumption({ visits }: { visits: Visit[] }) {
   }
   return (
     <div className="grid gap-5">
-      <div className="overflow-x-auto rounded-lg border border-border bg-card">
+      <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
         <table aria-label="Consumption" className="w-full min-w-[40rem] text-sm">
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>
@@ -190,7 +190,7 @@ function Consumption({ visits }: { visits: Visit[] }) {
         </table>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-border bg-card">
+      <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
         <table aria-label="Totals per resource" className="w-full min-w-[40rem] text-sm">
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>

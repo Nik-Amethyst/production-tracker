@@ -24,8 +24,8 @@ export default function WorkflowPage() {
   return (
     <>
       <PageHeader title="Workflow" description="The seven steps every order passes through, with their capacity and recipes." />
-      <div className="grid gap-6 lg:grid-cols-3">
-        <ol aria-label="Steps" className="grid gap-3 lg:col-span-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <ol aria-label="Steps" className="grid min-w-0 grid-cols-1 gap-3 lg:col-span-2">
           {steps.map((s) => (
             <li key={s.id} className="rounded-lg border border-border bg-card p-4">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -38,7 +38,7 @@ export default function WorkflowPage() {
               </div>
               {s.description && <p className="mt-2 max-w-[70ch] text-muted-foreground">{s.description}</p>}
               {s.recipe.length > 0 ? (
-                <div className="mt-3 overflow-x-auto">
+                <div className="relative mt-3 overflow-x-auto">
                   <table aria-label={`Recipe for ${s.name}`} className="w-full min-w-[24rem] text-sm tabular-nums">
                     <thead className="border-b border-border text-xs text-muted-foreground">
                       <tr>

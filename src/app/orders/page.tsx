@@ -88,7 +88,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           No orders match these filters{filtered && <> — <Link href="/orders" className="underline underline-offset-3">clear filters</Link></>}
         </div>
       ) : (
-      <div className="overflow-x-auto rounded-lg border border-border bg-card">
+      <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
         <table className="w-full min-w-[56rem] text-sm">
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>

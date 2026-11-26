@@ -95,3 +95,12 @@ test('unknown routes show the not-found page with a way home', async ({ page }) 
   await expect(page).toHaveURL('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
 });
+
+test('no page is wider than a phone screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ['/', '/board', '/orders', '/orders/ORD-0003', '/resources', '/resources/ARGON', '/workflow']) {
+    await page.goto(path);
+    const width = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(width, `${path} scrolls sideways`).toBeLessThanOrEqual(390);
+  }
+});

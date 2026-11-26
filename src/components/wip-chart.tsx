@@ -65,7 +65,9 @@ export function WipChart({ rows }: { rows: WipRow[] }) {
       </div>
 
       {/* Text alternative: the same numbers as a table, for screen readers. */}
-      <table className="sr-only">
+      {/* sr-only on a <table> does not clip it (tables ignore the 1px width) and widens the page on phones. */}
+      <div className="sr-only">
+      <table>
         <caption>
           Orders in progress and waiting at each step, against the step&apos;s capacity.
           {bottleneck ? ` The bottleneck is ${bottleneck.stepName}.` : ' No step is a bottleneck.'}
@@ -82,6 +84,7 @@ export function WipChart({ rows }: { rows: WipRow[] }) {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

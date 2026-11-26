@@ -59,7 +59,9 @@ export function ConsumptionChart({
       </div>
 
       {/* Text alternative: the same numbers as a table, for screen readers. */}
-      <table className="sr-only">
+      {/* sr-only on a <table> does not clip it (tables ignore the 1px width) and widens the page on phones. */}
+      <div className="sr-only">
+      <table>
         <caption>{name} consumed per day over the last {points.length} days, in {unit}.</caption>
         <thead><tr><th scope="col">Day</th><th scope="col">Consumed ({unit})</th></tr></thead>
         <tbody>
@@ -68,6 +70,7 @@ export function ConsumptionChart({
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

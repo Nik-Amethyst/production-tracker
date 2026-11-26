@@ -28,7 +28,7 @@ export default function BoardPage() {
         description="Every active order at its current step. Urgent orders and the earliest due dates sit at the top of each column."
       />
       {/* Columns share the width with a 13.5rem floor: 5 fit at 1440px, all 7 at 1920px; past that the board scrolls sideways. */}
-      <div data-wide className="-mx-4 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8">
+      <div data-wide className="relative -mx-4 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8">
         <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(13.5rem, 1fr))` }}>
           {columns.map((col) => {
             const def = workflow.find((s) => s.id === col.step.id)!;

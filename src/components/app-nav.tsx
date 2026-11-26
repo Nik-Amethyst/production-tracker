@@ -20,7 +20,7 @@ function isActive(pathname: string, href: string): boolean {
 export function AppNav() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Main" className="-mx-1 overflow-x-auto md:mx-0 md:overflow-visible">
+    <nav aria-label="Main" className="relative -mx-1 overflow-x-auto md:mx-0 md:overflow-visible">
       <ul className="flex gap-0.5 px-1 md:flex-col md:px-0">
         {LINKS.map(({ href, label, icon: Icon }) => {
           const active = isActive(pathname, href);

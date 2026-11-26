@@ -93,7 +93,7 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
               No movements yet.
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-border bg-card">
+            <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
               <table aria-label="Ledger" className="w-full min-w-[48rem] text-sm">
                 <thead className="border-b border-border text-xs text-muted-foreground">
                   <tr>
