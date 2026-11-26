@@ -63,7 +63,7 @@ the human delegated technical choices such as exact styling, seed data and folde
 ## How the output was checked
 
 - **Tests first** for domain rules and services. At the time of writing: 155 Vitest unit and
-  integration tests and 36 Playwright end-to-end tests, all passing locally.
+  integration tests and 37 Playwright end-to-end tests, all passing locally.
 - **The stock invariant.** Integration tests assert after each scenario that cached balances equal
   the sum of the ledger and that `reserved ≤ onHand`, including contention between two orders.
 - **Per-task review** by a reviewer that had not written the code.
