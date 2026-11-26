@@ -76,10 +76,10 @@ export async function completeStepAction(
 }
 
 export async function failInspectionAction(
-  orderId: number, version: number, actuals: Line[], reworkStepId: number, reason: string, actor: unknown,
+  orderId: number, version: number, actuals: Line[], reworkOperationId: number, reason: string, actor: unknown,
 ): Promise<ActionResult> {
-  return badIds(orderId, version, reworkStepId) ?? run('failInspection',
-    () => failInspection(getDb(), { orderId, version, actuals, reworkStepId, reason }, ctx(actor)),
+  return badIds(orderId, version, reworkOperationId) ?? run('failInspection',
+    () => failInspection(getDb(), { orderId, version, actuals, reworkOperationId, reason }, ctx(actor)),
     ({ code }) => ({ message: `${code} sent to rework`, code }));
 }
 

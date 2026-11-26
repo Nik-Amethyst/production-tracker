@@ -20,9 +20,9 @@ test('WIP chart marks exactly one bottleneck and has a text alternative', async 
   const wip = page.getByRole('region', { name: 'Work in progress by step' });
   await expect(wip.locator('svg.recharts-surface')).toBeVisible();
   await expect(page.getByText('Bottleneck', { exact: true })).toHaveCount(1);
-  // Screen-reader table: one row per step (7) plus the header row.
+  // Screen-reader table: one row per station (8, SLS included) plus the header row.
   await expect(wip.getByRole('table')).toHaveCount(1);
-  await expect(wip.getByRole('table').getByRole('row')).toHaveCount(8);
+  await expect(wip.getByRole('table').getByRole('row')).toHaveCount(9);
 });
 
 test('attention list names late orders and low stock, each linking to its page', async ({ page }) => {

@@ -2,26 +2,35 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { assertStockReconciles, createTestDb } from '../helpers/db';
 import { seedWorkflow } from '../helpers/fixtures';
-import { orders, resources, stockMovements } from '@/shared/db/schema';
+import { orderEvents, orders, resources, stockMovements } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
-import type { Line } from '@/modules/inventory';
-import { timeline as orderTimeline } from '@/modules/traceability';
+import type { Result } from '@/shared/result';
+import { createResource, deleteResource, type Line } from '@/modules/inventory';
+import { record, timeline as orderTimeline } from '@/modules/traceability';
 import {
-  cancelOrder, completeStep, createOrder, failInspection, startStep, type StepDef,
+  createProduct, createStation, deleteProduct, deleteStation, getProductByCode,
+  isResourceUsed as catalogUsesResource, saveDefinition, setProductActive, setStationActive,
+} from '@/modules/catalog';
+import {
+  cancelOrder, completeStep, createOrder, failInspection, getBoard, getOrderRoute, isProductUsed,
+  isResourceUsed, isStationUsed, startStep, type StepDef,
 } from '@/modules/production';
+import { PRODUCTS, productDefinition, type StationCode } from '@/seed/data';
 
 let db: Db;
 let steps: StepDef[];
 let res: Record<string, number>;
+let st: Record<StationCode, number>;
+let prod: Record<string, number>;
 const ctx = { actor: 'alice', now: new Date('2026-03-10T10:00:00.000Z') };
 
-const baseInput = {
-  product: 'Hip implant', caseRef: 'C-1', quantity: 1, priority: 'NORMAL', dueDate: '2026-03-20',
-};
+/** CRANIAL's route is the original 7-step metal workflow with the original recipes. */
+let baseInput: { productId: number | string; caseRef: string; quantity: number | string; priority: string; dueDate: string };
 
 beforeEach(() => {
   db = createTestDb();
-  ({ steps, res } = seedWorkflow(db));
+  ({ steps, res, st, prod } = seedWorkflow(db));
+  baseInput = { productId: prod.CRANIAL, caseRef: 'C-1', quantity: 1, priority: 'NORMAL', dueDate: '2026-03-20' };
 });
 
 const order = (id: number) => db.select().from(orders).where(eq(orders.id, id)).get()!;
@@ -38,10 +47,15 @@ function create(over: Partial<typeof baseInput> = {}): number {
   return r.value.id;
 }
 
-/** Planned lines of the order's current step. */
+/** The order's copied route. */
+const route = (id: number) => getOrderRoute(db, id);
+/** The order's operation at a station (operation ids are per order). */
+const opAt = (id: number, code: StationCode) => route(id).find((s) => s.stationId === st[code])!.id;
+
+/** Planned lines of the order's current operation, from its own copied route. */
 function planned(id: number): Line[] {
   const o = order(id);
-  const step = steps.find((s) => s.id === o.currentStepId)!;
+  const step = route(id).find((s) => s.id === o.currentOperationId)!;
   return step.recipe.map((l) => ({ resourceId: l.resourceId, quantity: l.quantityPerUnit * o.quantity }));
 }
 
@@ -72,8 +86,9 @@ describe('createOrder', () => {
     const o = order(v.id);
     expect(o).toMatchObject({
       status: 'ACTIVE', currentStepId: steps[0].id, stage: 'WAITING', version: 0, reworkCount: 0,
-      product: 'Hip implant', createdAt: '2026-03-10T10:00:00.000Z',
+      productId: prod.CRANIAL, product: 'Cranial plate', productRevision: 2, createdAt: '2026-03-10T10:00:00.000Z',
     });
+    expect(o.currentOperationId).toBe(route(v.id)[0].id);
     const ev = events(v.id);
     expect(ev.map((e) => e.type)).toEqual(['CREATED']);
     expect(ev[0]).toMatchObject({ orderCode: 'ORD-0001', actor: 'alice', at: '2026-03-10T10:00:00.000Z' });
@@ -81,14 +96,20 @@ describe('createOrder', () => {
     assertStockReconciles(db);
   });
 
-  it('accepts form strings for quantity and trims product', () => {
-    const v = mustOk(createOrder(db, { ...baseInput, quantity: '3', product: '  Knee  ' }, ctx));
-    expect(order(v.id)).toMatchObject({ quantity: 3, product: 'Knee' });
+  it('accepts form strings for quantity and productId', () => {
+    const v = mustOk(createOrder(db, { ...baseInput, quantity: '3', productId: ` ${prod['KNEE-GUIDE']} ` }, ctx));
+    expect(order(v.id)).toMatchObject({ quantity: 3, productId: prod['KNEE-GUIDE'], product: 'Knee cutting guide' });
+  });
+
+  it('refuses an unknown product as INVALID_INPUT on productId', () => {
+    const r = createOrder(db, { ...baseInput, productId: 9999 }, ctx);
+    expect(!r.ok && r.error).toEqual({ code: 'INVALID_INPUT', message: 'Choose a product', field: 'productId' });
+    expect(db.select().from(orders).all()).toHaveLength(0);
   });
 
   it.each([
     ['quantity', 0], ['quantity', -1], ['quantity', 1.5], ['quantity', 'abc'], ['quantity', '1.5'],
-    ['quantity', ''], ['quantity', 101], ['product', ''], ['product', '   '], ['product', 'x'.repeat(81)],
+    ['quantity', ''], ['quantity', 101], ['productId', ''], ['productId', 'abc'], ['productId', 1.5], ['productId', undefined],
     ['caseRef', 'x'.repeat(41)], ['priority', 'HIGH'], ['dueDate', '2026-02-30'], ['dueDate', '2026-3-1'],
   ])('rejects %s = %j with INVALID_INPUT and no order row', (field, value) => {
     const r = createOrder(db, { ...baseInput, [field]: value }, ctx);
@@ -234,7 +255,7 @@ describe('failInspection', () => {
     mustOk(start(id));
     const r = failInspection(db, {
       orderId: id, version: order(id).version, actuals: planned(id),
-      reworkStepId: steps[1].id, reason: 'Porosity',
+      reworkOperationId: opAt(id, 'PRINT'), reason: 'Porosity',
     }, ctx);
     expect(r.ok).toBe(true);
     expect(order(id)).toMatchObject({ currentStepId: steps[1].id, stage: 'WAITING', reworkCount: 1, status: 'ACTIVE' });
@@ -244,7 +265,9 @@ describe('failInspection', () => {
     expect(ev.slice(-2).map((e) => e.type)).toEqual(['INSPECTION_FAILED', 'REWORK_SENT']);
     expect(ev.at(-2)!.payload.reason).toBe('Porosity');
     expect((ev.at(-2)!.payload.lines as unknown[]).length).toBe(2);
-    expect(ev.at(-1)!.payload).toEqual({ toStepId: steps[1].id, toStepName: '3D Printing (SLM)' });
+    expect(ev.at(-1)!.payload).toEqual({
+      toStepId: steps[1].id, toStepName: '3D Printing (SLM)', toOperationId: opAt(id, 'PRINT'), operationId: opAt(id, 'QC'),
+    });
 
     mustOk(start(id));
     mustOk(complete(id));
@@ -258,14 +281,14 @@ describe('failInspection', () => {
     const id = create();
     mustOk(start(id));
     const r = failInspection(db, {
-      orderId: id, version: order(id).version, actuals: planned(id), reworkStepId: steps[0].id, reason: 'x',
+      orderId: id, version: order(id).version, actuals: planned(id), reworkOperationId: opAt(id, 'DESIGN'), reason: 'x',
     }, ctx);
     expect(!r.ok && r.error.code).toBe('NOT_INSPECTION');
     const q = create();
     advanceTo(q, 4);
     mustOk(start(q));
     const r2 = failInspection(db, {
-      orderId: q, version: order(q).version, actuals: planned(q), reworkStepId: steps[5].id, reason: 'x',
+      orderId: q, version: order(q).version, actuals: planned(q), reworkOperationId: opAt(q, 'CLEAN'), reason: 'x',
     }, ctx);
     expect(!r2.ok && r2.error.code).toBe('INVALID_REWORK_TARGET');
     expect(order(q).stage).toBe('IN_PROGRESS');
@@ -280,14 +303,14 @@ describe('free-text limits', () => {
     mustOk(start(id));
     const before = order(id);
     const r = failInspection(db, {
-      orderId: id, version: before.version, actuals: planned(id), reworkStepId: steps[1].id, reason: 'x'.repeat(501),
+      orderId: id, version: before.version, actuals: planned(id), reworkOperationId: opAt(id, 'PRINT'), reason: 'x'.repeat(501),
     }, ctx);
     expect(!r.ok && r.error).toEqual({
       code: 'INVALID_INPUT', message: 'Reason must be 500 characters or fewer', field: 'reason',
     });
     expect(order(id)).toEqual(before);
     const okR = failInspection(db, {
-      orderId: id, version: before.version, actuals: planned(id), reworkStepId: steps[1].id, reason: 'x'.repeat(500),
+      orderId: id, version: before.version, actuals: planned(id), reworkOperationId: opAt(id, 'PRINT'), reason: 'x'.repeat(500),
     }, ctx);
     expect(okR.ok).toBe(true);
   });
@@ -364,4 +387,244 @@ describe('optimistic lock and not found', () => {
     const c = cancelOrder(db, { orderId: 9999, version: 0 }, ctx);
     expect(!c.ok && c.error.code).toBe('NOT_FOUND');
   });
+});
+
+// ---------- routes copied from products ----------
+
+/** Station codes of the operations an order started, in order. */
+function visited(id: number): string[] {
+  const code = new Map(Object.entries(st).map(([c, sid]) => [sid, c]));
+  return events(id).filter((e) => e.type === 'STARTED').map((e) => code.get(e.stepId!)!);
+}
+function runToEnd(id: number) {
+  while (order(id).status === 'ACTIVE') {
+    mustOk(start(id));
+    mustOk(complete(id));
+  }
+}
+function must<T>(r: Result<T>): T {
+  if (!r.ok) throw new Error(`${r.error.code}: ${r.error.message}`);
+  return r.value;
+}
+
+describe('copied route', () => {
+  it('runs a KNEE-GUIDE order DESIGN → SLS → QC → CLEAN → PACK and finishes', () => {
+    const id = create({ productId: prod['KNEE-GUIDE'], quantity: 2 });
+    expect(route(id).map((s) => s.code)).toEqual(['DESIGN', 'SLS', 'QC', 'CLEAN', 'PACK']);
+    while (order(id).currentStepId !== st.SLS) { mustOk(start(id)); mustOk(complete(id)); }
+    mustOk(start(id));
+    expect(movesOf(id, 'RESERVE').map((m) => [m.resourceId, m.quantity])).toEqual([[res.PA12, 0.6]]);
+    mustOk(complete(id));
+    runToEnd(id);
+    expect(order(id)).toMatchObject({ status: 'COMPLETED', currentStepId: null, currentOperationId: null, stage: null });
+    expect(visited(id)).toEqual(['DESIGN', 'SLS', 'QC', 'CLEAN', 'PACK']);
+    expect(resource('PA12')).toMatchObject({ onHand: 9.4, reserved: 0 });
+    expect(resource('TI64')).toMatchObject({ onHand: 10, reserved: 0 });
+    assertStockReconciles(db);
+  });
+
+  it('never takes an ORBITAL order to CNC', () => {
+    const id = create({ productId: prod.ORBITAL });
+    runToEnd(id);
+    expect(visited(id)).toEqual(['DESIGN', 'PRINT', 'POST', 'QC', 'CLEAN', 'PACK']);
+    expect(movesOf(id).some((m) => m.stepId === st.CNC)).toBe(false);
+    expect(events(id).some((e) => e.stepId === st.CNC)).toBe(false);
+    assertStockReconciles(db);
+  });
+
+  it('keeps stepId = station id and stepName = station name, and adds operationId to event payloads', () => {
+    const id = create();
+    advanceTo(id, 1);
+    mustOk(start(id));
+    const ev = events(id);
+    expect(ev[0]).toMatchObject({ type: 'CREATED', stepId: st.DESIGN, stepName: 'Design Review' });
+    expect(ev[0].payload).toMatchObject({
+      operationId: opAt(id, 'DESIGN'), productId: prod.CRANIAL, product: 'Cranial plate', productRevision: 2,
+    });
+    const started = ev.at(-1)!;
+    expect(started).toMatchObject({ type: 'STARTED', stepId: st.PRINT, stepName: '3D Printing (SLM)' });
+    expect(started.payload).toEqual({ operationId: opAt(id, 'PRINT') });
+    expect(movesOf(id, 'RESERVE').every((m) => m.stepId === st.PRINT)).toBe(true);
+  });
+});
+
+describe('editing a product while orders are in flight', () => {
+  it('the order keeps its copied recipe (powder 0.6); a new order gets the new one (1.0)', () => {
+    const old = create();
+    const cranial = PRODUCTS.find((p) => p.code === 'CRANIAL')!;
+    const def = productDefinition(
+      { ...cranial, recipe: { PRINT: [['TI64', 1.0], ['ARGON', 2], ['SLM', 6], ['TECH', 0.5]] } }, res, st,
+    );
+    expect(must(saveDefinition(db, { id: prod.CRANIAL, revision: 2, definition: def }, ctx))).toEqual({ revision: 3 });
+
+    advanceTo(old, 1);
+    mustOk(start(old));
+    expect(movesOf(old, 'RESERVE').find((m) => m.resourceId === res.TI64)!.quantity).toBe(0.6);
+    expect(planned(old).find((l) => l.resourceId === res.TI64)!.quantity).toBe(0.6);
+    mustOk(complete(old));
+    expect(movesOf(old, 'CONSUME').find((m) => m.resourceId === res.TI64)!.quantity).toBe(0.6);
+    expect(order(old).productRevision).toBe(2);
+
+    const fresh = create();
+    expect(order(fresh).productRevision).toBe(3);
+    const print = route(fresh).find((s) => s.code === 'PRINT')!;
+    expect(print.recipe.find((l) => l.resourceId === res.TI64)!.quantityPerUnit).toBe(1);
+    advanceTo(fresh, 1);
+    mustOk(start(fresh));
+    expect(movesOf(fresh, 'RESERVE').find((m) => m.resourceId === res.TI64)!.quantity).toBe(1);
+    assertStockReconciles(db);
+  });
+});
+
+describe('capacity is per station, across products', () => {
+  it('a second product at SLS (capacity 1) gets AT_CAPACITY', () => {
+    // A second product whose route starts at SLS.
+    const other = must(createProduct(db, { code: 'SLS-JIG', name: 'Drill jig', description: '' }, ctx)).id;
+    must(saveDefinition(db, { id: other, revision: 1, definition: {
+      operations: [{ sequence: 1, stationId: st.SLS, instructions: '', resources: [{ resourceId: res.SLS, quantityPerUnit: 1 }] }],
+      bom: [{ resourceId: res.PA12, quantityPerUnit: 0.1, operationSeq: 1 }],
+    } }, ctx));
+    const knee = create({ productId: prod['KNEE-GUIDE'] });
+    mustOk(start(knee)); mustOk(complete(knee));
+    expect(order(knee).currentStepId).toBe(st.SLS);
+    mustOk(start(knee));
+    const jig = create({ productId: other });
+    const r = start(jig);
+    expect(!r.ok && r.error).toEqual({ code: 'AT_CAPACITY', message: '3D Printing (SLS polymer) is at capacity (1/1)' });
+    expect(movesOf(jig)).toHaveLength(0);
+    mustOk(complete(knee));
+    mustOk(start(jig));
+    assertStockReconciles(db);
+  });
+
+  it('counts different products together at 3D Printing (capacity 2)', () => {
+    const ids = [create(), create({ productId: prod.ORBITAL }), create({ productId: prod.SPINE })];
+    for (const id of ids) advanceTo(id, 1);
+    mustOk(start(ids[0])); mustOk(start(ids[1]));
+    const r = start(ids[2]);
+    expect(!r.ok && r.error.code).toBe('AT_CAPACITY');
+  });
+});
+
+describe('rework targets come from the order\'s own route', () => {
+  it('refuses an operation of another order, and sends a KNEE-GUIDE back to SLS', () => {
+    const a = create({ productId: prod['KNEE-GUIDE'] });
+    const b = create();
+    while (order(a).currentStepId !== st.QC) { mustOk(start(a)); mustOk(complete(a)); }
+    mustOk(start(a));
+    const foreign = failInspection(db, {
+      orderId: a, version: order(a).version, actuals: planned(a), reworkOperationId: opAt(b, 'DESIGN'), reason: 'x',
+    }, ctx);
+    expect(!foreign.ok && foreign.error).toMatchObject({ code: 'INVALID_REWORK_TARGET', field: 'reworkOperationId' });
+    expect(order(a).stage).toBe('IN_PROGRESS');
+    mustOk(failInspection(db, {
+      orderId: a, version: order(a).version, actuals: planned(a), reworkOperationId: opAt(a, 'SLS'), reason: 'Warped',
+    }, ctx));
+    expect(order(a)).toMatchObject({ currentStepId: st.SLS, currentOperationId: opAt(a, 'SLS'), reworkCount: 1, stage: 'WAITING' });
+    runToEnd(a);
+    expect(visited(a)).toEqual(['DESIGN', 'SLS', 'QC', 'SLS', 'QC', 'CLEAN', 'PACK']);
+    assertStockReconciles(db);
+  });
+});
+
+describe('archived station with an order at it', () => {
+  it('stays on the board marked archived; its orders can start and complete', () => {
+    const id = create({ productId: prod['KNEE-GUIDE'] });
+    mustOk(start(id)); mustOk(complete(id));
+    must(setStationActive(db, { id: st.SLS, active: false }));
+    const col = getBoard(db, ctx.now).find((c) => c.step.id === st.SLS)!;
+    expect(col).toMatchObject({ archived: true });
+    expect(col.waiting.map((o) => o.id)).toEqual([id]);
+    mustOk(start(id)); mustOk(complete(id));
+    expect(order(id).currentStepId).toBe(st.QC);
+    // Nothing left at the archived station: its column disappears.
+    expect(getBoard(db, ctx.now).some((c) => c.step.id === st.SLS)).toBe(false);
+    expect(getBoard(db, ctx.now).every((c) => !c.archived)).toBe(true);
+  });
+});
+
+describe('ordering checks', () => {
+  it('refuses a non-orderable product with NOT_ORDERABLE and the exact copy, creating nothing', () => {
+    must(setProductActive(db, { id: prod['KNEE-GUIDE'], active: false }, ctx));
+    const r = createOrder(db, { ...baseInput, productId: prod['KNEE-GUIDE'] }, ctx);
+    expect(!r.ok && r.error).toMatchObject({ code: 'NOT_ORDERABLE', message: 'Knee cutting guide cannot be ordered: it is archived' });
+    must(setStationActive(db, { id: st.CNC, active: false }));
+    const r2 = createOrder(db, { ...baseInput, productId: prod.SPINE }, ctx);
+    expect(!r2.ok && r2.error).toMatchObject({ code: 'NOT_ORDERABLE', message: 'Spinal cage cannot be ordered: station CNC Finishing is archived' });
+    const empty = must(createProduct(db, { code: 'EMPTY', name: 'Blank', description: '' }, ctx)).id;
+    const r3 = createOrder(db, { ...baseInput, productId: empty }, ctx);
+    expect(!r3.ok && r3.error).toMatchObject({ code: 'NOT_ORDERABLE', message: 'Blank cannot be ordered: it has no SOP operations' });
+    expect(db.select().from(orders).all()).toHaveLength(0);
+    expect(create({ productId: prod.ORBITAL })).toBeGreaterThan(0);
+  });
+});
+
+describe('deleting master data that history points to', () => {
+  const stationRefs = (id: number) => isStationUsed(db, id);
+
+  it('a station referenced only by historical movements or events is IN_USE', () => {
+    const a = must(createStation(db, { code: 'OLD-A', name: 'Old A', capacity: 1, isInspection: false, description: '' })).id;
+    const b = must(createStation(db, { code: 'OLD-B', name: 'Old B', capacity: 1, isInspection: false, description: '' })).id;
+    const c = must(createStation(db, { code: 'SPARE', name: 'Spare', capacity: 1, isInspection: false, description: '' })).id;
+    db.insert(stockMovements).values({
+      resourceId: res.TI64, orderId: 1, orderCode: 'ORD-0001', stepId: a, type: 'ADJUST', quantity: 0, at: ctx.now.toISOString(),
+    }).run();
+    db.transaction((tx) => record(tx, [{
+      orderId: 1, orderCode: 'ORD-0001', type: 'STARTED', stepId: b, stepName: 'Old B', actor: null, at: ctx.now.toISOString(),
+    }]));
+    expect([stationRefs(a), stationRefs(b), stationRefs(c)]).toEqual([true, true, false]);
+    expect(deleteStation(db, { id: a }, stationRefs)).toEqual({ ok: false, error: { code: 'IN_USE', message: 'Old A is in use — archive it instead.' } });
+    expect(deleteStation(db, { id: b }, stationRefs)).toMatchObject({ ok: false, error: { code: 'IN_USE' } });
+    expect(deleteStation(db, { id: c }, stationRefs).ok).toBe(true);
+  });
+
+  it('a station left only on an order\'s copied route (or current step) is IN_USE', () => {
+    const tmp = must(createStation(db, { code: 'TMP', name: 'Temporary', capacity: 1, isInspection: false, description: '' })).id;
+    const p = must(createProduct(db, { code: 'TMP-P', name: 'Temp product', description: '' }, ctx)).id;
+    const op = (stationId: number, sequence: number) => ({ sequence, stationId, instructions: '', resources: [] });
+    must(saveDefinition(db, { id: p, revision: 1, definition: { operations: [op(st.DESIGN, 1), op(tmp, 2)], bom: [] } }, ctx));
+    const id = create({ productId: p });
+    // The product no longer uses the station; the order's copy still does.
+    must(saveDefinition(db, { id: p, revision: 2, definition: { operations: [op(st.DESIGN, 1)], bom: [] } }, ctx));
+    expect(isStationUsed(db, tmp)).toBe(true);
+    expect(deleteStation(db, { id: tmp }, stationRefs)).toMatchObject({ ok: false, error: { code: 'IN_USE' } });
+    expect(order(id).currentStepId).toBe(st.DESIGN);
+    expect(isStationUsed(db, st.DESIGN)).toBe(true);
+  });
+
+  it('a product with an order is IN_USE; one without orders deletes', () => {
+    create({ productId: prod.TALUS });
+    expect(isProductUsed(db, prod.TALUS)).toBe(true);
+    expect(isProductUsed(db, prod.ORBITAL)).toBe(false);
+    const productRefs = (pid: number) => isProductUsed(db, pid);
+    expect(deleteProduct(db, { id: prod.TALUS }, productRefs))
+      .toEqual({ ok: false, error: { code: 'IN_USE', message: 'Talus replacement is in use — archive it instead.' } });
+    expect(getProductByCode(db, 'TALUS')!.operations).toHaveLength(7);
+    expect(deleteProduct(db, { id: prod.ORBITAL }, productRefs).ok).toBe(true);
+    expect(getProductByCode(db, 'ORBITAL')).toBeNull();
+  });
+
+  it('a resource only on an order\'s copied lines is IN_USE', () => {
+    const glue = must(createResource(db, {
+      code: 'GLUE', name: 'Bone glue', kind: 'MATERIAL', uomId: db.select().from(resources).get()!.uomId,
+      description: '', lowStockThreshold: null,
+    })).id;
+    const p = must(createProduct(db, { code: 'GLUED', name: 'Glued part', description: '' }, ctx)).id;
+    const def = (bom: { resourceId: number; quantityPerUnit: number; operationSeq: number }[]) => ({
+      operations: [{ sequence: 1, stationId: st.DESIGN, instructions: '', resources: [] }], bom,
+    });
+    must(saveDefinition(db, { id: p, revision: 1, definition: def([{ resourceId: glue, quantityPerUnit: 1, operationSeq: 1 }]) }, ctx));
+    create({ productId: p });
+    must(saveDefinition(db, { id: p, revision: 2, definition: def([]) }, ctx));
+    expect(catalogUsesResource(db, glue)).toBe(false);
+    expect(isResourceUsed(db, glue)).toBe(true);
+    const r = deleteResource(db, { id: glue }, (rid) => catalogUsesResource(db, rid) || isResourceUsed(db, rid));
+    expect(r).toEqual({ ok: false, error: { code: 'IN_USE', message: 'Bone glue is in use — archive it instead.' } });
+  });
+});
+
+it('order events table keeps no rows from refused commands', () => {
+  const before = db.select().from(orderEvents).all().length;
+  createOrder(db, { ...baseInput, productId: 'nope' }, ctx);
+  expect(db.select().from(orderEvents).all()).toHaveLength(before);
 });

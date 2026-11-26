@@ -5,7 +5,7 @@ import {
 } from '@/modules/production/domain/machine';
 
 const mk = (id: number, name: string, capacity: number, recipe: StepDef['recipe'], isInspection = false): StepDef => ({
-  id, code: `S${id}`, name, sequence: id, capacity, isInspection, recipe,
+  id, stationId: 100 + id, code: `S${id}`, name, sequence: id, capacity, isInspection, recipe,
 });
 // resource ids: 1 powder, 2 argon, 3 SLM, 4 technician
 const steps: StepDef[] = [
@@ -71,11 +71,11 @@ describe('decideComplete', () => {
 describe('decideFail', () => {
   const atQc = order({ currentStepId: 5, stage: 'IN_PROGRESS' });
   it('sends back to an earlier step', () => {
-    expect(decideFail(atQc, steps, 2, 'Porosity')).toEqual({ ok: true, value: { reworkStepId: 2 } });
+    expect(decideFail(atQc, steps, 2, 'Porosity')).toEqual({ ok: true, value: { reworkOperationId: 2 } });
   });
   it('rejects same, later or unknown targets', () => {
     for (const t of [5, 6, 99]) {
-      expect(decideFail(atQc, steps, t, 'Porosity')).toMatchObject({ ok: false, error: { code: 'INVALID_REWORK_TARGET', field: 'reworkStepId' } });
+      expect(decideFail(atQc, steps, t, 'Porosity')).toMatchObject({ ok: false, error: { code: 'INVALID_REWORK_TARGET', field: 'reworkOperationId' } });
     }
   });
   it('rejects non-inspection steps', () => {

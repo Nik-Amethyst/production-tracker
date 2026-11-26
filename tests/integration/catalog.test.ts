@@ -172,7 +172,7 @@ describe('delete', () => {
 
   it('deleting an unused product removes its SOP and BOM rows too', () => {
     must(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx));
-    must(deleteProduct(db, { id: pid }));
+    must(deleteProduct(db, { id: pid }, () => false));
     expect(getProductByCode(db, 'CRANIAL')).toBeNull();
     expect(db.select().from(sopOperations).where(eq(sopOperations.productId, pid)).all()).toHaveLength(0);
     expect(db.select().from(sopOperationResources).all()).toHaveLength(0);

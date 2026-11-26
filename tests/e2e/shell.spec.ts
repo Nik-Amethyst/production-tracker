@@ -29,11 +29,13 @@ test('New order shows inline errors, then creates an order', async ({ page }) =>
   await expect(dialog.getByLabel('Due date')).not.toHaveValue('');
 
   await dialog.getByRole('button', { name: 'Create order' }).click();
-  await expect(dialog.getByText('Enter a product')).toBeVisible();
+  await expect(dialog.getByText('Choose a product')).toBeVisible();
   await expect(dialog.getByLabel('Product')).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
 
-  await dialog.getByLabel('Product').fill('Custom mandible plate');
+  // The picker lists the 8 orderable products (plus its placeholder).
+  await expect(dialog.getByLabel('Product').locator('option')).toHaveCount(9);
+  await dialog.getByLabel('Product').selectOption({ label: 'Mandible reconstruction plate' });
   await dialog.getByLabel('Case reference').fill('CASE-2291');
   await dialog.getByLabel('Quantity').fill('2');
   await dialog.getByLabel('Urgent').check();
@@ -50,11 +52,12 @@ test('New order shows inline errors, then creates an order', async ({ page }) =>
 test('an order without a case reference shows no empty "Case" label', async ({ page }) => {
   await page.getByRole('button', { name: 'New order' }).click();
   const dialog = page.getByRole('dialog', { name: 'New order' });
-  await dialog.getByLabel('Product').fill('Uncased plate');
+  await dialog.getByLabel('Product').selectOption({ label: 'Talus replacement' });
   await dialog.getByRole('button', { name: 'Create order' }).click();
   await expect(page.getByText('ORD-0016 created')).toBeVisible();
   await page.goto('/orders/ORD-0016');
-  await expect(page.getByText('Uncased plate').first()).toBeVisible();
+  await expect(page.getByText('Talus replacement').first()).toBeVisible();
+  await expect(page.getByTestId('product-revision')).toHaveText('Product rev 2');
   await expect(page.getByText(/^Case\b/)).toHaveCount(0);
   // A seeded order with a case reference still shows it.
   await page.goto('/orders/ORD-0001');

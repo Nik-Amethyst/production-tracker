@@ -61,7 +61,7 @@ test('reviewer journey: create, fail once at QC, redo, pass, finish', async ({ p
   // 1. Create an order; the code comes from the success toast.
   await page.getByRole('button', { name: 'New order' }).click();
   const newOrder = page.getByRole('dialog', { name: 'New order' });
-  await newOrder.getByLabel('Product').fill('Journey cranial plate');
+  await newOrder.getByLabel('Product').selectOption({ label: 'Cranial plate' });
   await newOrder.getByLabel('Quantity').fill('1');
   await newOrder.getByRole('button', { name: 'Create order' }).click();
   const toast = page.getByText(/^ORD-\d{4} created$/);
@@ -80,6 +80,8 @@ test('reviewer journey: create, fail once at QC, redo, pass, finish', async ({ p
   const fail = page.getByRole('dialog', { name: 'Fail Quality Inspection' });
   await fail.getByLabel('Reason').fill('Porosity found in journey CT scan');
   await fail.getByRole('combobox', { name: 'Send back to' }).click();
+  // Rework targets are the earlier operations on this order's own route (no SLS on a metal route).
+  await expect(page.getByRole('option')).toHaveText(['Design Review', '3D Printing (SLM)', 'Post-processing', 'CNC Finishing']);
   await page.getByRole('option', { name: '3D Printing (SLM)' }).click();
   await fail.getByRole('button', { name: 'Fail inspection' }).click();
   await expect(fail).toBeHidden();
@@ -96,9 +98,11 @@ test('reviewer journey: create, fail once at QC, redo, pass, finish', async ({ p
   await runStep(page, 'Cleaning & Sterilisation', code);
   await runStep(page, 'Packaging & Release', code);
 
-  // 5. Detail page: Completed, a x2 visit marker and a consumption total.
+  // 5. Detail page: Completed, a x2 visit marker, the copied instructions and a consumption total.
   await page.goto(`/orders/${code}`);
   await expect(page.getByRole('heading', { level: 1, name: code })).toBeVisible();
+  await expect(page.getByTestId('product-revision')).toHaveText('Product rev 2');
+  await expect(page.getByRole('list', { name: 'Instructions' }).getByRole('listitem')).toHaveCount(7);
   await expect(page.getByTestId('order-status')).toHaveText('Completed');
   const stepper = page.getByRole('list', { name: 'Progress' });
   await expect(stepper.getByText('×2').first()).toBeVisible();

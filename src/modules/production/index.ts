@@ -4,8 +4,9 @@ export {
   createOrderSchema, createOrder, startStep, completeStep, failInspection, cancelOrder,
 } from './service';
 export { isLate, isAtRisk, compareForColumn } from './domain/status';
-export type { StepInfo, OrderCard, BoardColumn, OrderFilter } from './queries';
+export type { RouteStep } from './route';
+export type { StepInfo, StationInfo, RouteRef, OrderCard, BoardColumn, OrderFilter } from './queries';
 export {
-  getBoard, getOrderByCode, getOrderProgress, listOrders, getWorkflow, getStepRecipe, getKpis, getWip,
+  getBoard, getOrderByCode, getOrderProgress, getOrderRoute, listOrders, getKpis, getWip,
 } from './queries';
-export { isStationUsed } from './service';
+export { isStationUsed, isResourceUsed, isProductUsed } from './service';

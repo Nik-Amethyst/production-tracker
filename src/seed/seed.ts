@@ -2,28 +2,32 @@
  * Demo seed and startup bootstrap.
  *
  * Documented exception to the module boundary: this file writes module tables directly, but
- * only for definitions (resources, steps, recipe lines) and the wipe. All order history and
- * every stock movement go through the public commands with a back-dated ctx.now, so the ledger,
- * stock caches and event log are consistent by construction.
+ * only for definitions (units, resources, conversions) and the wipe. Stations and products go
+ * through the catalog commands; all order history and every stock movement go through the public
+ * commands with a back-dated ctx.now, so the ledger, stock caches and event log are consistent by
+ * construction.
+ *
+ * Every write uses `db` — the one connection — and the whole seed runs inside one outer
+ * `db.transaction`; each command's own transaction nests in it as a savepoint (better-sqlite3).
  */
 import { eq } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
-  appMeta, orderEvents, orders, purchaseReceipts, receiptLines, recipeLines, resources, stockMovements,
-  uomConversions, uoms,
+  appMeta, orderEvents, orderOperationLines, orderOperations, orders, purchaseReceipts, receiptLines, resources,
+  stockMovements, uomConversions, uoms,
 } from '@/shared/db/schema';
 import {
   bomLines, products, sopOperationResources, sopOperations, stations as stationsTable,
 } from '@/shared/db/schema';
 import type { Result } from '@/shared/result';
 import { createReceipt, postReceipt } from '@/modules/purchasing';
-import { createProduct, createStation, saveDefinition, type ProductDefinition } from '@/modules/catalog';
+import { createProduct, createStation, saveDefinition } from '@/modules/catalog';
 import {
-  cancelOrder, completeStep, createOrder, failInspection, startStep, type Ctx,
+  cancelOrder, completeStep, createOrder, failInspection, getOrderRoute, startStep, type Ctx,
 } from '@/modules/production';
 import {
-  ACTORS, CONVERSIONS, OPENING_LOTS, ORDERS, PRODUCTS, RECEIPTS, RESOURCES, SLS_STATION, STEPS, UOMS, actualPerUnit,
-  type SeedOrder, type SeedReceipt, type StationCode, type StepCode,
+  ACTORS, CONVERSIONS, OPENING_LOTS, ORDERS, PRODUCTS, RECEIPTS, RESOURCES, STATIONS, UOMS, actualPerUnit,
+  productDefinition, productLines, type SeedOrder, type SeedProduct, type SeedReceipt, type StationCode,
 } from './data';
 
 const HOUR = 3_600_000;
@@ -43,60 +47,48 @@ function localYmd(now: Date, plusDays: number): string {
 
 // ---------- definitions ----------
 
-type Defs = { res: Record<string, number>; uom: Record<string, number>; step: Record<StationCode, number> };
+type Defs = {
+  res: Record<string, number>; uom: Record<string, number>; step: Record<StationCode, number>;
+  product: Record<string, number>;
+};
 
-/** Insert the resources, steps and recipe lines (no stock — that goes through receive). */
+/**
+ * Units, resources and conversions (direct inserts), then stations and products through the
+ * catalog commands. No stock — that goes through receipts. Runs as one transaction on `db`; inside
+ * seedDemo it nests in the outer seed transaction as a savepoint.
+ */
 export function insertDefinitions(db: Db): Defs {
-  return db.transaction((tx) => {
+  return db.transaction(() => {
     const uom: Record<string, number> = {};
-    for (const u of UOMS) uom[u.code] = tx.insert(uoms).values(u).returning({ id: uoms.id }).get().id;
+    for (const u of UOMS) uom[u.code] = db.insert(uoms).values(u).returning({ id: uoms.id }).get().id;
     const res: Record<string, number> = {};
     for (const r of RESOURCES) {
-      res[r.code] = tx.insert(resources).values({
+      res[r.code] = db.insert(resources).values({
         code: r.code, name: r.name, kind: r.kind, uomId: uom[r.unit], lowStockThreshold: r.lowStockThreshold,
       }).returning({ id: resources.id }).get().id;
     }
     for (const c of CONVERSIONS) {
-      tx.insert(uomConversions).values({
+      db.insert(uomConversions).values({
         fromUomId: uom[c.from], toUomId: uom[c.to], factor: c.factor,
         resourceId: c.resource ? res[c.resource] : null,
       }).run();
     }
     const step = {} as Record<StationCode, number>;
     const ctx = { actor: null, now: new Date() };
-    // Stations in board order: SLS sits right after PRINT. Only the 7 original steps get recipe lines,
-    // so SLS stays out of the global workflow today's orders run through.
-    const board = [...STEPS.slice(0, 2), SLS_STATION, ...STEPS.slice(2)];
-    board.forEach((s, i) => {
+    // Stations in board order: SLS sits right after PRINT.
+    STATIONS.forEach((s, i) => {
       step[s.code] = must(createStation(db, {
         code: s.code, name: s.name, capacity: s.capacity, isInspection: s.isInspection,
         description: s.description, sortOrder: i + 1,
       }, ctx), `station ${s.code}`).id;
     });
-    for (const s of STEPS) {
-      tx.insert(recipeLines).values(
-        s.recipe.map(([code, quantityPerUnit]) => ({ stepId: step[s.code], resourceId: res[code], quantityPerUnit })),
-      ).run();
-    }
-    const now = new Date();
+    const product: Record<string, number> = {};
     for (const p of PRODUCTS) {
-      const id = must(createProduct(db, { code: p.code, name: p.name, description: p.description }, { actor: null, now }), `product ${p.code}`).id;
-      const def: ProductDefinition = { operations: [], bom: [] };
-      p.route.forEach((code, i) => {
-        const base = code === 'SLS' ? null : STEPS.find((x) => x.code === code)!;
-        const lines = p.recipe?.[code] ?? base!.recipe;
-        const kind = (c: string) => RESOURCES.find((r) => r.code === c)!.kind;
-        def.operations.push({
-          sequence: i + 1, stationId: step[code], instructions: base?.description ?? SLS_STATION.description,
-          resources: lines.filter(([c]) => kind(c) !== 'MATERIAL').map(([c, q]) => ({ resourceId: res[c], quantityPerUnit: q })),
-        });
-        for (const [c, q] of lines.filter(([c]) => kind(c) === 'MATERIAL')) {
-          def.bom.push({ resourceId: res[c], quantityPerUnit: q, operationSeq: i + 1 });
-        }
-      });
-      must(saveDefinition(db, { id, revision: 1, definition: def }, { actor: null, now }), `definition ${p.code}`);
+      const id = must(createProduct(db, { code: p.code, name: p.name, description: p.description }, ctx), `product ${p.code}`).id;
+      must(saveDefinition(db, { id, revision: 1, definition: productDefinition(p, res, step) }, ctx), `definition ${p.code}`);
+      product[p.code] = id;
     }
-    return { res, uom, step };
+    return { res, uom, step, product };
   });
 }
 
@@ -119,19 +111,23 @@ function postById(db: Db, id: number, ctx: Ctx, what: string): void {
 type Action =
   | { type: 'create' }
   | { type: 'start' }
-  | { type: 'complete'; step: StepCode }
-  | { type: 'fail'; to: StepCode; reason: string }
+  | { type: 'complete'; step: StationCode }
+  | { type: 'fail'; at: StationCode; to: StationCode; reason: string }
   | { type: 'cancel'; reason: string };
+
+const productOf = (o: SeedOrder): SeedProduct => PRODUCTS.find((p) => p.code === o.product)!;
+const stationOf = (code: StationCode) => STATIONS.find((s) => s.code === code)!;
 
 type Planned = { at: number; orderIndex: number; seq: number; action: Action };
 
-/** The ordered list of commands for one order, each with a delay (h) after the previous one. */
+/** The ordered list of commands for one order along its product's route, each with a delay (h). */
 function script(o: SeedOrder, orderIndex: number): { delayH: number; action: Action }[] {
   const out: { delayH: number; action: Action }[] = [{ delayH: 0, action: { type: 'create' } }];
   const wait = () => 2 + ((orderIndex + out.length) % 3);
+  const route = productOf(o).route.map(stationOf);
   let reworked = false;
-  for (let i = 0; i < STEPS.length; i++) {
-    const s = STEPS[i];
+  for (let i = 0; i < route.length; i++) {
+    const s = route[i];
     const stopHere = o.end.kind !== 'COMPLETED' && o.end.step === s.code && (!o.rework || reworked);
     if (stopHere && o.end.kind === 'AT' && o.end.stage === 'WAITING') return out;
     out.push({ delayH: wait(), action: { type: 'start' } });
@@ -141,8 +137,8 @@ function script(o: SeedOrder, orderIndex: number): { delayH: number; action: Act
     }
     if (s.isInspection && o.rework && !reworked) {
       reworked = true;
-      out.push({ delayH: s.hours, action: { type: 'fail', to: o.rework.to, reason: o.rework.reason } });
-      i = STEPS.findIndex((x) => x.code === o.rework!.to) - 1;
+      out.push({ delayH: s.hours, action: { type: 'fail', at: s.code, to: o.rework.to, reason: o.rework.reason } });
+      i = route.findIndex((x) => x.code === o.rework!.to) - 1;
       continue;
     }
     out.push({ delayH: s.hours, action: { type: 'complete', step: s.code } });
@@ -170,8 +166,9 @@ function wipe(db: Db): void {
   db.delete(stockMovements).run();
   db.delete(receiptLines).run();
   db.delete(purchaseReceipts).run();
+  db.delete(orderOperationLines).run();
+  db.delete(orderOperations).run();
   db.delete(orders).run();
-  db.delete(recipeLines).run();
   db.delete(sopOperationResources).run();
   db.delete(sopOperations).run();
   db.delete(bomLines).run();
@@ -226,7 +223,6 @@ function seedInTransaction(db: Db, now: Date): void {
   const ids: number[] = [];
   const version = (orderIndex: number) =>
     db.select({ v: orders.version }).from(orders).where(eq(orders.id, ids[orderIndex])).get()!.v;
-  const recipeOf = (code: StepCode) => STEPS.find((s) => s.code === code)!;
 
   for (const p of plan(start, now)) {
     receiveDue(p.at);
@@ -234,13 +230,14 @@ function seedInTransaction(db: Db, now: Date): void {
     const ctx: Ctx = { actor: ACTORS[(p.orderIndex + p.seq) % ACTORS.length], now: new Date(p.at) };
     const what = `order ${p.orderIndex + 1} ${p.action.type}`;
     const a = p.action;
-    const actuals = (code: StepCode) => recipeOf(code).recipe.map(([res, qpu]) => ({
+    // The plan comes from the product's definition, which is exactly what the order copied.
+    const actuals = (code: StationCode) => productLines(productOf(o), code).map(([res, qpu]) => ({
       resourceId: defs.res[res], quantity: actualPerUnit(p.orderIndex, code, res, qpu) * o.quantity,
     }));
     switch (a.type) {
       case 'create':
         ids[p.orderIndex] = must(createOrder(db, {
-          product: o.product, caseRef: o.caseRef, quantity: o.quantity, priority: o.priority,
+          productId: defs.product[o.product], caseRef: o.caseRef, quantity: o.quantity, priority: o.priority,
           dueDate: localYmd(now, o.dueInDays),
         }, ctx), what).id;
         break;
@@ -254,8 +251,9 @@ function seedInTransaction(db: Db, now: Date): void {
         break;
       case 'fail':
         must(failInspection(db, {
-          orderId: ids[p.orderIndex], version: version(p.orderIndex), actuals: actuals('QC'),
-          reworkStepId: defs.step[a.to], reason: a.reason,
+          orderId: ids[p.orderIndex], version: version(p.orderIndex), actuals: actuals(a.at),
+          reworkOperationId: getOrderRoute(db, ids[p.orderIndex]).find((s) => s.stationId === defs.step[a.to])!.id,
+          reason: a.reason,
         }, ctx), what);
         break;
       case 'cancel':

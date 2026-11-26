@@ -1,5 +1,5 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
-import type { Db } from '@/shared/db/client';
+import type { Db, Tx } from '@/shared/db/client';
 import { orderEvents } from './schema';
 import type { EventType, OrderEvent } from './types';
 
@@ -21,4 +21,9 @@ export function eventsOfType(db: Db, orderId: number, type: EventType): OrderEve
   return db.select().from(orderEvents)
     .where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.type, type)))
     .orderBy(asc(orderEvents.id)).all().map(toEvent);
+}
+
+/** Does any event point at this production step (station id)? Used before deleting a station. */
+export function hasEventsForStep(db: Db | Tx, stepId: number): boolean {
+  return !!db.select({ id: orderEvents.id }).from(orderEvents).where(eq(orderEvents.stepId, stepId)).get();
 }

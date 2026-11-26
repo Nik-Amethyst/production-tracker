@@ -42,7 +42,10 @@ function Field({
   );
 }
 
-export function NewOrderDialog({ className }: { className?: string }) {
+/** An orderable product, for the picker. */
+export type ProductOption = { id: number; code: string; name: string };
+
+export function NewOrderDialog({ className, products }: { className?: string; products: ProductOption[] }) {
   const [open, setOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
   return (
@@ -60,15 +63,15 @@ export function NewOrderDialog({ className }: { className?: string }) {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>New order</DialogTitle>
-          <DialogDescription>It enters the line waiting at the first step, Design Review.</DialogDescription>
+          <DialogDescription>It copies the product&apos;s route and waits at its first operation.</DialogDescription>
         </DialogHeader>
-        <NewOrderForm key={formKey} onCreated={() => { setOpen(false); setFormKey((k) => k + 1); }} />
+        <NewOrderForm key={formKey} products={products} onCreated={() => { setOpen(false); setFormKey((k) => k + 1); }} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function NewOrderForm({ onCreated }: { onCreated: () => void }) {
+function NewOrderForm({ products, onCreated }: { products: ProductOption[]; onCreated: () => void }) {
   const operator = useOperatorName();
   const uid = useId();
   const id = (name: string) => `${uid}-${name}`;
@@ -83,7 +86,7 @@ function NewOrderForm({ onCreated }: { onCreated: () => void }) {
   function submit(form: HTMLFormElement) {
     const data = new FormData(form);
     const input = {
-      product: String(data.get('product') ?? ''),
+      productId: String(data.get('productId') ?? ''),
       caseRef: String(data.get('caseRef') ?? ''),
       quantity: String(data.get('quantity') ?? ''),
       priority: String(data.get('priority') ?? ''),
@@ -101,7 +104,7 @@ function NewOrderForm({ onCreated }: { onCreated: () => void }) {
     });
   }
 
-  const known = ['product', 'caseRef', 'quantity', 'priority', 'dueDate'];
+  const known = ['productId', 'caseRef', 'quantity', 'priority', 'dueDate'];
   const formError = errors && (!errors.field || !known.includes(errors.field)) ? errors.message : null;
 
   return (
@@ -113,9 +116,14 @@ function NewOrderForm({ onCreated }: { onCreated: () => void }) {
         submit(e.currentTarget);
       }}
     >
-      <Field id={id('product')} label="Product" error={fieldError('product')}>
-        <Input id={id('product')} name="product" maxLength={80} autoComplete="off"
-          placeholder="e.g. Custom mandible plate" {...invalid('product')} />
+      <Field id={id('productId')} label="Product" error={fieldError('productId')}>
+        {/* Orderable products only: active, with an SOP, every station on the route active. */}
+        <select id={id('productId')} name="productId" defaultValue=""
+          className="h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20"
+          {...invalid('productId')}>
+          <option value="" disabled>Select a product…</option>
+          {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
       </Field>
 
       <Field id={id('caseRef')} label="Case reference" hint="optional" error={fieldError('caseRef')}>

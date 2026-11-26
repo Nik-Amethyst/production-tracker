@@ -27,7 +27,7 @@ export type CompleteDialogProps = {
   step: StepDef;
   /** Resource names and units; only the step's recipe resources are needed. */
   resources: Pick<ResourceView, 'id' | 'name' | 'unit'>[];
-  /** The workflow (StepDef[] or StepInfo[]); fail mode offers the steps before `step`. */
+  /** The order's own route; fail mode offers the operations before `step`. */
   steps: StepRef[];
   mode?: Mode;
   className?: string;
@@ -122,7 +122,7 @@ function CompleteForm({
   );
 
   const earlier = steps.filter((s) => s.sequence < step.sequence).sort((a, b) => a.sequence - b.sequence);
-  const [reworkStepId, setReworkStepId] = useState<string>(() => String(earlier.at(-1)?.id ?? ''));
+  const [reworkOperationId, setReworkStepId] = useState<string>(() => String(earlier.at(-1)?.id ?? ''));
   const [reason, setReason] = useState('');
 
   const id = (name: string) => `${uid}-${name}`;
@@ -130,7 +130,7 @@ function CompleteForm({
     errors?.field && names.includes(errors.field) ? errors.message : undefined;
   const actualsError = fieldError('actuals', 'quantity');
   const reasonError = fieldError('reason');
-  const reworkError = fieldError('reworkStepId');
+  const reworkError = fieldError('reworkOperationId');
 
   function submit() {
     const lineInput = lines.map((l) => {
@@ -139,14 +139,14 @@ function CompleteForm({
     });
     startTransition(async () => {
       const res = mode === 'fail'
-        ? await failInspectionAction(order.id, order.version, lineInput, Number(reworkStepId), reason, operator)
+        ? await failInspectionAction(order.id, order.version, lineInput, Number(reworkOperationId), reason, operator)
         : await completeStepAction(order.id, order.version, lineInput, operator);
       if (res.ok) {
         toast.success(res.message);
         onDone();
         return;
       }
-      if (res.field && ['actuals', 'quantity', 'reason', 'reworkStepId'].includes(res.field)) {
+      if (res.field && ['actuals', 'quantity', 'reason', 'reworkOperationId'].includes(res.field)) {
         setErrors({ field: res.field, message: res.error });
         return;
       }
@@ -232,7 +232,7 @@ function CompleteForm({
             <Label id={id('rework-label')} htmlFor={id('rework')}>Send back to</Label>
             <Select
               items={earlier.map((s) => ({ value: String(s.id), label: s.name }))}
-              value={reworkStepId}
+              value={reworkOperationId}
               onValueChange={(v) => setReworkStepId(String(v ?? ''))}
             >
               <SelectTrigger

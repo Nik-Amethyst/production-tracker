@@ -120,10 +120,11 @@ export const STEPS: readonly SeedStep[] = [
   },
 ];
 
-/** The SLS polymer station: sorted right after PRINT, but not part of the global workflow (no recipe lines). */
+/** The SLS polymer station: sorted right after PRINT; only KNEE-GUIDE routes through it. */
 export const SLS_STATION = {
-  code: 'SLS', name: '3D Printing (SLS polymer)', capacity: 1, isInspection: false,
+  code: 'SLS', name: '3D Printing (SLS polymer)', capacity: 1, isInspection: false, hours: 10,
   description: 'Selective laser sintering of PA12 nylon powder.',
+  recipe: [] as readonly (readonly [string, number])[],
 } as const;
 export type StationCode = StepCode | 'SLS';
 
@@ -156,23 +157,55 @@ export const PRODUCTS: readonly SeedProduct[] = [
   },
 ];
 
+/** All 8 stations in board order (SLS right after PRINT). */
+export const STATIONS: readonly (Omit<SeedStep, 'code'> & { code: StationCode })[] = [
+  ...STEPS.slice(0, 2), SLS_STATION, ...STEPS.slice(2),
+];
+
+/** A product's per-unit lines at one station on its route: the override, else the station's recipe. */
+export function productLines(p: SeedProduct, code: StationCode): readonly (readonly [string, number])[] {
+  return p.recipe?.[code] ?? STATIONS.find((s) => s.code === code)!.recipe;
+}
+
+/**
+ * The SOP + BOM that `saveDefinition` takes for a seed product: machine/labour lines on the
+ * operation, materials in the BOM attached to that operation; instructions from the station.
+ */
+export function productDefinition(
+  p: SeedProduct, res: Record<string, number>, station: Record<string, number>,
+): {
+  operations: { sequence: number; stationId: number; instructions: string; resources: { resourceId: number; quantityPerUnit: number }[] }[];
+  bom: { resourceId: number; quantityPerUnit: number; operationSeq: number }[];
+} {
+  const kind = (c: string) => RESOURCES.find((r) => r.code === c)!.kind;
+  const operations = p.route.map((code, i) => ({
+    sequence: i + 1, stationId: station[code], instructions: STATIONS.find((s) => s.code === code)!.description,
+    resources: productLines(p, code).filter(([c]) => kind(c) !== 'MATERIAL')
+      .map(([c, q]) => ({ resourceId: res[c], quantityPerUnit: q })),
+  }));
+  const bom = p.route.flatMap((code, i) => productLines(p, code).filter(([c]) => kind(c) === 'MATERIAL')
+    .map(([c, q]) => ({ resourceId: res[c], quantityPerUnit: q, operationSeq: i + 1 })));
+  return { operations, bom };
+}
+
 export const ACTORS = ['Ploy', 'Arthit', 'Nok', 'Somchai'] as const;
 
 /** Where an order's seeded history stops. */
 export type SeedEnd =
   | { kind: 'COMPLETED' }
-  | { kind: 'AT'; step: StepCode; stage: 'WAITING' | 'IN_PROGRESS' }
-  | { kind: 'CANCELLED'; step: StepCode; reason: string };
+  | { kind: 'AT'; step: StationCode; stage: 'WAITING' | 'IN_PROGRESS' }
+  | { kind: 'CANCELLED'; step: StationCode; reason: string };
 
 export type SeedOrder = {
+  /** A product code from PRODUCTS. */
   product: string; caseRef: string; quantity: number; priority: 'NORMAL' | 'URGENT';
   /** Due date = now's local date + this many days. */
   dueInDays: number;
   /** Creation time = (now − 12 days) + this many hours. */
   createdAtHour: number;
   end: SeedEnd;
-  /** Fail QC once, sending the order back to this step. */
-  rework?: { to: StepCode; reason: string };
+  /** Fail QC once, sending the order back to the operation at this station. */
+  rework?: { to: StationCode; reason: string };
 };
 
 export const REWORK_REASON = 'Porosity found in CT scan';
@@ -182,34 +215,34 @@ export const REWORK_REASON = 'Porosity found in CT scan';
  * its argon is reserved only after the PR-0002 cylinders arrive (opening argon is 30 m³).
  */
 export const ORDERS: readonly SeedOrder[] = [
-  { product: 'Cranial plate — left parietal', caseRef: 'CASE-2611-01', quantity: 2, priority: 'NORMAL', dueInDays: -4, createdAtHour: 1, end: { kind: 'COMPLETED' } },
-  { product: 'Mandible reconstruction plate', caseRef: 'CASE-2611-02', quantity: 1, priority: 'NORMAL', dueInDays: -2, createdAtHour: 10, end: { kind: 'COMPLETED' } },
+  { product: 'CRANIAL', caseRef: 'CASE-2611-01', quantity: 2, priority: 'NORMAL', dueInDays: -4, createdAtHour: 1, end: { kind: 'COMPLETED' } },
+  { product: 'MANDIBLE', caseRef: 'CASE-2611-02', quantity: 1, priority: 'NORMAL', dueInDays: -2, createdAtHour: 10, end: { kind: 'COMPLETED' } },
   {
-    product: 'Acetabular cup', caseRef: 'CASE-2611-03', quantity: 2, priority: 'URGENT', dueInDays: 3, createdAtHour: 20,
+    product: 'ACETAB', caseRef: 'CASE-2611-03', quantity: 2, priority: 'URGENT', dueInDays: 3, createdAtHour: 20,
     end: { kind: 'AT', step: 'CNC', stage: 'WAITING' }, rework: { to: 'PRINT', reason: REWORK_REASON },
   },
   {
-    product: 'Patient-specific knee cutting guide', caseRef: 'CASE-2611-04', quantity: 2, priority: 'NORMAL', dueInDays: 4, createdAtHour: 36,
-    end: { kind: 'CANCELLED', step: 'PRINT', reason: 'Surgery postponed — surgeon requested a revised plan' },
+    product: 'KNEE-GUIDE', caseRef: 'CASE-2611-04', quantity: 2, priority: 'NORMAL', dueInDays: 4, createdAtHour: 36,
+    end: { kind: 'CANCELLED', step: 'SLS', reason: 'Surgery postponed — surgeon requested a revised plan' },
   },
-  { product: 'Orbital floor implant', caseRef: 'CASE-2611-05', quantity: 1, priority: 'NORMAL', dueInDays: 1, createdAtHour: 60, end: { kind: 'AT', step: 'PACK', stage: 'WAITING' } },
-  { product: 'Spinal cage L4–L5', caseRef: 'CASE-2611-06', quantity: 3, priority: 'NORMAL', dueInDays: 2, createdAtHour: 80, end: { kind: 'AT', step: 'CLEAN', stage: 'IN_PROGRESS' } },
-  { product: 'Zygomatic implant', caseRef: 'CASE-2611-07', quantity: 1, priority: 'NORMAL', dueInDays: -1, createdAtHour: 100, end: { kind: 'AT', step: 'QC', stage: 'WAITING' } },
-  { product: 'Tibial plateau plate', caseRef: 'CASE-2611-08', quantity: 3, priority: 'NORMAL', dueInDays: 5, createdAtHour: 158, end: { kind: 'AT', step: 'CNC', stage: 'IN_PROGRESS' } },
-  { product: 'Cranial plate — right frontal', caseRef: 'CASE-2611-09', quantity: 1, priority: 'NORMAL', dueInDays: 6, createdAtHour: 160, end: { kind: 'AT', step: 'POST', stage: 'IN_PROGRESS' } },
-  { product: 'Sternal reconstruction plate', caseRef: 'CASE-2611-10', quantity: 2, priority: 'NORMAL', dueInDays: 7, createdAtHour: 180, end: { kind: 'AT', step: 'POST', stage: 'WAITING' } },
-  { product: 'Spinal cage C5–C6', caseRef: 'CASE-2611-11', quantity: 2, priority: 'URGENT', dueInDays: 1, createdAtHour: 200, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },
-  { product: 'Glenoid component', caseRef: 'CASE-2611-12', quantity: 1, priority: 'NORMAL', dueInDays: 8, createdAtHour: 220, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },
-  { product: 'Hemipelvis reconstruction implant', caseRef: 'CASE-2611-13', quantity: 1, priority: 'NORMAL', dueInDays: 10, createdAtHour: 240, end: { kind: 'AT', step: 'PRINT', stage: 'WAITING' } },
-  { product: 'Mandibular condyle prosthesis', caseRef: 'CASE-2611-14', quantity: 1, priority: 'URGENT', dueInDays: 6, createdAtHour: 262, end: { kind: 'AT', step: 'DESIGN', stage: 'IN_PROGRESS' } },
-  { product: 'Talus replacement', caseRef: 'CASE-2611-15', quantity: 1, priority: 'NORMAL', dueInDays: 12, createdAtHour: 276, end: { kind: 'AT', step: 'DESIGN', stage: 'WAITING' } },
+  { product: 'ORBITAL', caseRef: 'CASE-2611-05', quantity: 1, priority: 'NORMAL', dueInDays: 1, createdAtHour: 60, end: { kind: 'AT', step: 'PACK', stage: 'WAITING' } },
+  { product: 'SPINE', caseRef: 'CASE-2611-06', quantity: 3, priority: 'NORMAL', dueInDays: 2, createdAtHour: 80, end: { kind: 'AT', step: 'CLEAN', stage: 'IN_PROGRESS' } },
+  { product: 'ORBITAL', caseRef: 'CASE-2611-07', quantity: 1, priority: 'NORMAL', dueInDays: -1, createdAtHour: 100, end: { kind: 'AT', step: 'QC', stage: 'WAITING' } },
+  { product: 'TALUS', caseRef: 'CASE-2611-08', quantity: 3, priority: 'NORMAL', dueInDays: 5, createdAtHour: 158, end: { kind: 'AT', step: 'CNC', stage: 'IN_PROGRESS' } },
+  { product: 'CRANIAL', caseRef: 'CASE-2611-09', quantity: 1, priority: 'NORMAL', dueInDays: 6, createdAtHour: 160, end: { kind: 'AT', step: 'POST', stage: 'IN_PROGRESS' } },
+  { product: 'MANDIBLE', caseRef: 'CASE-2611-10', quantity: 2, priority: 'NORMAL', dueInDays: 7, createdAtHour: 180, end: { kind: 'AT', step: 'POST', stage: 'WAITING' } },
+  { product: 'SPINE', caseRef: 'CASE-2611-11', quantity: 2, priority: 'URGENT', dueInDays: 1, createdAtHour: 200, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },
+  { product: 'ACETAB', caseRef: 'CASE-2611-12', quantity: 1, priority: 'NORMAL', dueInDays: 8, createdAtHour: 220, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },
+  { product: 'HEMIPELVIS', caseRef: 'CASE-2611-13', quantity: 1, priority: 'NORMAL', dueInDays: 10, createdAtHour: 240, end: { kind: 'AT', step: 'PRINT', stage: 'WAITING' } },
+  { product: 'MANDIBLE', caseRef: 'CASE-2611-14', quantity: 1, priority: 'URGENT', dueInDays: 6, createdAtHour: 262, end: { kind: 'AT', step: 'DESIGN', stage: 'IN_PROGRESS' } },
+  { product: 'TALUS', caseRef: 'CASE-2611-15', quantity: 1, priority: 'NORMAL', dueInDays: 12, createdAtHour: 276, end: { kind: 'AT', step: 'DESIGN', stage: 'WAITING' } },
 ];
 
 /**
  * Actual quantity used per unit, deterministic from the order index, so planned-vs-actual
  * variance shows up on a few steps (e.g. powder 0.65 kg vs 0.6 planned).
  */
-export function actualPerUnit(orderIndex: number, step: StepCode, resource: string, planned: number): number {
+export function actualPerUnit(orderIndex: number, step: StationCode, resource: string, planned: number): number {
   if (step === 'PRINT' && resource === 'TI64' && orderIndex % 3 === 0) return 0.65;
   if (step === 'PRINT' && resource === 'ARGON' && orderIndex % 4 === 1) return 2.2;
   if (step === 'PRINT' && resource === 'SLM' && orderIndex % 4 === 2) return 6.5;

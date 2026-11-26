@@ -1,31 +1,68 @@
 import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
-export const recipeLines = sqliteTable('recipe_lines', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  // No FK: refers to catalog's stations.id (module boundary).
-  stepId: integer('step_id').notNull(),
-  // No FK: crosses the module boundary into inventory.
-  resourceId: integer('resource_id').notNull(),
-  quantityPerUnit: real('quantity_per_unit').notNull(),
-});
-
 export const orders = sqliteTable(
   'orders',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
     code: text('code').notNull().unique(),
+    // No FK: refers to catalog's products.id (module boundary).
+    productId: integer('product_id').notNull(),
+    /** The product's revision when the order copied its route. */
+    productRevision: integer('product_revision').notNull(),
+    /** The product's name at order time (a snapshot, like the route). */
     product: text('product').notNull(),
     caseRef: text('case_ref').notNull(),
     quantity: integer('quantity').notNull(),
     priority: text('priority').notNull(),
     dueDate: text('due_date').notNull(),
     status: text('status').notNull(),
+    /** The current operation's station id (denormalised for the board and capacity counts). No FK. */
     currentStepId: integer('current_step_id'),
+    /** The current order_operations.id. Kept after cancel, like currentStepId. */
+    currentOperationId: integer('current_operation_id'),
     stage: text('stage'),
     reworkCount: integer('rework_count').notNull().default(0),
     version: integer('version').notNull().default(0),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },
-  (t) => [index('orders_status_idx').on(t.status)],
+  (t) => [
+    index('orders_status_idx').on(t.status),
+    index('orders_product_idx').on(t.productId),
+  ],
+);
+
+/** The order's own route, copied from its product's SOP when the order is created. */
+export const orderOperations = sqliteTable(
+  'order_operations',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    orderId: integer('order_id').notNull().references(() => orders.id),
+    sequence: integer('sequence').notNull(),
+    // No FK: refers to catalog's stations.id (module boundary).
+    stationId: integer('station_id').notNull(),
+    stationName: text('station_name').notNull(),
+    isInspection: integer('is_inspection', { mode: 'boolean' }).notNull(),
+    instructions: text('instructions').notNull().default(''),
+  },
+  (t) => [
+    index('order_operations_order_idx').on(t.orderId),
+    index('order_operations_station_idx').on(t.stationId),
+  ],
+);
+
+/** The copied recipe of one operation: its machine/labour lines plus the BOM lines it consumes. */
+export const orderOperationLines = sqliteTable(
+  'order_operation_lines',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    operationId: integer('operation_id').notNull().references(() => orderOperations.id),
+    // No FK: crosses the module boundary into inventory.
+    resourceId: integer('resource_id').notNull(),
+    quantityPerUnit: real('quantity_per_unit').notNull(),
+  },
+  (t) => [
+    index('order_operation_lines_op_idx').on(t.operationId),
+    index('order_operation_lines_resource_idx').on(t.resourceId),
+  ],
 );

@@ -10,7 +10,7 @@ import { CancelOrderButton } from '@/components/cancel-order-button';
 import { StartButton } from '@/components/order-card';
 import { getDb } from '@/shared/db/client';
 import {
-  getBoard, getOrderByCode, getOrderProgress, getStepRecipe, getWorkflow, type OrderCard,
+  getBoard, getOrderByCode, getOrderProgress, type OrderCard, type StepInfo,
 } from '@/modules/production';
 import { timeline, type OrderEvent } from '@/modules/traceability';
 import { consumptionVisits, describe, safeDecode, type Visit } from '@/lib/order-history';
@@ -53,6 +53,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ co
           <OrderStepper progress={progress} status={order.status} />
         </section>
 
+        <section aria-labelledby="instructions-h" className="grid gap-3">
+          <h2 id="instructions-h" className="text-base font-semibold">Instructions</h2>
+          <Instructions steps={progress.map((p) => p.step)} />
+        </section>
+
         <section aria-labelledby="consumption-h" className="grid gap-3">
           <h2 id="consumption-h" className="text-base font-semibold">Consumption</h2>
           {visits.length === 0 ? (
@@ -87,6 +92,8 @@ function OrderMeta({ order }: { order: OrderCard }) {
       )}
       <span>Qty {order.quantity}</span>
       <span aria-hidden>·</span>
+      <span data-testid="product-revision">Product rev {order.productRevision}</span>
+      <span aria-hidden>·</span>
       <span className={cn(due === 'late' && 'text-late', due === 'risk' && 'text-risk')}>
         Due <time dateTime={order.dueDate}>{formatDate(order.dueDate)}</time>
         {due && <span className="ml-1.5 font-medium">{due === 'late' ? 'Late' : 'At risk'}</span>}
@@ -104,15 +111,16 @@ function OrderMeta({ order }: { order: OrderCard }) {
 
 /** Same rules as the board card, plus Cancel while the order is active. */
 function Actions({ order }: { order: OrderCard }) {
-  if (order.status !== 'ACTIVE' || order.stepId === null) return null;
+  const step = order.operation;
+  if (order.status !== 'ACTIVE' || !step) return null;
   const db = getDb();
-  const step = getStepRecipe(db, order.stepId);
-  const steps = getWorkflow(db).map(({ id, name, sequence }) => ({ id, name, sequence }));
+  // Recipe and rework targets come from the order's own copied route.
+  const steps = order.route;
   const recipeIds = new Set(step.recipe.map((r) => r.resourceId));
   const resources = listResources(db)
     .filter((r) => recipeIds.has(r.id))
     .map(({ id, name, unit }) => ({ id, name, unit }));
-  const column = getBoard(db, new Date()).find((c) => c.step.id === step.id);
+  const column = getBoard(db, new Date()).find((c) => c.step.id === step.stationId);
   const inProgressCount = column?.inProgress.length ?? 0;
   return (
     <>
@@ -129,6 +137,22 @@ function Actions({ order }: { order: OrderCard }) {
       )}
       <CancelOrderButton order={order} />
     </>
+  );
+}
+
+/** Each operation's instructions, as copied from the product's SOP when the order was created. */
+function Instructions({ steps }: { steps: StepInfo[] }) {
+  return (
+    <ol aria-label="Instructions" className="grid rounded-lg border border-border bg-card">
+      {steps.map((s) => (
+        <li key={s.id} className="grid gap-0.5 border-b border-border px-3 py-2.5 last:border-0">
+          <span className="font-medium">
+            <span className="tabular-nums text-muted-foreground">{s.sequence}.</span> {s.name}
+          </span>
+          <span className="text-muted-foreground">{s.instructions.trim() || 'No instructions.'}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

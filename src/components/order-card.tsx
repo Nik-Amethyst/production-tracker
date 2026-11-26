@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowUp, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { startStepAction } from '@/app/actions';
-import type { OrderCard, StepDef } from '@/modules/production';
+import type { OrderCard } from '@/modules/production';
 import type { ResourceView } from '@/modules/inventory';
 import { formatDate } from '@/shared/format';
 import { Badge } from '@/components/ui/badge';
@@ -17,11 +17,11 @@ import { CompleteDialog } from './complete-dialog';
 import { useOperatorName } from './operator-name';
 
 export type OrderCardProps = {
+  /**
+   * An active order. Its current operation (`order.operation`, with the recipe copied from its
+   * product) feeds the Complete dialog; earlier operations of `order.route` are the rework targets.
+   */
   order: OrderCard;
-  /** The order's current step, with its recipe (for the Complete dialog). */
-  step: StepDef;
-  /** Earlier steps are offered as rework targets on an inspection step. */
-  steps: Pick<StepDef, 'id' | 'name' | 'sequence'>[];
   resources: Pick<ResourceView, 'id' | 'name' | 'unit'>[];
   /** Column state, for the Start button. */
   atCapacity: boolean;
@@ -29,7 +29,10 @@ export type OrderCardProps = {
 };
 
 /** One order on the board: who it is, how urgent, and the one thing to do next. */
-export function OrderCardView({ order, step, steps, resources, atCapacity, inProgressCount }: OrderCardProps) {
+export function OrderCardView({ order, resources, atCapacity, inProgressCount }: OrderCardProps) {
+  const step = order.operation;
+  if (!step) return null;
+  const steps = order.route;
   const due = order.late ? 'late' : order.atRisk ? 'risk' : null;
   return (
     <article

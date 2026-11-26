@@ -4,11 +4,11 @@ import { cn } from '@/lib/utils';
 
 type Progress = { step: Pick<StepInfo, 'id' | 'name'>; state: 'done' | 'current' | 'upcoming'; visits: number };
 
-/** The seven steps in order: done, current, upcoming; "×2" where a step was visited twice. */
+/** The order's own route in order: done, current, upcoming; "×2" where an operation was visited twice. */
 export function OrderStepper({ progress, status }: { progress: Progress[]; status: OrderStatus }) {
   const cancelled = status === 'CANCELLED';
   return (
-    <ol aria-label="Progress" className="grid gap-2 sm:grid-cols-7">
+    <ol aria-label="Progress" className="grid gap-2 sm:auto-cols-fr sm:grid-flow-col">
       {progress.map(({ step, state, visits }, i) => {
         const stoppedHere = cancelled && state === 'current';
         const label = stoppedHere ? 'Cancelled here' : state === 'done' ? 'Done' : state === 'current' ? 'Current' : 'Upcoming';

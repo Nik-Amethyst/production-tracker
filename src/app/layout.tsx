@@ -4,6 +4,7 @@ import localFont from 'next/font/local';
 import { getDb } from '@/shared/db/client';
 import { formatDateTime } from '@/shared/format';
 import { getSeededAt } from '@/seed/seed';
+import { listProducts } from '@/modules/catalog';
 import { AppNav } from '@/components/app-nav';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { BrandMark } from '@/components/brand-mark';
@@ -42,7 +43,9 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic';
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const seededAt = getSeededAt(getDb());
+  const db = getDb();
+  const seededAt = getSeededAt(db);
+  const orderable = listProducts(db).filter((p) => p.orderable).map(({ id, code, name }) => ({ id, code, name }));
   return (
     <html lang="en" className={`${plexSans.variable} ${plexMono.variable}`}>
       <body>
@@ -59,7 +62,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
                   <span className="hidden text-xs text-muted-foreground md:block">Implant line</span>
                 </span>
               </Link>
-              <NewOrderDialog className="w-auto md:w-full" />
+              <NewOrderDialog className="w-auto md:w-full" products={orderable} />
             </div>
 
             <AppNav />

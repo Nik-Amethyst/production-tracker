@@ -98,6 +98,19 @@ const eslintConfig = [
       ],
     },
   },
+  // production may import catalog, inventory and traceability (not purchasing).
+  {
+    files: ["src/modules/production/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [...banOf("purchasing")],
+          patterns: [deepImportPattern],
+        },
+      ],
+    },
+  },
   // catalog may import only inventory.
   {
     files: ["src/modules/catalog/**"],

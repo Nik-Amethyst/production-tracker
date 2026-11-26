@@ -1,9 +1,10 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { resetDemo } from './helpers';
 
-const STEPS = [
+const STATIONS = [
   'Design Review',
   '3D Printing (SLM)',
+  '3D Printing (SLS polymer)',
   'Post-processing',
   'CNC Finishing',
   'Quality Inspection',
@@ -27,11 +28,12 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/board');
 });
 
-test('shows the seven steps in order with in-progress/capacity counts', async ({ page }) => {
+test('shows the eight stations in order with in-progress/capacity counts', async ({ page }) => {
   const headings = page.getByRole('region').getByRole('heading', { level: 2 });
-  await expect(headings).toHaveCount(7);
+  await expect(headings).toHaveCount(8);
   const texts = (await headings.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  expect(texts.map((t) => t.replace(/ \d+\/\d+$/, ''))).toEqual(STEPS);
+  expect(texts.map((t) => t.replace(/ \d+\/\d+$/, ''))).toEqual(STATIONS);
+  await expect(page.getByTestId('archived-station')).toHaveCount(0);
   for (const t of texts) expect(t).toMatch(/ \d+\/\d+$/);
   await expect(column(page, '3D Printing (SLM)').getByRole('heading', { level: 2 })).toHaveText(/2\/2$/);
 });
@@ -71,7 +73,7 @@ test('start then complete a Design Review order moves it to 3D Printing', async 
   await expect(card(section(column(page, '3D Printing (SLM)'), 'Waiting'), code)).toBeVisible();
 });
 
-test('fail a QC order back to 3D Printing with a reason', async ({ page }) => {
+test('fail a QC order back to an earlier operation on its own route', async ({ page }) => {
   const qc = column(page, 'Quality Inspection');
   if ((await section(qc, 'In progress').getByRole('listitem').count()) === 0) {
     const waitingCode = await firstCode(section(qc, 'Waiting'));
@@ -85,7 +87,9 @@ test('fail a QC order back to 3D Printing with a reason', async ({ page }) => {
   await section(qc, 'In progress').getByRole('button', { name: `Pass ${code}` }).waitFor();
   await section(qc, 'In progress').getByRole('button', { name: `Fail ${code}` }).click();
   const dialog = page.getByRole('dialog', { name: 'Fail Quality Inspection' });
-  await expect(dialog.getByRole('combobox', { name: 'Send back to' })).toHaveText(/CNC Finishing/);
+  // The seeded order at QC is an orbital floor implant, whose route skips CNC Finishing:
+  // the default target is the operation just before QC on its own route.
+  await expect(dialog.getByRole('combobox', { name: 'Send back to' })).toHaveText(/Post-processing/);
 
   // Reason is required: the service names the field, so the error shows inline.
   await dialog.getByRole('button', { name: 'Fail inspection' }).click();
@@ -93,6 +97,7 @@ test('fail a QC order back to 3D Printing with a reason', async ({ page }) => {
 
   await dialog.getByLabel('Reason').fill('Porosity');
   await dialog.getByRole('combobox', { name: 'Send back to' }).click();
+  await expect(page.getByRole('option')).toHaveText(['Design Review', '3D Printing (SLM)', 'Post-processing']);
   await page.getByRole('option', { name: '3D Printing (SLM)' }).click();
   await dialog.getByRole('button', { name: 'Fail inspection' }).click();
   await expect(dialog).toBeHidden();

@@ -4,7 +4,8 @@ import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
-import { getWorkflow, listOrders, type OrderFilter } from '@/modules/production';
+import { listOrders, type OrderFilter } from '@/modules/production';
+import { listStations } from '@/modules/catalog';
 import { formatDate } from '@/shared/format';
 import { cn } from '@/lib/utils';
 
@@ -24,7 +25,8 @@ const field = 'h-8 rounded-md border border-input bg-card px-2 text-sm outline-n
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
   const db = getDb();
-  const stepList = getWorkflow(db);
+  // Orders sit at stations: filter by any station, archived ones included (history still points there).
+  const stepList = listStations(db, { includeArchived: true });
   const q = one(sp.q)?.trim() || undefined;
   const status = STATUSES.find((s) => s === one(sp.status));
   const priority = PRIORITIES.find((p) => p === one(sp.priority));

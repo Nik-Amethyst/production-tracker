@@ -10,6 +10,7 @@ import {
 import { eventsOfType, timeline } from '@/modules/traceability';
 import { getResourceByCode, getLowStock, listResources } from '@/modules/inventory';
 import { getReceiptByCode, listReceipts } from '@/modules/purchasing';
+import { getProductByCode } from '@/modules/catalog';
 
 const origTz = process.env.TZ;
 process.env.TZ = 'Asia/Bangkok';
@@ -27,6 +28,8 @@ describe('seedDemo end state', () => {
   it('creates 15 orders: 2 completed, 1 cancelled, 12 active', () => {
     const all = listOrders(db, {}, now);
     expect(all).toHaveLength(15);
+    expect(all.every((o) => o.productRevision === 2)).toBe(true);
+    expect(new Set(all.map((o) => o.product)).size).toBe(8);
     expect(getKpis(db, now)).toMatchObject({ active: 12, completed: 2, cancelled: 1 });
   });
 
@@ -42,8 +45,9 @@ describe('seedDemo end state', () => {
     expect(print.visits).toBe(2);
   });
 
-  it('cancels one order while in progress, releasing its reservation', () => {
+  it('cancels ORD-0004 (KNEE-GUIDE) while in progress at SLS, releasing its PA12 reservation', () => {
     const [c] = listOrders(db, { status: 'CANCELLED' }, now);
+    expect(c).toMatchObject({ code: 'ORD-0004', product: 'Knee cutting guide', stepName: '3D Printing (SLS polymer)' });
     const [ev] = eventsOfType(db, c.id, 'CANCELLED');
     expect((ev.payload as { reason: string }).reason).not.toBe('');
     expect((ev.payload as { releasedReservation: unknown[] }).releasedReservation.length).toBeGreaterThan(0);
@@ -84,7 +88,7 @@ describe('seedDemo end state', () => {
 
   it('gives the next created order code ORD-0016', () => {
     const r = createOrder(db, {
-      product: 'Test', caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-31',
+      productId: getProductByCode(db, 'CRANIAL')!.id, caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-31',
     }, { actor: 'Tester', now });
     expect(r.ok && r.value.code).toBe('ORD-0016');
   });
@@ -93,12 +97,14 @@ describe('seedDemo end state', () => {
     assertStockReconciles(db);
   });
 
-  it("today's material balances equal the values from before receipts existed", () => {
-    // Snapshot taken from the seed before Task 2 (opening argon was 60, now 30 + PR-0002's 30).
+  it("today's material balances follow each order's product recipe", () => {
+    // Argon, PACK and PA12 match the seed before products existed (opening argon 30 + PR-0002's 30;
+    // ORD-0004's PA12 reservation was released on cancel). Ti-6Al-4V now depends on each product's
+    // powder per unit (0.4–2.5 kg) instead of a flat 0.6.
     const snap = listResources(db).filter((r) => r.kind === 'MATERIAL')
       .map((r) => [r.code, r.onHand, r.reserved, r.available]);
     expect(snap).toEqual([
-      ['ARGON', 22.8, 6, 16.8], ['PA12', 10, 0, 10], ['PACK', 37, 0, 37], ['TI64', 18.95, 1.8, 17.15],
+      ['ARGON', 22.8, 6, 16.8], ['PA12', 10, 0, 10], ['PACK', 37, 0, 37], ['TI64', 16.05, 2, 14.05],
     ]);
   });
 
@@ -220,7 +226,7 @@ describe('seedDemo idempotence and bootstrap', () => {
       const r = startStep(db, { orderId: ord.id, version: ord.version + 99 }, { actor: 'x', now });
       expect(!r.ok && r.error.code).toBe('STALE_VERSION');
       const c = createOrder(db, {
-        product: 'In outer tx', caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-31',
+        productId: getProductByCode(db, 'SPINE')!.id, caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-31',
       }, { actor: 'x', now });
       expect(c.ok).toBe(true);
       // A failing command after a successful one: its own writes roll back, the earlier ones stay.

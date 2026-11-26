@@ -13,4 +13,5 @@ export type { MasterCtx } from './master';
 export type { Movement } from './queries';
 export {
   listResources, getResourceByCode, getResourceLedger, getLowStock, getConsumptionByDay, getConsumptionTotals,
+  hasMovementsForStep,
 } from './queries';

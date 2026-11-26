@@ -86,7 +86,7 @@ export function isResourceUsed(db: Db | Tx, resourceId: number): boolean {
     || !!db.select({ id: bomLines.id }).from(bomLines).where(eq(bomLines.resourceId, resourceId)).get();
 }
 
-/** Hard delete; `isReferencedElsewhere` covers production tables (orders, recipe lines). */
+/** Hard delete; `isReferencedElsewhere` covers production and history (orders, routes, movements, events). */
 export function deleteStation(
   db: Db, input: { id: number }, isReferencedElsewhere: (stationId: number) => boolean,
 ): Result<void> {
@@ -144,9 +144,9 @@ export function setProductActive(db: Db, input: { id: number; active: boolean },
   });
 }
 
-/** Hard delete (with its SOP and BOM); `isReferencedElsewhere` covers production orders. */
+/** Hard delete (with its SOP and BOM); `isReferencedElsewhere` covers production orders (required). */
 export function deleteProduct(
-  db: Db, input: { id: number }, isReferencedElsewhere: (productId: number) => boolean = () => false,
+  db: Db, input: { id: number }, isReferencedElsewhere: (productId: number) => boolean,
 ): Result<void> {
   return runCommand(db, (tx) => {
     const p = tx.select().from(products).where(eq(products.id, input.id)).get();

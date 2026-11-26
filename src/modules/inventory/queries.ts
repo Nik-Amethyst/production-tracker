@@ -1,7 +1,7 @@
 import { and, desc, eq, gte } from 'drizzle-orm';
 import { resources, stockMovements, uoms } from './schema';
 import { roundQty } from '@/shared/qty';
-import type { Db } from '@/shared/db/client';
+import type { Db, Tx } from '@/shared/db/client';
 import { toView } from './service';
 import type { ResourceView } from './domain/stock';
 
@@ -91,4 +91,9 @@ export function getConsumptionTotals(
     acc.set(m.resourceId, e);
   }
   return [...acc.values()].sort((a, b) => a.resourceId - b.resourceId);
+}
+
+/** Does any ledger row point at this production step (station id)? Used before deleting a station. */
+export function hasMovementsForStep(db: Db | Tx, stepId: number): boolean {
+  return !!db.select({ id: stockMovements.id }).from(stockMovements).where(eq(stockMovements.stepId, stepId)).get();
 }
