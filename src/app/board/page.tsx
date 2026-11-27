@@ -2,20 +2,21 @@ import { PageHeader } from '@/components/page-header';
 import { OrderCardView } from '@/components/order-card';
 import { getDb } from '@/shared/db/client';
 import { getBoard, type BoardColumn, type OrderCard } from '@/modules/production';
-import { listResources, type ResourceView } from '@/modules/inventory';
+import { getFreeLots, listResources } from '@/modules/inventory';
+import type { ResourceRef } from '@/components/complete-dialog';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
 export const metadata = { title: 'Production board' };
 
-type ResourceRef = Pick<ResourceView, 'id' | 'name' | 'unit'>;
-
 export default function BoardPage() {
   const db = getDb();
   // getBoard already orders each column with compareForColumn (urgent, due date, code).
   const columns = getBoard(db, new Date());
-  // Send the client only names/units; each card's recipe and rework targets come from its own route.
-  const resources: ResourceRef[] = listResources(db, { includeArchived: true }).map(({ id, name, unit }) => ({ id, name, unit }));
+  // Send the client only names, units and free lots; each card's recipe and rework targets come from its own route.
+  const lots = getFreeLots(db);
+  const resources: ResourceRef[] = listResources(db, { includeArchived: true })
+    .map(({ id, name, unit }) => ({ id, name, unit, lots: lots.get(id) }));
 
   return (
     <>

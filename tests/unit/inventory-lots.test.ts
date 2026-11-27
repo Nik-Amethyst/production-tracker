@@ -70,3 +70,13 @@ describe('allocateFifo', () => {
     expect(allocateFifo(balances, 0)).toEqual([]);
   });
 });
+
+describe('takeInOrder (shared with the Complete dialog preview)', () => {
+  it('reports what the buckets could not cover', async () => {
+    const { takeInOrder } = await import('@/shared/fifo');
+    const r = takeInOrder([{ quantity: 1 }, { quantity: 0 }, { quantity: 0.5 }], 2);
+    expect(r.picks.map((p) => p.quantity)).toEqual([1, 0.5]);
+    expect(r.short).toBe(0.5);
+    expect(takeInOrder([{ quantity: 3 }], 0)).toEqual({ picks: [], short: 0 });
+  });
+});

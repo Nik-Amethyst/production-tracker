@@ -16,7 +16,7 @@ import {
 } from '@/modules/production';
 import { timeline, type OrderEvent } from '@/modules/traceability';
 import { consumptionVisits, describe, safeDecode, type Visit } from '@/lib/order-history';
-import { getOrderLots, listResources, type LotUse } from '@/modules/inventory';
+import { getFreeLots, getOrderLots, listResources, type LotUse } from '@/modules/inventory';
 import { LotLink } from '@/components/lot-link';
 import { formatDate, formatDateTime, formatQty } from '@/shared/format';
 import { roundQty } from '@/shared/qty';
@@ -168,9 +168,10 @@ function Actions({ order }: { order: OrderCard }) {
   // Recipe and rework targets come from the order's own copied route.
   const steps = order.route;
   const recipeIds = new Set(step.recipe.map((r) => r.resourceId));
+  const freeLots = getFreeLots(db);
   const resources = listResources(db, { includeArchived: true })
     .filter((r) => recipeIds.has(r.id))
-    .map(({ id, name, unit }) => ({ id, name, unit }));
+    .map(({ id, name, unit }) => ({ id, name, unit, lots: freeLots.get(id) }));
   const column = getBoard(db, new Date()).find((c) => c.step.id === step.stationId);
   const inProgressCount = column?.inProgress.length ?? 0;
   return (

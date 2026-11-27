@@ -1,4 +1,5 @@
 import { roundQty } from '@/shared/qty';
+import { takeInOrder } from '@/shared/fifo';
 
 /**
  * The ledger fields lot tracking needs. On a receipt, null and '' both mean "no lot". On consumption,
@@ -18,17 +19,11 @@ export type LotPick = { lot: string; quantity: number };
  * '' so the ledger still balances; with stock checked before consuming, that does not happen.
  */
 export function allocateFifo(balances: LotBalance[], quantity: number): LotPick[] {
-  const picks = new Map<string, number>();
-  let left = roundQty(quantity);
-  for (const b of balances) {
-    if (left <= 0) break;
-    if (b.quantity <= 0) continue;
-    const take = Math.min(b.quantity, left);
-    picks.set(b.lot, roundQty((picks.get(b.lot) ?? 0) + take));
-    left = roundQty(left - take);
-  }
-  if (left > 0) picks.set('', roundQty((picks.get('') ?? 0) + left));
-  return [...picks].map(([lot, q]) => ({ lot, quantity: q }));
+  const { picks, short } = takeInOrder(balances, quantity);
+  const out = new Map<string, number>();
+  for (const p of picks) out.set(p.bucket.lot, roundQty((out.get(p.bucket.lot) ?? 0) + p.quantity));
+  if (short > 0) out.set('', roundQty((out.get('') ?? 0) + short));
+  return [...out].map(([lot, q]) => ({ lot, quantity: q }));
 }
 
 /**

@@ -100,3 +100,16 @@ test('a lot downloads its recall list as CSV', async ({ page }) => {
   expect(lines.some((l) => l.startsWith('ORD-0008,Talus replacement,CASE-2611-08,ACTIVE,Argon gas,AR-2611-B,'))).toBe(true);
   expect((await page.request.get('/lots/export')).status()).toBe(400);
 });
+
+test('the Complete dialog shows which lot each material will come from', async ({ page }) => {
+  await page.goto('/orders/ORD-0012');
+  await page.getByRole('button', { name: 'Complete ORD-0012' }).click();
+  const dialog = page.getByRole('dialog');
+  const ti = dialog.getByLabel('Actual Ti-6Al-4V powder');
+  await expect(ti).toHaveAccessibleDescription('From lot TI64-2611-A');
+  const argon = dialog.getByLabel('Actual Argon gas');
+  await argon.fill('30');
+  await expect(argon).toHaveAccessibleDescription('Only 22.8 m³ in free lots');
+  await argon.fill('0');
+  await expect(argon).toHaveAccessibleDescription('No material taken');
+});

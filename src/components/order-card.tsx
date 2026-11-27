@@ -7,13 +7,13 @@ import { ArrowUp, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { startStepAction } from '@/app/actions';
 import type { OrderCard } from '@/modules/production';
-import type { ResourceView } from '@/modules/inventory';
+
 import { formatDate } from '@/shared/format';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { CompleteDialog } from './complete-dialog';
+import { CompleteDialog, type ResourceRef } from './complete-dialog';
 import { MaterialShortBadge } from './material-short-badge';
 import { useOperatorName } from './operator-name';
 
@@ -23,7 +23,7 @@ export type OrderCardProps = {
    * product) feeds the Complete dialog; earlier operations of `order.route` are the rework targets.
    */
   order: OrderCard;
-  resources: Pick<ResourceView, 'id' | 'name' | 'unit'>[];
+  resources: ResourceRef[];
   /** Column state, for the Start button. */
   atCapacity: boolean;
   inProgressCount: number;

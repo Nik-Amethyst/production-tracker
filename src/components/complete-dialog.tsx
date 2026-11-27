@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { completeStepAction, failInspectionAction } from '@/app/actions';
 import type { OrderCard, StepDef } from '@/modules/production';
-import type { ResourceView } from '@/modules/inventory';
+import type { FreeLot, ResourceView } from '@/modules/inventory';
+import { takeInOrder } from '@/shared/fifo';
 import { formatQty } from '@/shared/format';
 import { roundQty } from '@/shared/qty';
 import { Button } from '@/components/ui/button';
@@ -19,6 +20,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { useOperatorName } from './operator-name';
 
 type Mode = 'complete' | 'fail';
+
+/** A recipe resource's name and unit; materials also carry their free lots, oldest first (ADR-26). */
+export type ResourceRef = Pick<ResourceView, 'id' | 'name' | 'unit'> & { lots?: FreeLot[] };
 type StepRef = Pick<StepDef, 'id' | 'name' | 'sequence'>;
 
 export type CompleteDialogProps = {
@@ -26,7 +30,7 @@ export type CompleteDialogProps = {
   /** The step the order is in progress at, with its recipe. */
   step: StepDef;
   /** Resource names and units; only the step's recipe resources are needed. */
-  resources: Pick<ResourceView, 'id' | 'name' | 'unit'>[];
+  resources: ResourceRef[];
   /** The order's own route; fail mode offers the operations before `step`. */
   steps: StepRef[];
   mode?: Mode;
@@ -99,6 +103,18 @@ function snapshotOf({ order, step, resources, steps }: CompleteDialogProps): Sna
 
 type Errors = { field?: string; message: string } | null;
 
+/** Which lots this actual quantity comes out of, oldest first: what the server will record (ADR-26). */
+function lotPreview(lots: FreeLot[], raw: string, unit: string): string {
+  const q = Number(raw.trim());
+  if (raw.trim() === '' || !Number.isFinite(q) || q <= 0) return 'No material taken';
+  const { picks, short } = takeInOrder(lots, q);
+  if (short > 0) return `Only ${formatQty(roundQty(q - short), unit)} in free lots`;
+  const name = (lot: string) => lot || 'no lot';
+  return picks.length === 1
+    ? `From lot ${name(picks[0].bucket.lot)}`
+    : `From lots ${picks.map((p) => `${name(p.bucket.lot)} (${formatQty(p.quantity, unit)})`).join(', ')}`;
+}
+
 function CompleteForm({
   order, step, resources, steps, mode, submitLabel, onDone,
 }: Snapshot & { mode: Mode; submitLabel: string; onDone: () => void }) {
@@ -114,6 +130,7 @@ function CompleteForm({
       resourceId: r.resourceId,
       name: res?.name ?? `Resource ${r.resourceId}`,
       unit: res?.unit ?? '',
+      lots: res?.lots,
       planned: roundQty(r.quantityPerUnit * order.quantity),
     };
   });
@@ -182,7 +199,14 @@ function CompleteForm({
           <tbody>
             {lines.map((l) => (
               <tr key={l.resourceId} className="border-t border-border">
-                <th scope="row" className="py-2 pr-2 text-left font-normal">{l.name}</th>
+                <th scope="row" className="py-2 pr-2 text-left font-normal">
+                  {l.name}
+                  {l.lots && (
+                    <span id={id(`lots-${l.resourceId}`)} data-testid="lot-preview" className="block text-xs text-muted-foreground">
+                      {lotPreview(l.lots, actuals[l.resourceId] ?? '', l.unit)}
+                    </span>
+                  )}
+                </th>
                 <td className="py-2 text-right whitespace-nowrap text-muted-foreground">{formatQty(l.planned, l.unit)}</td>
                 <td className="py-2 pl-4">
                   <span className="flex items-center gap-2">
@@ -192,6 +216,7 @@ function CompleteForm({
                       min={0}
                       step="any"
                       aria-label={`Actual ${l.name}`}
+                      aria-describedby={l.lots ? id(`lots-${l.resourceId}`) : undefined}
                       aria-invalid={actualsError ? true : undefined}
                       className="h-8 w-24 text-right"
                       value={actuals[l.resourceId] ?? ''}

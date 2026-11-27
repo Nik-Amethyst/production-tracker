@@ -10,11 +10,11 @@ export {
   createResource, updateResource, setResourceActive, deleteResource,
 } from './master';
 export type { MasterCtx } from './master';
-export type { Movement, LotSummary, LotUse } from './queries';
+export type { Movement, LotSummary, LotUse, FreeLot } from './queries';
 export type { LotBalance } from './domain/lots';
 export {
   listResources, getResourceByCode, getResourceLedger, getLowStock, getConsumptionByDay, getConsumptionTotals,
-  hasMovementsForStep, listLots, getOrderLots, getLotUses,
+  hasMovementsForStep, listLots, getOrderLots, getLotUses, getFreeLots,
 } from './queries';
 export { lotsOf } from './service';
 export { holdLot, releaseLot, listLotHolds } from './holds';

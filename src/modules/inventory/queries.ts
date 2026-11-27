@@ -191,3 +191,22 @@ export function getLotUses(db: Db, lot: string): LotUse[] {
   return toUses(rows.filter((m) => m.type === 'CONSUME' && m.lot === lot), names, heldLots(db))
     .sort((a, b) => a.firstAt.localeCompare(b.firstAt) || a.orderCode.localeCompare(b.orderCode));
 }
+
+/** A lot that steps can take from now: not on hold, with stock left. */
+export type FreeLot = { lot: string; quantity: number };
+
+/**
+ * Per material, the lots steps can take from now, oldest first: the order consumption uses them
+ * in (ADR-26), without held lots (ADR-27). Feeds the Complete dialog's lot preview.
+ */
+export function getFreeLots(db: Db): Map<number, FreeLot[]> {
+  const { rows, names } = materialMoves(db);
+  const held = heldLots(db);
+  const out = new Map<number, FreeLot[]>();
+  for (const id of names.keys()) {
+    const h = held.get(id);
+    out.set(id, lotBalances(rows.filter((m) => m.resourceId === id))
+      .filter((b) => b.quantity > 0 && !h?.has(b.lot)).map((b) => ({ lot: b.lot, quantity: b.quantity })));
+  }
+  return out;
+}
