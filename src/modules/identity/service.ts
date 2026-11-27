@@ -123,14 +123,20 @@ export function createUser(db: Db, input: unknown, now: Date): Result<{ id: numb
   });
 }
 
-/** Change name, role, and password if one is given. A role or password change signs them out. */
-export function updateUser(db: Db, input: unknown): Result<void> {
+const SELF = 'You cannot change your own role or deactivate yourself. Ask another admin.';
+
+/**
+ * Change name, role, and password if one is given. A role or password change signs them out.
+ * `by` is the admin making the change: they cannot change their own role.
+ */
+export function updateUser(db: Db, input: unknown, by?: number): Result<void> {
   const p = parse(updateSchema, input);
   if (!p.ok) return p;
   const v = p.value;
   return runCommand(db, (tx) => {
     const u = tx.select().from(users).where(eq(users.id, v.id)).get();
     if (!u) return err('NOT_FOUND', 'User not found');
+    if (by === u.id && v.role !== u.role) return err('INVALID_INPUT', SELF, 'role');
     if (v.role !== 'ADMIN' && isLastAdmin(tx, u)) return err('INVALID_INPUT', LAST_ADMIN, 'role');
     const newPassword = v.password ? hashPassword(v.password) : null;
     tx.update(users).set({ name: v.name, role: v.role, ...(newPassword ? { passwordHash: newPassword } : {}) })
@@ -141,10 +147,11 @@ export function updateUser(db: Db, input: unknown): Result<void> {
 }
 
 /** Deactivating signs the user out at once; their history keeps their name. */
-export function setUserActive(db: Db, input: { id: number; active: boolean }): Result<void> {
+export function setUserActive(db: Db, input: { id: number; active: boolean }, by?: number): Result<void> {
   return runCommand(db, (tx) => {
     const u = tx.select().from(users).where(eq(users.id, input.id)).get();
     if (!u) return err('NOT_FOUND', 'User not found');
+    if (by === u.id && !input.active) return err('INVALID_INPUT', SELF);
     if (!input.active && isLastAdmin(tx, u)) return err('INVALID_INPUT', LAST_ADMIN);
     tx.update(users).set({ active: input.active }).where(eq(users.id, input.id)).run();
     if (!input.active) endSessions(tx, input.id);

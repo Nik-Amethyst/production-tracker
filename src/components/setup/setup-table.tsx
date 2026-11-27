@@ -21,8 +21,10 @@ const th = 'px-3 py-2 font-normal';
 /** A master-data list: search box, *Show archived* toggle and a table whose rows carry their own actions. */
 export function SetupTable({
   label, columns, rows, action, empty = 'Nothing here yet.', minWidth = 'min-w-[44rem]', archivable = true,
+  archivedLabel = 'Show archived',
 }: {
   label: string; columns: SetupColumn[]; rows: SetupRow[]; action?: ReactNode; empty?: string; minWidth?: string; archivable?: boolean;
+  archivedLabel?: string;
 }) {
   const uid = useId();
   const [query, setQuery] = useState('');
@@ -41,7 +43,7 @@ export function SetupTable({
         {archivable && <label htmlFor={`${uid}-archived`} className="flex cursor-pointer items-center gap-2 text-sm">
           <input id={`${uid}-archived`} type="checkbox" className="size-4 accent-primary" checked={showArchived}
             onChange={(e) => setShowArchived(e.currentTarget.checked)} />
-          Show archived{archivedCount > 0 && <span className="text-muted-foreground tabular-nums">({archivedCount})</span>}
+          {archivedLabel}{archivedCount > 0 && <span className="text-muted-foreground tabular-nums">({archivedCount})</span>}
         </label>}
         {action && <div className="ml-auto">{action}</div>}
       </div>

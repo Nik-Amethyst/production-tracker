@@ -128,3 +128,14 @@ describe('user commands', () => {
     expect(deleteUser(db, 999)).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
   });
 });
+
+describe('an admin acting on themselves', () => {
+  it('cannot change their own role or deactivate themselves, but can rename themselves', () => {
+    const admin = idOf('admin');
+    updateUser(db, { id: idOf('qa'), name: 'Somchai', role: 'ADMIN' });
+    const self = 'You cannot change your own role or deactivate yourself. Ask another admin.';
+    expect(updateUser(db, { id: admin, name: 'Ploy', role: 'QA' }, admin)).toMatchObject({ ok: false, error: { message: self } });
+    expect(setUserActive(db, { id: admin, active: false }, admin)).toMatchObject({ ok: false, error: { message: self } });
+    expect(updateUser(db, { id: admin, name: 'Ploy S', role: 'ADMIN' }, admin).ok).toBe(true);
+  });
+});

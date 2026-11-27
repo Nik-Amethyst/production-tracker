@@ -10,30 +10,33 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { useCan } from '@/components/permissions';
+import type { Permission } from '@/modules/identity';
 
-// Each control below renders only for a role with setup.manage (ADR-30); the actions check again.
+// Each control below renders only for a role with `permission` (default setup.manage, ADR-30);
+// the actions check again.
+type Gate = { permission?: Permission };
 
 /** Archive or restore in one click; failures come back as a toast. */
 function ArchiveButtonInner({
-  name, active, action,
-}: { name: string; active: boolean; action: (active: boolean) => Promise<ActionResult> }) {
+  name, active, action, verbs = ['Archive', 'Restore'],
+}: { name: string; active: boolean; action: (active: boolean) => Promise<ActionResult>; verbs?: [string, string] }) {
   const [pending, startTransition] = useTransition();
   return (
-    <Button variant="ghost" size="sm" disabled={pending} aria-label={`${active ? 'Archive' : 'Restore'} ${name}`}
+    <Button variant="ghost" size="sm" disabled={pending} aria-label={`${active ? verbs[0] : verbs[1]} ${name}`}
       onClick={() => startTransition(async () => {
         const res = await action(!active);
         if (res.ok) toast.success(res.message);
         else toast.error(res.error);
       })}>
-      {active ? 'Archive' : 'Restore'}
+      {active ? verbs[0] : verbs[1]}
     </Button>
   );
 }
 
 /** Delete after a confirmation. A refusal (IN_USE) stays in the dialog so the reason is read, not missed. */
 function DeleteButtonInner({
-  name, noun, action,
-}: { name: string; noun: string; action: () => Promise<ActionResult> }) {
+  name, noun, action, description,
+}: { name: string; noun: string; action: () => Promise<ActionResult>; description?: string }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -47,7 +50,7 @@ function DeleteButtonInner({
         <AlertDialogHeader>
           <AlertDialogTitle>{`Delete ${name}?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            This permanently deletes the {noun}. It only works if nothing refers to it; otherwise archive it instead.
+            {description ?? `This permanently deletes the ${noun}. It only works if nothing refers to it; otherwise archive it instead.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p role="alert" className="rounded-md bg-destructive/10 px-2.5 py-2 text-destructive">{error}</p>}
@@ -97,14 +100,14 @@ function MoveButtonsInner({
   );
 }
 
-export function ArchiveButton(props: React.ComponentProps<typeof ArchiveButtonInner>) {
-  return useCan('setup.manage') ? <ArchiveButtonInner {...props} /> : null;
+export function ArchiveButton({ permission = 'setup.manage', ...props }: React.ComponentProps<typeof ArchiveButtonInner> & Gate) {
+  return useCan(permission) ? <ArchiveButtonInner {...props} /> : null;
 }
 
-export function DeleteButton(props: React.ComponentProps<typeof DeleteButtonInner>) {
-  return useCan('setup.manage') ? <DeleteButtonInner {...props} /> : null;
+export function DeleteButton({ permission = 'setup.manage', ...props }: React.ComponentProps<typeof DeleteButtonInner> & Gate) {
+  return useCan(permission) ? <DeleteButtonInner {...props} /> : null;
 }
 
-export function MoveButtons(props: React.ComponentProps<typeof MoveButtonsInner>) {
-  return useCan('setup.manage') ? <MoveButtonsInner {...props} /> : null;
+export function MoveButtons({ permission = 'setup.manage', ...props }: React.ComponentProps<typeof MoveButtonsInner> & Gate) {
+  return useCan(permission) ? <MoveButtonsInner {...props} /> : null;
 }

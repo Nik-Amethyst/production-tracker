@@ -11,11 +11,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useCan } from '@/components/permissions';
+import type { Permission } from '@/modules/identity';
 
 export type FormField = {
   name: string;
   label: string;
-  type: 'text' | 'number' | 'textarea' | 'select' | 'checkbox';
+  type: 'text' | 'number' | 'textarea' | 'select' | 'checkbox' | 'password';
   value?: string | boolean;
   hint?: string;
   options?: { value: string; label: string }[];
@@ -132,7 +133,7 @@ function EntityForm({
               <Textarea id={id(f.name)} name={f.name} defaultValue={String(f.value ?? '')} maxLength={f.maxLength} {...aria} />
             ) : (
               <Input id={id(f.name)} name={f.name} type={f.type} defaultValue={String(f.value ?? '')}
-                readOnly={f.readOnly} disabled={f.readOnly} autoComplete="off" maxLength={f.maxLength}
+                readOnly={f.readOnly} disabled={f.readOnly} autoComplete={f.type === 'password' ? 'new-password' : 'off'} maxLength={f.maxLength}
                 min={f.min} max={f.max} step={f.step} placeholder={f.placeholder}
                 inputMode={f.type === 'number' ? 'decimal' : undefined} {...aria} />
             )}
@@ -149,6 +150,7 @@ function EntityForm({
   );
 }
 
-export function EntityDialog(props: React.ComponentProps<typeof EntityDialogInner>) {
-  return useCan('setup.manage') ? <EntityDialogInner {...props} /> : null;
+/** Rendered only for a role with `permission` (default setup.manage, ADR-30); the action checks again. */
+export function EntityDialog({ permission = 'setup.manage', ...props }: React.ComponentProps<typeof EntityDialogInner> & { permission?: Permission }) {
+  return useCan(permission) ? <EntityDialogInner {...props} /> : null;
 }
