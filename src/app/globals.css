@@ -12,7 +12,7 @@
  *   muted     #5D6774  secondary text, meta
  *   rule      #DEE2E7  hairlines and input borders
  *   accent    #2D55C8  anodised-titanium blue — primary actions, focus, active nav ONLY
- *   status    late #C23A2B · at risk #9C5D00 · done #2E7A4E (defined below, used by later pages)
+ *   status    late #B23426 · at risk #9C5D00 · done #2E7A4E (defined below, used by later pages)
  *
  * Type — IBM Plex Sans throughout (engineering heritage, honest figures). Tabular numerals are
  * on globally so quantities, dates and order codes line up in columns. Body 14px (text-sm) on
@@ -94,18 +94,18 @@
   --muted-foreground: #5d6774;
   --accent: #e9eefb;
   --accent-foreground: #1d3f9e;
-  --destructive: #c23a2b;
+  --destructive: #b23426;
   --border: #dee2e7;
   --input: #cfd5dc;
   --ring: #2d55c8;
-  --status-late: #c23a2b;
+  --status-late: #b23426;
   --status-risk: #9c5d00;
   --status-done: #2e7a4e;
   --chart-1: #2d55c8;
   --chart-2: #8aa2e3;
   --chart-3: #5d6774;
   --chart-4: #9c5d00;
-  --chart-5: #c23a2b;
+  --chart-5: #b23426;
   --radius: 0.4rem;
   --sidebar: #ffffff;
   --sidebar-foreground: #1b2430;
