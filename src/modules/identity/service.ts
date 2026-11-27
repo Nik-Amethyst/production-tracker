@@ -1,0 +1,191 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { and, eq, ne } from 'drizzle-orm';
+import { z } from 'zod';
+import { sessions, users } from './schema';
+import { hashPassword, verifyPassword } from './password';
+import { ROLES, type Role } from './permissions';
+import { err, ok, type Result } from '@/shared/result';
+import { runCommand } from '@/shared/db/command';
+import type { Db, Tx } from '@/shared/db/client';
+
+export const SESSION_HOURS = 12;
+
+export type SessionUser = { id: number; username: string; name: string; role: Role };
+export type UserView = SessionUser & { active: boolean; createdAt: string; lastSignInAt: string | null };
+
+const WRONG = 'Wrong username or password.';
+
+const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+const usernameSchema = z.string().transform((s) => s.trim().toLowerCase())
+  .pipe(z.string().regex(/^[a-z0-9._-]{3,32}$/, 'Username must be 3–32 characters: a–z, 0–9, dot, dash or underscore'));
+const displayNameSchema = z.string().transform((s) => s.trim())
+  .pipe(z.string().min(1, 'Name is required').max(40, 'Name must be 40 characters or fewer'));
+const passwordSchema = z.string().min(4, 'Password must be at least 4 characters')
+  .max(200, 'Password must be 200 characters or fewer');
+const roleSchema = z.enum(ROLES, 'Choose a role');
+
+const createSchema = z.object({
+  username: usernameSchema, name: displayNameSchema, role: roleSchema, password: passwordSchema,
+});
+/** An empty password on edit keeps the current one. */
+const updateSchema = z.object({
+  id: z.number().int(), name: displayNameSchema, role: roleSchema,
+  password: z.union([z.literal(''), passwordSchema]).optional(),
+});
+
+function parse<T>(schema: z.ZodType<T>, input: unknown): Result<T> {
+  const p = schema.safeParse(input);
+  if (p.success) return ok(p.data);
+  const issue = p.error.issues[0];
+  return err('INVALID_INPUT', issue.message, issue.path.length ? String(issue.path[0]) : undefined);
+}
+
+function toView(u: typeof users.$inferSelect): UserView {
+  return {
+    id: u.id, username: u.username, name: u.name, role: u.role as Role, active: u.active,
+    createdAt: u.createdAt, lastSignInAt: u.lastSignInAt,
+  };
+}
+
+// ---------- sessions ----------
+
+/**
+ * Check the password and open a session. A missing user, a deactivated one and a wrong password
+ * all get the same message, so the form does not reveal which usernames exist.
+ */
+export function signIn(
+  db: Db, input: { username: unknown; password: unknown }, now: Date,
+): Result<{ token: string; expiresAt: Date; user: SessionUser }> {
+  const username = typeof input.username === 'string' ? input.username.trim().toLowerCase() : '';
+  const password = typeof input.password === 'string' ? input.password : '';
+  if (!username || !password) return err('INVALID_INPUT', 'Enter your username and password.');
+  const u = db.select().from(users).where(eq(users.username, username)).get();
+  if (!u || !verifyPassword(password, u.passwordHash) || !u.active) return err('INVALID_INPUT', WRONG);
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(now.getTime() + SESSION_HOURS * 3_600_000);
+  db.transaction((tx) => {
+    tx.insert(sessions).values({
+      tokenHash: hashToken(token), userId: u.id, createdAt: now.toISOString(), expiresAt: expiresAt.toISOString(),
+    }).run();
+    tx.update(users).set({ lastSignInAt: now.toISOString() }).where(eq(users.id, u.id)).run();
+  });
+  const { id, name, role } = toView(u);
+  return ok({ token, expiresAt, user: { id, username: u.username, name, role } });
+}
+
+export function signOut(db: Db, token: string): void {
+  db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token))).run();
+}
+
+/** The active user a session token belongs to, or null if it is unknown, expired or deactivated. */
+export function userForSession(db: Db, token: string | undefined, now: Date): SessionUser | null {
+  if (!token) return null;
+  const row = db.select({ s: sessions, u: users }).from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(eq(sessions.tokenHash, hashToken(token))).get();
+  if (!row || !row.u.active || row.s.expiresAt <= now.toISOString()) return null;
+  return { id: row.u.id, username: row.u.username, name: row.u.name, role: row.u.role as Role };
+}
+
+const endSessions = (tx: Tx, userId: number) => tx.delete(sessions).where(eq(sessions.userId, userId)).run();
+
+// ---------- users ----------
+
+export function listUsers(db: Db): UserView[] {
+  return db.select().from(users).all().map(toView)
+    .sort((a, b) => Number(b.active) - Number(a.active) || a.username.localeCompare(b.username));
+}
+
+/** Is this user the only active admin? Then they must stay an active admin. */
+function isLastAdmin(tx: Tx, u: typeof users.$inferSelect): boolean {
+  if (u.role !== 'ADMIN' || !u.active) return false;
+  return !tx.select({ id: users.id }).from(users)
+    .where(and(eq(users.role, 'ADMIN'), eq(users.active, true), ne(users.id, u.id))).get();
+}
+
+const LAST_ADMIN = 'This is the only active admin. Make another user an admin first.';
+
+export function createUser(db: Db, input: unknown, now: Date): Result<{ id: number }> {
+  const p = parse(createSchema, input);
+  if (!p.ok) return p;
+  const v = p.value;
+  return runCommand(db, (tx) => {
+    if (tx.select().from(users).where(eq(users.username, v.username)).get()) {
+      return err('INVALID_INPUT', `Username ${v.username} is taken`, 'username');
+    }
+    return ok({
+      id: tx.insert(users).values({
+        username: v.username, name: v.name, role: v.role, passwordHash: hashPassword(v.password),
+        createdAt: now.toISOString(),
+      }).returning({ id: users.id }).get().id,
+    });
+  });
+}
+
+/** Change name, role, and password if one is given. A role or password change signs them out. */
+export function updateUser(db: Db, input: unknown): Result<void> {
+  const p = parse(updateSchema, input);
+  if (!p.ok) return p;
+  const v = p.value;
+  return runCommand(db, (tx) => {
+    const u = tx.select().from(users).where(eq(users.id, v.id)).get();
+    if (!u) return err('NOT_FOUND', 'User not found');
+    if (v.role !== 'ADMIN' && isLastAdmin(tx, u)) return err('INVALID_INPUT', LAST_ADMIN, 'role');
+    const newPassword = v.password ? hashPassword(v.password) : null;
+    tx.update(users).set({ name: v.name, role: v.role, ...(newPassword ? { passwordHash: newPassword } : {}) })
+      .where(eq(users.id, v.id)).run();
+    if (newPassword || v.role !== u.role) endSessions(tx, v.id);
+    return ok(undefined);
+  });
+}
+
+/** Deactivating signs the user out at once; their history keeps their name. */
+export function setUserActive(db: Db, input: { id: number; active: boolean }): Result<void> {
+  return runCommand(db, (tx) => {
+    const u = tx.select().from(users).where(eq(users.id, input.id)).get();
+    if (!u) return err('NOT_FOUND', 'User not found');
+    if (!input.active && isLastAdmin(tx, u)) return err('INVALID_INPUT', LAST_ADMIN);
+    tx.update(users).set({ active: input.active }).where(eq(users.id, input.id)).run();
+    if (!input.active) endSessions(tx, input.id);
+    return ok(undefined);
+  });
+}
+
+/** Only a user who has never signed in can be deleted; anyone else may have history, so archive. */
+export function deleteUser(db: Db, id: number): Result<void> {
+  return runCommand(db, (tx) => {
+    const u = tx.select().from(users).where(eq(users.id, id)).get();
+    if (!u) return err('NOT_FOUND', 'User not found');
+    if (isLastAdmin(tx, u)) return err('INVALID_INPUT', LAST_ADMIN);
+    if (u.lastSignInAt) return err('IN_USE', `${u.username} has signed in before — deactivate them instead.`);
+    tx.delete(users).where(eq(users.id, id)).run();
+    return ok(undefined);
+  });
+}
+
+// ---------- demo accounts ----------
+
+export const DEMO_PASSWORD = 'demo';
+/** Same names as the seeded history, so past events point at people who can sign in. */
+export const DEMO_USERS: readonly { username: string; name: string; role: Role }[] = [
+  { username: 'admin', name: 'Ploy', role: 'ADMIN' },
+  { username: 'planner', name: 'Arthit', role: 'PLANNER' },
+  { username: 'operator', name: 'Nok', role: 'OPERATOR' },
+  { username: 'qa', name: 'Somchai', role: 'QA' },
+];
+
+/** Create the demo accounts when there are no users; with `reset`, replace every user first. */
+export function ensureDemoUsers(db: Db, now: Date, reset = false): void {
+  db.transaction((tx) => {
+    if (reset) {
+      tx.delete(sessions).run();
+      tx.delete(users).run();
+    } else if (tx.select({ id: users.id }).from(users).limit(1).get()) {
+      return;
+    }
+    for (const u of DEMO_USERS) {
+      tx.insert(users).values({ ...u, passwordHash: hashPassword(DEMO_PASSWORD), createdAt: now.toISOString() }).run();
+    }
+  });
+}

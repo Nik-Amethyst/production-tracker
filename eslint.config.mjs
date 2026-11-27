@@ -111,6 +111,19 @@ const eslintConfig = [
       ],
     },
   },
+  // identity imports no other module, and no module imports identity (only src/app does).
+  {
+    files: ["src/modules/identity/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [productionBan, ...banOf("purchasing", "catalog", "inventory", "traceability")],
+          patterns: [deepImportPattern],
+        },
+      ],
+    },
+  },
   // catalog may import only inventory.
   {
     files: ["src/modules/catalog/**"],
