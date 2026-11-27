@@ -593,6 +593,10 @@ physically separate, but it adds a choice to every completion and the brief does
 FIFO is the usual default). FEFO, first-expiry-first-out (needs expiry dates on receipts, which
 we do not record).
 
+The Complete dialog previews, under each material, which lot the actual quantity will come
+from. It uses the same take-oldest-first helper as the server (`src/shared/fifo.ts`), so what the
+operator sees is what gets recorded.
+
 **Consequences.** Recall queries are one click from any lot link. Reservation stays per
 material, not per lot: a reserved quantity is not tied to a lot until it is consumed, so the lot
 an order gets is decided at Complete. Replaying is O(ledger rows of that material) per

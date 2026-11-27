@@ -92,7 +92,8 @@ data includes a draft, PR-0003, ready to post.
    posted receipt covers it.
 2. On the **Production board**, press **Start** on a waiting card. A full station disables Start
    and says why; short material refuses it with the exact shortfall.
-3. Press **Complete**, check the actual quantities (pre-filled with plan) and confirm.
+3. Press **Complete**, check the actual quantities (pre-filled with plan) and confirm. Under each
+   material the dialog says which lot it will come from, so the operator can check the container.
 4. At an inspection step choose **Pass**, or **Fail** with a reason and an earlier operation to
    rework from.
 5. Open an order for its timeline, the product revision it was built to, and planned vs actual
