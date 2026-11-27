@@ -208,6 +208,34 @@ export function deleteUser(db: Db, id: number, by?: By, now = new Date()): Resul
   });
 }
 
+/**
+ * A user changes their own password (OWASP A07): the current one must match, the new one meets the
+ * length rule, and every other session of theirs ends; the one they are using stays. Wrong current
+ * passwords count towards the sign-in throttle, so this is no back door for guessing.
+ */
+export function changeOwnPassword(
+  db: Db, input: { userId: number; currentToken: string; current: unknown; next: unknown }, now: Date,
+): Result<void> {
+  const u = db.select().from(users).where(eq(users.id, input.userId)).get();
+  if (!u || !u.active) return err('NOT_FOUND', 'User not found');
+  const wait = lockedFor(u.username, now);
+  if (wait > 0) return err('FORBIDDEN', `Too many failed attempts. Try again in ${wait} minute${wait === 1 ? '' : 's'}.`);
+  if (typeof input.current !== 'string' || !verifyPassword(input.current, u.passwordHash)) {
+    recordFailure(u.username, now);
+    logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: u.username, detail: 'wrong current password on password change' }, now);
+    return err('INVALID_INPUT', 'Current password is wrong.', 'current');
+  }
+  const p = parse(passwordSchema, input.next);
+  if (!p.ok) return err('INVALID_INPUT', p.error.message, 'next');
+  if (p.value === input.current) return err('INVALID_INPUT', 'Choose a password different from the current one.', 'next');
+  return runCommand(db, (tx) => {
+    tx.update(users).set({ passwordHash: hashPassword(p.value) }).where(eq(users.id, u.id)).run();
+    tx.delete(sessions).where(and(eq(sessions.userId, u.id), ne(sessions.tokenHash, hashToken(input.currentToken)))).run();
+    logSecurityEvent(tx, { type: 'PASSWORD_CHANGED', actor: u.username, target: u.username }, now);
+    return ok(undefined);
+  });
+}
+
 // ---------- demo accounts ----------
 
 export const DEMO_PASSWORD = 'demo';

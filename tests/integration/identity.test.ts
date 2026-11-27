@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { createTestDb } from '../helpers/db';
 import { sessions, users } from '@/shared/db/schema';
 import {
-  listSecurityEvents, resetThrottle, createUser, deleteUser, ensureDemoUsers, listUsers, setUserActive, signIn, signOut, updateUser, userForSession,
+  changeOwnPassword, listSecurityEvents, resetThrottle, createUser, deleteUser, ensureDemoUsers, listUsers, setUserActive, signIn, signOut, updateUser, userForSession,
 } from '@/modules/identity';
 import type { Db } from '@/shared/db/client';
 
@@ -220,5 +220,35 @@ describe('security log', () => {
     deleteUser(db, idOf('admin'), by('admin'));
     createUser(db, { username: 'admin', name: 'X', role: 'QA', password: 'pass-word' }, now, by('admin'));
     expect(log()).toEqual([]);
+  });
+});
+
+describe('changing your own password', () => {
+  it('needs the current password, keeps this session and ends the others', () => {
+    const here = login('qa');
+    const there = login('qa');
+    if (!here.ok || !there.ok) throw new Error();
+    const change = (current: unknown, next: unknown) =>
+      changeOwnPassword(db, { userId: idOf('qa'), currentToken: here.value.token, current, next }, now);
+    expect(change('wrong', 'long-enough')).toMatchObject({ ok: false, error: { field: 'current', message: 'Current password is wrong.' } });
+    expect(change('demo', 'short')).toMatchObject({ ok: false, error: { field: 'next' } });
+    expect(change('demo', 'demo')).toMatchObject({ ok: false, error: { field: 'next' } });
+    expect(change('demo', 'long-enough').ok).toBe(true);
+    expect(userForSession(db, here.value.token, now)?.username).toBe('qa');
+    expect(userForSession(db, there.value.token, now)).toBeNull();
+    expect(login('qa').ok).toBe(false);
+    expect(login('qa', 'long-enough').ok).toBe(true);
+    expect(listSecurityEvents(db).some((e) => e.type === 'PASSWORD_CHANGED' && e.actor === 'qa')).toBe(true);
+  });
+
+  it('counts wrong current passwords towards the throttle', () => {
+    const s = login('planner');
+    if (!s.ok) throw new Error();
+    for (let i = 0; i < 5; i++) {
+      changeOwnPassword(db, { userId: idOf('planner'), currentToken: s.value.token, current: 'x', next: 'long-enough' }, now);
+    }
+    expect(changeOwnPassword(db, { userId: idOf('planner'), currentToken: s.value.token, current: 'demo', next: 'long-enough' }, now))
+      .toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+    expect(login('planner')).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
   });
 });

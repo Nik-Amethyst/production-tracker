@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  * before doing anything. A new action without a check fails here.
  */
 const PUBLIC = new Set(['signInAction', 'signOutAction']);
-const CHECKS = /\b(authorize|authCtx|as)\(/;
+const CHECKS = /\b(authorize|authCtx|as|currentUser)\(/;
 
 function serverFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -43,7 +43,7 @@ describe('server actions', () => {
     for (const fn of exportedFunctions(src)) {
       if (PUBLIC.has(fn.name)) continue;
       it(`${rel} › ${fn.name} checks the session or role`, () => {
-        expect(fn.body, `${fn.name} must call authorize(), authCtx() or as()`).toMatch(CHECKS);
+        expect(fn.body, `${fn.name} must call authorize(), authCtx(), as() or currentUser()`).toMatch(CHECKS);
       });
     }
   }

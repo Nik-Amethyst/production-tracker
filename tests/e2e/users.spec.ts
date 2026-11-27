@@ -106,3 +106,45 @@ test('the security log shows failed sign-ins and refused actions', async ({ page
   await expect(failed).toContainText('wrong password');
   await expect(log).not.toContainText('not-the-password');
 });
+
+test('a user changes their own password; the old one stops working', async ({ page, browser }) => {
+  const username = `pw${Date.now() % 100000}`;
+  await page.goto('/users');
+  await page.getByRole('button', { name: 'New user' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New user' });
+  await dialog.getByRole('textbox', { name: /^Username/ }).fill(username);
+  await dialog.getByRole('textbox', { name: /^Name/ }).fill('Pat');
+  await dialog.getByLabel('Role').selectOption('OPERATOR');
+  await dialog.getByLabel('Password').fill('first-pass');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(toast(page, `User ${username} created`)).toBeVisible();
+
+  const ctx = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const pat = await ctx.newPage();
+  const signIn = async (password: string) => {
+    await pat.goto('/login');
+    await pat.getByLabel('Username').fill(username);
+    await pat.getByLabel('Password').fill(password);
+    await pat.getByRole('button', { name: 'Sign in', exact: true }).click();
+  };
+  await signIn('first-pass');
+  await pat.getByRole('button', { name: 'Change password' }).click();
+  const change = pat.getByRole('dialog', { name: 'Change password' });
+  await change.getByLabel('Current password').fill('first-pass');
+  await change.getByLabel(/^New password/).fill('second-pass');
+  await change.getByLabel('Repeat new password').fill('second-pas');
+  await change.getByRole('button', { name: 'Change password' }).click();
+  await expect(change.getByText('The new passwords do not match.')).toBeVisible();
+  await change.getByLabel('Repeat new password').fill('second-pass');
+  await change.getByRole('button', { name: 'Change password' }).click();
+  await expect(pat.getByText('Password changed')).toBeVisible();
+  await pat.reload();
+  await expect(pat.getByTestId('signed-in-user')).toContainText('Pat');
+
+  await pat.getByRole('button', { name: 'Sign out' }).click();
+  await signIn('first-pass');
+  await expect(pat.getByText('Wrong username or password.')).toBeVisible();
+  await signIn('second-pass');
+  await expect(pat.getByTestId('signed-in-user')).toContainText('Pat');
+  await ctx.close();
+});
