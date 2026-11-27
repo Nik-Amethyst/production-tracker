@@ -15,7 +15,9 @@ More screens: [production board](docs/screenshots/board.png) ·
 [order detail with a rework loop](docs/screenshots/order-detail.png) ·
 [stock](docs/screenshots/resources.png) ·
 [product with BOM and SOP](docs/screenshots/product.png) ·
-[purchase receipt](docs/screenshots/receipt.png).
+[purchase receipt](docs/screenshots/receipt.png) ·
+[lot trace](docs/screenshots/lot-trace.png) ·
+[device history record](docs/screenshots/device-history-record.png).
 
 ## Features
 
