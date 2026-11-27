@@ -20,7 +20,7 @@ const WAITING = '#7B98E6';
 const INK = '#1B2430';
 const MUTED = '#5D6774';
 const RULE = '#DEE2E7';
-const RISK = '#A86400';
+const RISK = '#9C5D00';
 const SURFACE = '#FFFFFF';
 
 const BAR = 18;
@@ -49,7 +49,7 @@ export function WipChart({ rows }: { rows: WipRow[] }) {
   return (
     <div>
       <Legend />
-      <div aria-hidden className="mt-2" style={{ height: data.length * ROW + 28 }}>
+      <div aria-hidden inert className="mt-2" style={{ height: data.length * ROW + 28 }}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart layout="vertical" data={data} margin={{ top: 4, right: 40, bottom: 0, left: 0 }} barSize={BAR}>
             <XAxis

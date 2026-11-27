@@ -26,7 +26,7 @@ test('posting the seeded draft adds 20 packaging kits and shows the receipt in t
   await page.goto('/receipts/PR-0003');
   await expect(page.getByTestId('receipt-status')).toHaveText('Draft');
   await expect(page.getByTestId('stock-preview')).toHaveText('20 kit');
-  await page.getByRole('button', { name: 'Post PR-0003' }).click();
+  await page.getByRole('button', { name: 'Post receipt PR-0003' }).click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog.getByRole('list', { name: 'Stock changes' })).toContainText('+20 kit');
   await dialog.getByRole('button', { name: 'Post receipt' }).click();
@@ -66,7 +66,7 @@ test('a new argon receipt previews 30 m³ and clears the low-argon alert when po
   await page.getByLabel('Line 1 unit').selectOption({ label: 'cyl' });
   await page.getByLabel('Line 1 lot').fill('AR-7781');
   await expect(page.getByTestId('stock-preview')).toHaveText('30 m³');
-  await page.getByRole('button', { name: 'Post PR-0004' }).click();
+  await page.getByRole('button', { name: 'Post receipt PR-0004' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Post receipt' }).click();
   await expect(page.getByText('Receipt posted')).toBeVisible();
   await expect(page.getByTestId('receipt-status')).toHaveText('Posted');
@@ -93,7 +93,7 @@ test('a stale draft refreshes with a message, and a cancelled draft cannot be ed
   await expect(page.getByText('This receipt changed — refreshed.')).toBeVisible();
   await expect(page.getByLabel('Supplier', { exact: true })).toHaveValue('Other Supplier');
 
-  await page.getByRole('button', { name: 'Cancel PR-0003' }).click();
+  await page.getByRole('button', { name: 'Cancel receipt PR-0003' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel receipt' }).click();
   await expect(page.getByText('Receipt cancelled')).toBeVisible();
   await expect(page.getByTestId('receipt-status')).toHaveText('Cancelled');
@@ -113,7 +113,7 @@ test('a failed post keeps the saved edits and the right version, so Save works a
   await page.goto('/receipts/PR-0003');
   await page.getByLabel('Supplier reference').fill('DN-9');
   await page.getByRole('button', { name: 'Remove line 1' }).click();
-  await page.getByRole('button', { name: 'Post PR-0003' }).click();
+  await page.getByRole('button', { name: 'Post receipt PR-0003' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Post receipt' }).click();
   await expect(page.getByText('Add at least one line before posting')).toBeVisible();
 

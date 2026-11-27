@@ -247,7 +247,7 @@ export function ReceiptEditor({
         <Button type="button" variant="outline" disabled={pending} onClick={save}>{pending ? 'Working…' : 'Save'}</Button>
 
         <AlertDialog open={confirmPost} onOpenChange={setConfirmPost}>
-          <AlertDialogTrigger render={<Button disabled={pending} />} aria-label={`Post ${code}`}>Post receipt</AlertDialogTrigger>
+          <AlertDialogTrigger render={<Button disabled={pending} />} aria-label={`Post receipt ${code}`}>Post receipt</AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{`Post ${code}?`}</AlertDialogTitle>
@@ -273,7 +273,7 @@ export function ReceiptEditor({
         </AlertDialog>
 
         <AlertDialog>
-          <AlertDialogTrigger render={<Button variant="outline" disabled={pending} />} aria-label={`Cancel ${code}`}>Cancel receipt</AlertDialogTrigger>
+          <AlertDialogTrigger render={<Button variant="outline" disabled={pending} />} aria-label={`Cancel receipt ${code}`}>Cancel receipt</AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{`Cancel ${code}?`}</AlertDialogTitle>

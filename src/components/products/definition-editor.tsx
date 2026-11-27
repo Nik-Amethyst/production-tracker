@@ -161,7 +161,7 @@ export function DefinitionEditor({
                     </div>
                   ))}
                   <div>
-                    <Button type="button" variant="outline" size="sm" aria-label={`Add resource to operation ${n}`}
+                    <Button type="button" variant="outline" size="sm" aria-label={`Add machine or labour to operation ${n}`}
                       onClick={() => patchOp(o.key, (x) => ({ ...x, resources: [...x.resources, { key: nextKey(), resourceId: '', qty: '1' }] }))}>
                       <Plus aria-hidden />Add machine or labour
                     </Button>

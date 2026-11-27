@@ -55,7 +55,7 @@ export function CancelOrderButton({
         if (!next) setReason('');
       }}
     >
-      <AlertDialogTrigger render={<Button variant="outline" className={className} />} aria-label={`Cancel ${order.code}`}>
+      <AlertDialogTrigger render={<Button variant="outline" className={className} />} aria-label={`Cancel order ${order.code}`}>
         Cancel order
       </AlertDialogTrigger>
       <AlertDialogContent>

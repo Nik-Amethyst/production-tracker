@@ -9,7 +9,7 @@ const rows = (page: import('@playwright/test').Page) => page.locator('tbody tr')
 
 test('/orders?late=1 lists only late orders', async ({ page }) => {
   await page.goto('/');
-  const lateCount = Number(((await page.getByRole('list', { name: 'Key figures' }).getByRole('link', { name: /^Late \d+$/ }).innerText()).match(/\d+/) ?? ['0'])[0]);
+  const lateCount = Number(((await page.getByRole('list', { name: 'Key figures' }).getByRole('link', { name: /^Late \d+ / }).innerText()).match(/\d+/) ?? ['0'])[0]);
   await page.goto('/orders?late=1');
   await expect(rows(page)).toHaveCount(lateCount);
   await expect(page.getByText(`${lateCount} ${lateCount === 1 ? 'order' : 'orders'}`, { exact: true })).toBeVisible();
@@ -53,7 +53,7 @@ test('status, step and priority selects filter', async ({ page }) => {
 test('dashboard tiles land on the filtered list', async ({ page }) => {
   await page.goto('/');
   const kpis = page.getByRole('list', { name: 'Key figures' });
-  await kpis.getByRole('link', { name: /^Late \d+$/ }).click();
+  await kpis.getByRole('link', { name: /^Late \d+ / }).click();
   await expect(page).toHaveURL(/\/orders\?late=1$/);
   await page.goto('/');
   await kpis.getByRole('link', { name: /^Completed/ }).click();

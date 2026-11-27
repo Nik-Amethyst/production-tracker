@@ -55,13 +55,13 @@ test('cancelling an order marks it cancelled and removes the actions', async ({ 
   const row = page.getByRole('row').filter({ hasText: 'Active' }).first();
   const code = (await row.getByRole('link').first().innerText()).trim();
   await row.getByRole('link').first().click();
-  await page.getByRole('button', { name: `Cancel ${code}` }).click();
+  await page.getByRole('button', { name: `Cancel order ${code}` }).click();
   const dialog = page.getByRole('alertdialog');
   await dialog.getByLabel(/Reason/).fill('Surgery postponed');
   await dialog.getByRole('button', { name: 'Cancel order' }).click();
   await expect(page.getByText(`${code} cancelled`)).toBeVisible();
   await expect(page.getByTestId('order-status')).toHaveText('Cancelled');
-  await expect(page.getByRole('button', { name: `Cancel ${code}` })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `Cancel order ${code}` })).toHaveCount(0);
   await expect(page.getByRole('button', { name: new RegExp(`^(Start|Complete|Pass|Fail) ${code}`) })).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Timeline' }).getByText(/Cancelled — Surgery postponed/)).toBeVisible();
 });
@@ -110,7 +110,7 @@ test('the cancel dialog confirms against the version it opened on', async ({ pag
   const pageB = await context.newPage();
   await pageB.goto(`/orders/${code}`);
 
-  await page.getByRole('button', { name: `Cancel ${code}` }).click();
+  await page.getByRole('button', { name: `Cancel order ${code}` }).click();
   const dialogA = page.getByRole('alertdialog');
   await expect(dialogA).toBeVisible();
 

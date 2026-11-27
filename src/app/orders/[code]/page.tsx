@@ -177,7 +177,9 @@ function Consumption({ visits }: { visits: Visit[] }) {
   }
   return (
     <div className="grid gap-5">
-      <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
+      {/* Focusable so keyboard users can scroll it sideways on a phone. */}
+      <div role="region" aria-label="Consumption table" tabIndex={0}
+        className="relative overflow-x-auto rounded-lg border border-border bg-card outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
         <table aria-label="Consumption" className="w-full min-w-[40rem] text-sm">
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>
@@ -214,7 +216,9 @@ function Consumption({ visits }: { visits: Visit[] }) {
         </table>
       </div>
 
-      <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
+      {/* Focusable so keyboard users can scroll it sideways on a phone. */}
+      <div role="region" aria-label="Totals per resource table" tabIndex={0}
+        className="relative overflow-x-auto rounded-lg border border-border bg-card outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
         <table aria-label="Totals per resource" className="w-full min-w-[40rem] text-sm">
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>

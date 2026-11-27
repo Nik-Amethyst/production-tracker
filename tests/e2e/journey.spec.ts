@@ -13,7 +13,7 @@ const card = (list: Locator, code: string): Locator => list.getByRole('listitem'
 
 async function completedCount(page: Page): Promise<number> {
   await page.goto('/');
-  const tile = page.getByRole('list', { name: 'Key figures' }).getByRole('link', { name: /^Completed \d+$/ });
+  const tile = page.getByRole('list', { name: 'Key figures' }).getByRole('link', { name: /^Completed \d+ / });
   return Number((await tile.innerText()).match(/\d+/)![0]);
 }
 

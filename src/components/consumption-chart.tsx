@@ -41,7 +41,7 @@ export function ConsumptionChart({
 
   return (
     <div>
-      <div aria-hidden style={{ height }}>
+      <div aria-hidden inert style={{ height }}>
         <ResponsiveContainer width="100%" height="100%">
           {variant === 'line' ? (
             <LineChart {...common}>

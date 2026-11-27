@@ -14,7 +14,6 @@ export function KpiTile({
   return (
     <Link
       href={href}
-      aria-label={`${label} ${value}`}
       className={cn(
         'group grid h-full gap-1 rounded-lg border border-border bg-card px-4 py-3.5 outline-none transition-colors',
         'hover:border-foreground/25 focus-visible:ring-3 focus-visible:ring-ring/30',
