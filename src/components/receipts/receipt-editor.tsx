@@ -28,6 +28,11 @@ type Line = { key: number; resourceId: string; qty: string; uomId: string; lot: 
 
 const selectClass = 'h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
 const th = 'px-3 py-2 text-left font-normal';
+/** Below `sm` each line stacks as a card: the column headers hide and every cell shows its own label. */
+const td = 'px-3 py-2 max-sm:p-0';
+function CellLabel({ children }: { children: string }) {
+  return <span aria-hidden className="mb-1 block text-xs text-muted-foreground sm:hidden">{children}</span>;
+}
 
 /**
  * The draft receipt editor. Edits stay in local state until Save or Post, which write the whole
@@ -138,8 +143,8 @@ export function ReceiptEditor({
       <section aria-labelledby={`${uid}-lines`} className="grid gap-3">
         <h2 id={`${uid}-lines`} className="text-base font-semibold">Lines</h2>
         <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
-          <table aria-label="Receipt lines" className="w-full min-w-[46rem] text-sm">
-            <thead className="border-b border-border text-xs text-muted-foreground">
+          <table aria-label="Receipt lines" className="w-full text-sm max-sm:block sm:min-w-[46rem]">
+            <thead className="border-b border-border text-xs text-muted-foreground max-sm:hidden">
               <tr>
                 <th scope="col" className={th}>Material</th>
                 <th scope="col" className={th}>Quantity</th>
@@ -149,17 +154,18 @@ export function ReceiptEditor({
                 <th scope="col" className="w-10 px-3 py-2"><span className="sr-only">Remove</span></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-sm:block">
               {lines.length === 0 && (
-                <tr><td colSpan={6} className="px-3 py-4 text-muted-foreground">No lines yet. Add a material.</td></tr>
+                <tr className="max-sm:block"><td colSpan={6} className="px-3 py-4 text-muted-foreground max-sm:block">No lines yet. Add a material.</td></tr>
               )}
               {lines.map((l, i) => {
                 const n = i + 1;
                 const m = material(l.resourceId);
                 const stock = stockOf(i);
                 return (
-                  <tr key={l.key} aria-label={`Line ${n}`} className="border-b border-border align-top last:border-0">
-                    <td className="px-3 py-2">
+                  <tr key={l.key} aria-label={`Line ${n}`} className="border-b border-border align-top last:border-0 max-sm:grid max-sm:grid-cols-2 max-sm:gap-3 max-sm:p-3">
+                    <td className={`${td} max-sm:col-span-2`}>
+                      <CellLabel>Material</CellLabel>
                       <select aria-label={`Line ${n} material`} className={selectClass} value={l.resourceId}
                         onChange={(e) => {
                           const v = e.currentTarget.value;
@@ -170,13 +176,15 @@ export function ReceiptEditor({
                         {materials.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
                       </select>
                     </td>
-                    <td className="px-3 py-2">
+                    <td className={td}>
+                      <CellLabel>Quantity</CellLabel>
                       <input aria-label={`Line ${n} quantity`} type="number" inputMode="decimal" min={0} step="any" value={l.qty}
-                        className="h-8 w-24 rounded-lg border border-input bg-transparent px-2 text-right text-sm tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                        className="h-8 w-full rounded-lg sm:w-24 border border-input bg-transparent px-2 text-right text-sm tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                         onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, qty: v })); }} />
                     </td>
-                    <td className="px-3 py-2">
-                      <select aria-label={`Line ${n} unit`} className={`${selectClass} w-28`} value={l.uomId} disabled={!m}
+                    <td className={td}>
+                      <CellLabel>Unit</CellLabel>
+                      <select aria-label={`Line ${n} unit`} className={`${selectClass} sm:w-28`} value={l.uomId} disabled={!m}
                         onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, uomId: v })); }}>
                         {!m && <option value="">–</option>}
                         {m && l.uomId !== '' && !m.uoms.some((u) => String(u.id) === l.uomId) && (
@@ -185,18 +193,22 @@ export function ReceiptEditor({
                         {m?.uoms.map((u) => <option key={u.id} value={u.id}>{u.code}</option>)}
                       </select>
                     </td>
-                    <td className="px-3 py-2">
+                    <td className={`${td} max-sm:col-span-2`}>
+                      <CellLabel>Lot</CellLabel>
                       <input aria-label={`Line ${n} lot`} value={l.lot} maxLength={40} autoComplete="off"
-                        className="h-8 w-36 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                        className="h-8 w-full rounded-lg sm:w-36 border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                         onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, lot: v })); }} />
                     </td>
-                    <td aria-label={`Line ${n} stock quantity`} data-testid="stock-preview"
-                      className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
-                      {!m || stock === undefined ? <span className="text-muted-foreground">…</span>
-                        : stock === null ? <span className="text-muted-foreground">–</span>
-                        : formatQty(stock, m.unit)}
+                    <td aria-label={`Line ${n} stock quantity`}
+                      className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums max-sm:self-center max-sm:p-0 max-sm:text-left">
+                      <CellLabel>Stock quantity</CellLabel>
+                      <span data-testid="stock-preview">
+                        {!m || stock === undefined ? <span className="text-muted-foreground">…</span>
+                          : stock === null ? <span className="text-muted-foreground">–</span>
+                          : formatQty(stock, m.unit)}
+                      </span>
                     </td>
-                    <td className="px-3 py-1.5">
+                    <td className="px-3 py-1.5 max-sm:self-end max-sm:justify-self-end max-sm:p-0">
                       <Button type="button" variant="ghost" size="icon-sm" className="text-destructive hover:text-destructive"
                         aria-label={`Remove line ${n}`} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))}>
                         <Trash2 aria-hidden />

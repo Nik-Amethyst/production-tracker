@@ -127,3 +127,14 @@ test('a failed post keeps the saved edits and the right version, so Save works a
   await expect(page.getByLabel('Supplier reference')).toHaveValue('DN-9');
   await expect(page.getByLabel('Line 1 quantity')).toHaveValue('1');
 });
+
+test('on a phone, receipt lines stack as cards with visible labels', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/receipts/PR-0003');
+  const line = page.getByRole('row', { name: 'Line 1' });
+  await expect(line.getByText('Quantity', { exact: true })).toBeVisible();
+  await expect(line.getByText('Lot', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('stock-preview')).toHaveText('20 kit');
+  const box = await page.getByLabel('Line 1 lot').boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+});
