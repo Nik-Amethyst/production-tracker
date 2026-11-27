@@ -98,8 +98,21 @@ export function ReceiptEditor({
     setError({ field: res.field, message: res.error });
   }
 
-  const save = () => { setError(null); startTransition(async () => finish(await saveReceiptAction(id, version, body(), operator), () => {})); };
-  const post = () => { setError(null); startTransition(async () => finish(await postReceiptAction(id, version, body(), operator), () => setConfirmPost(false))); };
+  /** A line whose unit was archived or lost its conversion since the draft was saved. */
+  const unavailable = lines.findIndex((l) => {
+    const m = material(l.resourceId);
+    return !!m && l.uomId !== '' && !m.uoms.some((u) => String(u.id) === l.uomId);
+  });
+  const blocked = () => {
+    if (unavailable < 0) return false;
+    const m = material(lines[unavailable].resourceId)!;
+    setError({ field: 'uomId', message: `Choose a unit for ${m.label} on line ${unavailable + 1}` });
+    setConfirmPost(false);
+    return true;
+  };
+
+  const save = () => { setError(null); if (blocked()) return; startTransition(async () => finish(await saveReceiptAction(id, version, body(), operator), () => {})); };
+  const post = () => { setError(null); if (blocked()) return; startTransition(async () => finish(await postReceiptAction(id, version, body(), operator), () => setConfirmPost(false))); };
   const cancel = () => startTransition(async () => finish(await cancelReceiptAction(id, version, operator), () => {}));
 
   const headerErr = (f: string) => (error?.field === f ? error.message : undefined);
@@ -185,6 +198,7 @@ export function ReceiptEditor({
                     <td className={td}>
                       <CellLabel>Unit</CellLabel>
                       <select aria-label={`Line ${n} unit`} className={`${selectClass} sm:w-28`} value={l.uomId} disabled={!m}
+                        aria-invalid={i === unavailable && error?.field === 'uomId' ? true : undefined}
                         onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, uomId: v })); }}>
                         {!m && <option value="">–</option>}
                         {m && l.uomId !== '' && !m.uoms.some((u) => String(u.id) === l.uomId) && (

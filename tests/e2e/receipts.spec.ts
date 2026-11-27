@@ -138,3 +138,21 @@ test('on a phone, receipt lines stack as cards with visible labels', async ({ pa
   const box = await page.getByLabel('Line 1 lot').boundingBox();
   expect(box!.x + box!.width).toBeLessThanOrEqual(390);
 });
+
+test('a draft line whose unit was archived is caught on the page before Save', async ({ page }) => {
+  await page.goto('/setup/units');
+  await page.getByRole('button', { name: 'Archive unit box' }).click();
+  await expect(page.getByRole('button', { name: 'Archive unit box' })).toHaveCount(0);
+
+  await page.goto('/receipts/PR-0003');
+  const unit = page.getByLabel('Line 1 unit');
+  await expect(unit.locator('option:checked')).toHaveText('(unavailable)');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Choose a unit' }))
+    .toHaveText('Choose a unit for Sterile packaging kit on line 1');
+  await expect(unit).toHaveAttribute('aria-invalid', 'true');
+
+  await unit.selectOption({ label: 'kit' });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Receipt saved')).toBeVisible();
+});
