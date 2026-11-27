@@ -60,3 +60,25 @@ test('consumption card shows one titled chart per material with a 14-day total a
     await expect(item.getByRole('table').getByRole('row')).toHaveCount(15);
   }
 });
+
+test('an archived material stays on the consumption card only while it has consumption', async ({ page }) => {
+  await page.goto('/setup/materials');
+  await page.getByRole('button', { name: 'New material' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New material' });
+  await dialog.getByLabel('Code').fill('cocr');
+  await dialog.getByLabel('Name').fill('CoCr powder');
+  await dialog.getByLabel('Unit').selectOption({ label: 'kg — Kilogram' });
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: 'Archive CoCr powder' }).click();
+  await expect(page.getByRole('button', { name: 'Archive CoCr powder' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Archive Ti-6Al-4V powder' }).click();
+  await expect(page.getByRole('button', { name: 'Archive Ti-6Al-4V powder' })).toHaveCount(0);
+
+  await page.goto('/');
+  const card = page.getByRole('region', { name: 'Consumption last 14 days' });
+  // Ti-6Al-4V was used in the last 14 days, so its history stays; CoCr never was, so it goes.
+  await expect(card.getByRole('heading', { name: /^Ti-6Al-4V powder/ })).toBeVisible();
+  await expect(card.getByRole('heading', { name: /^CoCr powder/ })).toHaveCount(0);
+  await expect(card.getByRole('listitem')).toHaveCount(4);
+});
