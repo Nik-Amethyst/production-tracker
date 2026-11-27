@@ -36,6 +36,7 @@ the condition under which we would revisit it.
 | [22](#adr-22-archive-vs-delete-for-master-data) | Archive vs delete for master data | Accepted |
 | [23](#adr-23-unit-conversions-one-hop-material-specific-first) | Unit conversions: one hop, material-specific first | Accepted |
 | [24](#adr-24-last-write-wins-for-master-data-and-a-disposable-demo-database) | Last-write-wins for master data; disposable demo database | Accepted |
+| [25](#adr-25-material-shortage-warns-on-create-and-is-a-live-order-status) | Material shortage warns on create and is a live order status | Accepted |
 
 ---
 
@@ -530,3 +531,36 @@ edits; order traceability rests on the route copy and product revision (ADR-19).
 
 **When we'd revisit.** Real data enters the system (then proper data migrations) or several
 people edit master data at once (then optimistic locking everywhere and an audit log).
+
+## ADR-25 Material shortage warns on create and is a live order status
+
+**Context.** Starting a step already refuses when material is short (R2), but only at the step.
+Planners want to know when they take the order, and sometimes still want to take it (the
+material is on its way). A product with no BOM would never touch stock, so its shortage could
+never be seen.
+
+**Decision.** Every product definition needs at least one BOM material, and a product without
+one cannot be ordered. Creating an order compares its whole BOM, times the quantity, with what
+is available now. If anything is short, the order is refused with `MATERIAL_SHORT` and the form
+lists each material with what it needs and what is available. The user can go back or **Create
+anyway**, which creates the order and records `materialShort` on its CREATED event ("Created while
+short of material" in the timeline). After that, **Material out of stock** is a live status, not a
+stored one: an active order shows it while what it still has to reserve (its current operation
+while waiting, and every later operation) is more than is available. It appears on the board
+card, the orders list (with a filter), the order page (with the list of short materials) and the
+dashboard's attention list. Starting a step is still guarded by R2.
+
+**Alternatives.** A stored `MATERIAL_SHORT` order status (it goes stale the moment a receipt is
+posted or another order uses the stock, and needs jobs or triggers to keep it right). Allocating
+stock across all waiting orders by priority (correct for planning, but a scheduling engine the
+brief does not ask for). Blocking creation outright (stops legitimate orders whose material is
+on its way).
+
+**Consequences.** The status is always right, with no background work: posting a receipt clears
+it, and another order reserving the stock brings it back. Each order is measured against
+today's available stock on its own, so two waiting orders can each look covered by the same
+material; R2 still decides who gets it at Start. The seed replays history with the shortage
+accepted, so its orders are created exactly as before.
+
+**When we'd revisit.** Planning across orders is needed (then allocate available stock to
+waiting orders by priority and due date, and show each order's share).

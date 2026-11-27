@@ -11,7 +11,7 @@ traceable, and the app must be runnable locally or hosted.
 
 | Requirement | Functional specification |
 |---|---|
-| Create and advance orders | FS-1 create order from a product · FS-2 start · FS-3 complete → next · FS-4 inspection fail → rework · FS-5 cancel |
+| Create and advance orders | FS-1 create order from a product (warns if material is short) · FS-2 start · FS-3 complete → next · FS-4 inspection fail → rework · FS-5 cancel |
 | Orders at each step | FS-6 production board: one column per station, Waiting / In progress, capacity (e.g. 2/3) |
 | Resource consumption | FS-7 per-order recipe (SOP + BOM); start reserves, complete records actual · FS-8 stock ledger with receipt and lot · FS-9 planned vs actual |
 | Manage the setup | FS-10 CRUD, archive/delete for units, materials, machines, labour, stations · FS-11 products with revisioned SOP route and BOM |
@@ -52,6 +52,6 @@ that history references can be archived, not deleted. Tests assert that cached s
 - **Run with Docker:** `docker compose up --build`, then open http://localhost:3000.
 - **Run with Node 20:** `npm ci && npm run dev`, then open http://localhost:3000 (it migrates and
   seeds itself; no environment variables needed).
-- **Tests:** 271 Vitest unit and integration tests and 69 Playwright end-to-end tests, all
+- **Tests:** 284 Vitest unit and integration tests and 73 Playwright end-to-end tests, all
   passing; ESLint and `tsc` type checks.
 - **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app _[to be added]_.

@@ -24,6 +24,9 @@ More screens: [production board](docs/screenshots/board.png) ·
   Definitions are revisioned.
 - **Orders on a product route.** The route, quantities and product revision are copied onto the
   order, so editing a product later never changes an order in progress.
+- **Material check on every order.** Every product needs BOM materials. Creating an order checks
+  them against stock; if anything is short you see what and can still **Create anyway**. The
+  order then shows **Material out of stock** until a receipt covers it.
 - **Purchase receipts.** Draft, then post. Lots and unit conversion (for example 3 argon
   cylinders become 30 m³). This is the only way stock comes in.
 - **Master data CRUD** for units and conversions, materials, machines, labour, stations and
@@ -60,6 +63,7 @@ More screens: [production board](docs/screenshots/board.png) ·
 4. **Products.** Create a product, open it and choose **Edit definition**. Add operations (pick a
    station, write instructions, add machine and labour hours per unit), attach BOM materials to
    the operation that consumes them, and **Save definition**. Each save raises the product's revision.
+   A definition needs at least one BOM material.
 
 Every list has a search box and a **Show archived** toggle. **Archive** hides a record from new
 data and keeps history intact. **Delete** works only if nothing references the record; otherwise
@@ -74,7 +78,10 @@ data includes a draft, PR-0003, ready to post.
 **Run an order.**
 
 1. **New order** (sidebar): pick an orderable product (active, with a route whose stations are all
-   active), then case ref, quantity, priority and due date.
+   active), then case ref, quantity, priority and due date. If the order would be short of
+   material, the dialog lists what is missing: **Go back**, or **Create anyway** to take it. It
+   then shows **Material out of stock** on the board, the orders list and the dashboard until a
+   posted receipt covers it.
 2. On the **Production board**, press **Start** on a waiting card. A full station disables Start
    and says why; short material refuses it with the exact shortfall.
 3. Press **Complete**, check the actual quantities (pre-filled with plan) and confirm.
