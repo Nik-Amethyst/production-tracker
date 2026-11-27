@@ -54,4 +54,4 @@ that history references can be archived, not deleted. Tests assert that cached s
   seeds itself; no environment variables needed).
 - **Tests:** 255 Vitest unit and integration tests and 66 Playwright end-to-end tests, all
   passing; ESLint and `tsc` type checks.
-- **Links:** repository _[to be added]_ · hosted app _[to be added]_.
+- **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app _[to be added]_.
