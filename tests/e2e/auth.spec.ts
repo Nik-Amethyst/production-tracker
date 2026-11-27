@@ -37,6 +37,17 @@ test.describe('signed out', () => {
     await expect(page).toHaveURL(/\/login/);
   });
 
+  test('a click after the session cookie is gone says so instead of failing', async ({ page, context }) => {
+    await signInAs(page, 'QA');
+    await page.goto('/lots?lot=TI64-2611-A');
+    await context.clearCookies();
+    await page.getByRole('button', { name: /Put on hold/ }).first().click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByRole('textbox').fill('Suspect powder');
+    await dialog.getByRole('button', { name: 'Put on hold' }).click();
+    await expect(page.getByText('Your session has ended. Sign in again.')).toBeVisible();
+  });
+
   test('the CSV export needs a session', async ({ request }) => {
     const res = await request.get('/lots/export?lot=AR-2611-A', { maxRedirects: 0 });
     expect(res.status()).toBe(307);

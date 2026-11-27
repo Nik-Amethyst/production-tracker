@@ -29,7 +29,10 @@ export function contentSecurityPolicy(nonce: string, dev: boolean): string {
 
 export function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
-  if (!PUBLIC.includes(pathname) && !req.cookies.has('session')) {
+  // A server action (POST with a Next-Action header) is not redirected: it checks the session
+  // itself and answers "Your session has ended", which the page can show; a redirect it cannot.
+  const isAction = req.method === 'POST' && req.headers.has('next-action');
+  if (!PUBLIC.includes(pathname) && !isAction && !req.cookies.has('session')) {
     const url = req.nextUrl.clone();
     const next = pathname + search;
     url.pathname = '/login';
