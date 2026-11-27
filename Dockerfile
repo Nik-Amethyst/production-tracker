@@ -2,8 +2,12 @@
 FROM node:20-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-# better-sqlite3 ships prebuilt binaries for linux x64/arm64 (glibc), so no python3/make/g++ needed.
-# If a platform lacks a prebuild, install them here: apt-get install -y python3 make g++
+# better-sqlite3 is a native module. npm tries a prebuilt binary first, but falls back to compiling
+# when none matches the platform/Node version (this happened on linux/arm64), so the compiler
+# toolchain is installed here. It stays in this stage only; the runner image never sees it.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 make g++ \
+ && rm -rf /var/lib/apt/lists/*
 RUN npm ci
 
 FROM node:20-bookworm-slim AS build
