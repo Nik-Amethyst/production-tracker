@@ -663,3 +663,26 @@ outside the app.
 
 **When we'd revisit.** Users log in (then sign in the app and store the signed record), or
 records must be archived automatically when an order completes.
+
+## ADR-29 Incoming inspection reuses lot holds
+
+**Context.** ISO 13485 §7.4.3 asks for purchased product to be verified before use. For an
+implant line that is usually a certificate-of-conformance check or a powder sample test before
+a new lot goes to the printer. Until then, the delivered stock must not be consumed.
+
+**Decision.** The Post receipt dialog has an opt-in **Hold these lots until incoming
+inspection**. Posting with it books the stock as usual and, in the same transaction, puts each
+lot the receipt brings in on hold (ADR-27) with the reason "Incoming inspection (PR-…)". Quality
+releases each lot from its page once it passes. Every line then needs a lot, or the post is
+refused and names the line. A lot that is already on hold keeps its first hold.
+
+**Alternatives.** A separate quarantine stock location or status (a second mechanism with the
+same effect as a hold). Holding by default (safer, but it changes the demo and the existing
+flow without being asked; a per-site setting would decide it in production).
+
+**Consequences.** No new table or rule: held stock is on hand but not available, steps use other
+lots, and the release is recorded with who and when. The hold history on the lot page doubles
+as the incoming inspection record.
+
+**When we'd revisit.** Inspections need results (measurements, pass/fail, documents), sampling
+plans, or a second-person release.

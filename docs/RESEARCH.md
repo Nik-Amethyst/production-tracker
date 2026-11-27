@@ -42,6 +42,7 @@ physically apart on the floor.
 | Machines and labour per step | Planned vs actual consumption per visit, on the order page |
 | Lots still on hand, next to be used | Material page → *Lots on hand* |
 | Stop a suspect lot being used | Lot page → *Put on hold*; held stock is not available (ADR-27) |
+| Verify purchased material before use (§7.4.3) | Post receipt → *Hold these lots until incoming inspection* (ADR-29) |
 | Recall list to work through | Lot page → *Download CSV* (ADR-28) |
 | Device history record | Order → *History record*: one printable page with paper sign-off (ADR-28) |
 | Ledger and lots always agree | The test helper checks lots sum to on hand and none go below zero |
@@ -51,9 +52,9 @@ physically apart on the floor.
 1. **Device identity.** One order makes `quantity` implants. A real device history record also
    needs a serial number or UDI per implant. The app's record (ADR-28) is per order and its case
    reference.
-2. **Lot status beyond hold.** The app has hold and release (ADR-27). A production system also
-   quarantines a lot on receipt until incoming inspection passes, and records rejected and
-   scrapped lots.
+2. **Lot status beyond hold.** The app has hold and release (ADR-27), and can hold new lots for
+   incoming inspection (ADR-29). A production system also records inspection results, and
+   rejected and scrapped lots.
 3. **Operator lot choice.** Scanning the lot at the machine instead of FIFO.
 4. **Expiry and FEFO.** Receipts do not record an expiry date.
 5. **Machine identity.** The app records machine hours by machine type. A DHR records the

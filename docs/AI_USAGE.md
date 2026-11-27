@@ -62,8 +62,8 @@ the human delegated technical choices such as exact styling, seed data and folde
 
 ## How the output was checked
 
-- **Tests first** for domain rules and services. At the time of writing: 313 Vitest unit and
-  integration tests and 82 Playwright end-to-end tests, all passing locally.
+- **Tests first** for domain rules and services. At the time of writing: 317 Vitest unit and
+  integration tests and 83 Playwright end-to-end tests, all passing locally.
 - **The stock invariant.** Integration tests assert after each scenario that cached balances equal
   the sum of the ledger and that `reserved ≤ onHand`, including contention between two orders.
 - **Per-task review** by a reviewer that had not written the code.
@@ -106,7 +106,7 @@ ADR-19 to ADR-24 record them).
   opening stock, and moving one demo order's history by a day so a receipt precedes its use). The
   whole-branch review and one fix wave ran before this documentation task, so the docs describe
   the final code.
-- **Checked by.** 313 Vitest unit and integration tests and 82 Playwright end-to-end tests, all
+- **Checked by.** 317 Vitest unit and integration tests and 83 Playwright end-to-end tests, all
   passing locally, plus screenshots read by the orchestrator.
 
 ### What review caught this round

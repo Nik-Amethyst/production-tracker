@@ -82,7 +82,8 @@ it says `<name> is in use — archive it instead.`
 **Receive stock.** Open **Receipts**, then **New receipt**. Enter the supplier and date, add lines
 (material, quantity, unit, lot) and **Save**. The unit list shows only units that convert to the
 material's stock unit. **Post receipt** adds the stock to the ledger (converted to the stock unit)
-and locks the receipt; a draft can be cancelled instead. Stock has no other way in. The demo
+and locks the receipt; a draft can be cancelled instead. Tick **Hold these lots until incoming
+inspection** to keep the new lots on hold until quality releases them on the lot's page. Stock has no other way in. The demo
 data includes a draft, PR-0003, ready to post.
 
 **Run an order.**
@@ -174,7 +175,7 @@ tests/            unit, integration and e2e tests
 
 - [One-page summary](docs/SUMMARY.md) ([PDF](docs/SUMMARY.pdf)): requirements, functional
   specification, design, user manual. Regenerate the PDF with `npm run docs:summary`.
-- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-28.
+- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-29.
 - [Research note](docs/RESEARCH.md): how implant makers trace material, and what this app does
   and does not cover.
 - [AI usage](docs/AI_USAGE.md): how AI tools were used, what the human decided, how output was
