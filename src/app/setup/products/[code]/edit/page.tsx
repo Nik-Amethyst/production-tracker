@@ -23,10 +23,10 @@ export default async function EditDefinitionPage({ params }: { params: Promise<{
   const usedResources = new Set([...p.operations.flatMap((o) => o.resources.map((r) => r.resourceId)), ...p.bom.map((b) => b.resourceId)]);
   const stations: EditorOption[] = listStations(db, { includeArchived: true })
     .filter((s) => s.active || usedStations.has(s.id))
-    .map((s) => ({ id: s.id, label: s.active ? s.name : `${s.name} (archived)` }));
+    .map((s) => ({ id: s.id, label: s.active ? s.name : `${s.name} (archived)`, name: s.name }));
   const pick = (kinds: ('MATERIAL' | 'MACHINE' | 'LABOUR')[]): EditorOption[] => listResources(db, { includeArchived: true })
     .filter((r) => kinds.includes(r.kind) && (r.active || usedResources.has(r.id)))
-    .map((r) => ({ id: r.id, label: `${r.name}${r.active ? '' : ' (archived)'}`, unit: r.unit }));
+    .map((r) => ({ id: r.id, label: `${r.name}${r.active ? '' : ' (archived)'}`, name: r.name, unit: r.unit }));
 
   const index = new Map(p.operations.map((o, i) => [o.sequence, i]));
   const href = `/setup/products/${encodeURIComponent(p.code)}`;

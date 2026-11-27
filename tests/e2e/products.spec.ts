@@ -136,3 +136,15 @@ test('a product page separates its details from its definition', async ({ page }
   await expect(page.getByRole('heading', { level: 1, name: 'Cranial plate, large' })).toBeVisible();
   await expect(page.getByTestId('product-revision')).toHaveText('Revision 1');
 });
+
+test('messages name an archived material plainly, without the picker\'s "(archived)" marker', async ({ page }) => {
+  await page.goto('/setup/materials');
+  await page.getByRole('button', { name: 'Archive PA12 nylon powder' }).click();
+  await expect(page.getByRole('button', { name: 'Archive PA12 nylon powder' })).toHaveCount(0);
+
+  await page.goto('/setup/products/KNEE-GUIDE/edit');
+  await page.getByRole('button', { name: 'Remove operation 2', exact: true }).click();
+  await page.getByRole('button', { name: 'Save definition' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Choose an operation for' }))
+    .toHaveText('Choose an operation for PA12 nylon powder');
+});

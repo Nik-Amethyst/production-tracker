@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 
-export type EditorOption = { id: number; label: string; unit?: string };
+/** `label` is what the picker shows (it may say "(archived)"); `name` is the plain name messages use. */
+export type EditorOption = { id: number; label: string; name?: string; unit?: string };
 export type EditorDefinition = {
   operations: { stationId: number; instructions: string; resources: { resourceId: number; quantityPerUnit: number }[] }[];
   /** `operationIndex` is the 0-based position of the operation that consumes the material. */
@@ -73,7 +74,7 @@ export function DefinitionEditor({
   function save() {
     setError(null);
     // Catch unpicked choices here so the message names the line instead of "resource 0 not found".
-    const labelOf = (list: EditorOption[], id: string) => list.find((o) => String(o.id) === id)?.label;
+    const labelOf = (list: EditorOption[], id: string) => { const o = list.find((x) => String(x.id) === id); return o?.name ?? o?.label; };
     for (const [i, o] of ops.entries()) {
       if (o.resources.some((r) => r.resourceId === '')) {
         return setError(`Operation ${i + 1}: choose a machine or labour line`);
