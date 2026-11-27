@@ -45,7 +45,7 @@ export default function ResourcesPage() {
                     </th>
                     <td className="px-3 py-2.5 text-right">{formatQty(r.onHand, r.unit)}</td>
                     <td className="px-3 py-2.5 text-right text-muted-foreground">{formatQty(r.reserved, r.unit)}</td>
-                    <td className={cn('px-3 py-2.5 text-right', r.isLow && 'font-medium text-risk')}>{formatQty(r.available, r.unit)}</td>
+                    <td className={cn('px-3 py-2.5 text-right', r.isLow && 'font-medium text-risk')}>{formatQty(Math.max(0, r.available), r.unit)}</td>
                     <td className="px-3 py-2.5 text-right text-muted-foreground">
                       {r.lowStockThreshold === null ? '–' : formatQty(r.lowStockThreshold, r.unit)}
                     </td>

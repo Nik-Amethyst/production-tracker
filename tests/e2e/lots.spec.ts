@@ -54,3 +54,35 @@ test('a material shows its lots on hand and the lot on each consume row', async 
   const consume = page.getByRole('table', { name: 'Ledger' }).getByRole('row').filter({ hasText: 'Consume' }).first();
   await expect(consume.getByRole('link', { name: /^AR-2611-/ })).toBeVisible();
 });
+
+test('holding a lot: reason required, shown everywhere, stock not available, release puts it back', async ({ page }) => {
+  await page.goto('/lots?lot=TI64-2611-A');
+  await page.getByRole('button', { name: 'Put on hold Ti-6Al-4V powder lot TI64-2611-A' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByRole('button', { name: 'Put on hold' }).click();
+  await expect(dialog.getByText('Give a reason for the hold')).toBeVisible();
+  await dialog.getByLabel('Reason').fill('Supplier recall notice');
+  await dialog.getByRole('button', { name: 'Put on hold' }).click();
+  await expect(page.getByText('Lot TI64-2611-A is on hold', { exact: true })).toBeVisible();
+  const hold = page.getByRole('region', { name: 'Hold on Ti-6Al-4V powder lot TI64-2611-A' });
+  await expect(hold).toContainText('Supplier recall notice');
+  await expect(page.getByRole('list', { name: 'Hold history' })).toContainText('still on hold');
+
+  await page.goto('/');
+  await expect(page.getByRole('list', { name: 'Needs attention' })
+    .getByRole('link', { name: /^Ti-6Al-4V powder lot TI64-2611-A on hold: used by \d+ active orders$/ })).toBeVisible();
+
+  await page.goto('/orders/ORD-0008');
+  await expect(page.getByText('This order used a lot that is on hold.')).toBeVisible();
+
+  await page.goto('/resources/TI64');
+  await expect(page.getByText('On hold', { exact: true }).first()).toBeVisible();
+  await expect(page.locator('dd').filter({ hasText: /^0 kg$/ })).toHaveCount(1); // available drops to 0
+
+  await page.goto('/lots?lot=TI64-2611-A');
+  await page.getByRole('button', { name: 'Release hold on Ti-6Al-4V powder lot TI64-2611-A' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Release hold' }).click();
+  await expect(page.getByText('Lot TI64-2611-A released')).toBeVisible();
+  await expect(hold).toBeHidden();
+  await expect(page.getByRole('list', { name: 'Hold history' })).toContainText('released by');
+});

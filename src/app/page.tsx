@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { CircleAlert, Clock, PackageMinus, PackageX } from 'lucide-react';
+import { Ban, CircleAlert, Clock, PackageMinus, PackageX } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { KpiTile } from '@/components/kpi-tile';
@@ -7,7 +7,8 @@ import { WipChart } from '@/components/wip-chart';
 import { ConsumptionChart } from '@/components/consumption-chart';
 import { getDb } from '@/shared/db/client';
 import { getKpis, getWip, listOrders, type OrderCard } from '@/modules/production';
-import { getConsumptionByDay, getLowStock, listResources } from '@/modules/inventory';
+import { getConsumptionByDay, getLowStock, listLots, listResources } from '@/modules/inventory';
+import { lotHref } from '@/components/lot-link';
 import { consumptionSeries } from '@/lib/consumption-series';
 import { recentActivity } from '@/modules/traceability';
 import { activityRows } from '@/lib/order-history';
@@ -31,6 +32,8 @@ export default function DashboardPage() {
   const atRisk = listOrders(db, {}, now).filter((o) => o.atRisk && !o.late).sort(byDue);
   const short = listOrders(db, { status: 'ACTIVE', short: true }, now).sort(byDue);
   const lowStock = getLowStock(db);
+  const activeCodes = new Set(listOrders(db, { status: 'ACTIVE' }, now).map((o) => o.code));
+  const held = listLots(db).filter((l) => l.onHold);
   const consumption = getConsumptionByDay(db, CONSUMPTION_DAYS, now);
   // Archived materials stay on the chart while they have consumption in the window.
   const materials = listResources(db, { includeArchived: true }).filter((r) => r.kind === 'MATERIAL')
@@ -40,6 +43,14 @@ export default function DashboardPage() {
   const activity = activityRows(recentActivity(db, ACTIVITY_ROWS * 2), ACTIVITY_ROWS);
 
   const attention: Attention[] = [
+    ...held.map((l) => {
+      const n = l.orderCodes.filter((c) => activeCodes.has(c)).length;
+      return {
+        key: `hold-${l.resourceId}-${l.lot}`, href: lotHref(l.lot),
+        text: `${l.resourceName} lot ${l.lot} on hold${n ? `: used by ${n} active ${n === 1 ? 'order' : 'orders'}` : ''}`,
+        icon: <Ban aria-hidden className="size-4 text-late" />,
+      };
+    }),
     ...late.map((o) => ({
       key: `late-${o.id}`, href: `/orders/${o.code}`,
       text: `${o.code} late (due ${formatDayMonth(o.dueDate)})`,
@@ -57,7 +68,7 @@ export default function DashboardPage() {
     })),
     ...lowStock.map((r) => ({
       key: `stock-${r.id}`, href: `/resources/${r.code}`,
-      text: `${r.name} low: ${formatQty(r.available, r.unit)} available (min ${formatQty(r.lowStockThreshold ?? 0, r.unit)})`,
+      text: `${r.name} low: ${formatQty(Math.max(0, r.available), r.unit)} available (min ${formatQty(r.lowStockThreshold ?? 0, r.unit)})`,
       icon: <PackageMinus aria-hidden className="size-4 text-risk" />,
     })),
   ];

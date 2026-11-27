@@ -99,7 +99,15 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ co
               No material used yet. Each step takes material from the oldest lot first.
             </p>
           ) : (
-            <Lots lots={lots} />
+            <>
+              {lots.some((l) => l.onHold) && (
+                <p role="note" className="rounded-md border border-late/40 bg-card px-3 py-2.5">
+                  <span className="font-medium text-late">This order used a lot that is on hold.</span>{' '}
+                  Open the lot to see why before releasing the order.
+                </p>
+              )}
+              <Lots lots={lots} />
+            </>
           )}
         </section>
 
@@ -301,7 +309,7 @@ function Lots({ lots }: { lots: LotUse[] }) {
           {lots.map((l) => (
             <tr key={`${l.resourceId}|${l.lot}`} className="border-b border-border last:border-0">
               <th scope="row" className="px-3 py-2 text-left font-normal">{l.resourceName}</th>
-              <td className="px-3 py-2"><LotLink lot={l.lot} /></td>
+              <td className="px-3 py-2"><LotLink lot={l.lot} held={l.onHold} /></td>
               <td className="px-3 py-2 text-right tabular-nums">{formatQty(l.quantity, l.unit)}</td>
             </tr>
           ))}

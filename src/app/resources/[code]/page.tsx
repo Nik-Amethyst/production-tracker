@@ -101,7 +101,7 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
                   <tbody>
                     {[...lots].reverse().map((l) => (
                       <tr key={l.lot} className="border-b border-border last:border-0">
-                        <td className="px-3 py-2.5"><LotLink lot={l.lot} /></td>
+                        <td className="px-3 py-2.5"><LotLink lot={l.lot} held={l.onHold} /></td>
                         <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(l.received, l.unit)}</td>
                         <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(l.remaining, l.unit)}</td>
                       </tr>
@@ -180,7 +180,8 @@ function Summary({ resource, total, last14 }: { resource: ResourceView; total: n
     ? [
         ['On hand', formatQty(resource.onHand, u)],
         ['Reserved', formatQty(resource.reserved, u)],
-        ['Available', formatQty(resource.available, u)],
+        ['Available', formatQty(Math.max(0, resource.available), u)],
+        ...(resource.held > 0 ? [['On hold', formatQty(resource.held, u)] as [string, string]] : []),
         ['Minimum', resource.lowStockThreshold === null ? '–' : formatQty(resource.lowStockThreshold, u)],
       ]
     : [

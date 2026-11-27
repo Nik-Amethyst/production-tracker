@@ -60,4 +60,11 @@ test('no serious accessibility violations in the main dialogs', async ({ page })
   await page.getByRole('button', { name: /^Cancel order/ }).click();
   await expect(page.getByRole('alertdialog')).toBeVisible();
   expect(await violations(page), 'cancel order').toEqual([]);
+
+  await page.goto('/lots?lot=AR-2611-B');
+  await page.getByRole('button', { name: /^Put on hold/ }).click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Put on hold' }).click();
+  await expect(page.getByText('Give a reason for the hold')).toBeVisible();
+  expect(await violations(page), 'hold lot, with its error').toEqual([]);
 });

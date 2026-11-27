@@ -2,9 +2,10 @@ import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
-import { LotLink } from '@/components/lot-link';
+import { LotLink, OnHoldBadge } from '@/components/lot-link';
+import { LotHoldButton } from '@/components/lot-hold-button';
 import { getDb } from '@/shared/db/client';
-import { getLotUses, listLots, type LotSummary } from '@/modules/inventory';
+import { getLotUses, listLotHolds, listLots, type LotHold, type LotSummary } from '@/modules/inventory';
 import { getOrderByCode, type OrderCard } from '@/modules/production';
 import { formatDate, formatDateTime, formatQty } from '@/shared/format';
 import { cn } from '@/lib/utils';
@@ -68,7 +69,7 @@ function LotList({ q }: { q: string }) {
             <tbody>
               {lots.map((l) => (
                 <tr key={`${l.resourceId}|${l.lot}`} className="border-b border-border last:border-0">
-                  <td className="px-3 py-2.5 whitespace-nowrap"><LotLink lot={l.lot} /></td>
+                  <td className="px-3 py-2.5 whitespace-nowrap"><LotLink lot={l.lot} held={l.onHold} /></td>
                   <td className="px-3 py-2.5">
                     <Link href={`/resources/${encodeURIComponent(l.resourceCode)}`} className={textLink}>{l.resourceName}</Link>
                   </td>
@@ -99,6 +100,9 @@ function LotTrace({ lot }: { lot: string }) {
   const orders = new Map<string, OrderCard | null>();
   for (const u of uses) if (!orders.has(u.orderCode)) orders.set(u.orderCode, getOrderByCode(db, u.orderCode, now));
   const active = [...orders.values()].filter((o) => o?.status === 'ACTIVE').length;
+  const holds = listLotHolds(db, { lot });
+  const current = holds.filter((h) => h.releasedAt === null);
+  const name = (id: number) => lots.find((l) => l.resourceId === id)?.resourceName ?? 'Material';
 
   return (
     <>
@@ -106,11 +110,23 @@ function LotTrace({ lot }: { lot: string }) {
         <ChevronLeft aria-hidden className="size-3.5" />All lots
       </Link>
       <PageHeader title={`Lot ${lot}`}
+        actions={current.length > 0 ? <OnHoldBadge /> : undefined}
         description={lots.length === 0
           ? 'No stock was received under this lot.'
           : `${lots.map((l) => l.resourceName).join(', ')} · used by ${orders.size} ${orders.size === 1 ? 'order' : 'orders'}${active ? `, ${active} still in production` : ''}`} />
       {lots.length > 0 && (
         <div className="grid gap-8">
+          {current.map((h) => (
+            <section key={h.id} aria-label={`Hold on ${name(h.resourceId)} lot ${lot}`}
+              className="grid gap-1 rounded-lg border border-late/40 bg-card px-4 py-3">
+              <h2 className="font-semibold text-late">{name(h.resourceId)} lot {lot} is on hold</h2>
+              <p>{h.reason}</p>
+              <p className="text-[0.8125rem] text-muted-foreground tabular-nums">
+                {h.heldBy?.trim() || 'Unknown'} · <time dateTime={h.heldAt}>{formatDateTime(h.heldAt)}</time>
+                {active > 0 && ` · check the ${active} active ${active === 1 ? 'order' : 'orders'} below`}
+              </p>
+            </section>
+          ))}
           <section aria-labelledby="received-h" className="grid gap-3">
             <h2 id="received-h" className="text-base font-semibold">Received</h2>
             <Received lots={lots} />
@@ -158,9 +174,35 @@ function LotTrace({ lot }: { lot: string }) {
               </div>
             )}
           </section>
+          {holds.length > 0 && (
+            <section aria-labelledby="holds-h" className="grid gap-3">
+              <h2 id="holds-h" className="text-base font-semibold">Hold history</h2>
+              <HoldHistory holds={holds} name={name} />
+            </section>
+          )}
         </div>
       )}
     </>
+  );
+}
+
+function HoldHistory({ holds, name }: { holds: LotHold[]; name: (id: number) => string }) {
+  return (
+    <ol aria-label="Hold history" className="grid rounded-lg border border-border bg-card">
+      {holds.map((h) => (
+        <li key={h.id} className="grid gap-0.5 border-b border-border px-3 py-2.5 last:border-0">
+          <span>
+            <span className="font-medium">{name(h.resourceId)}</span> held: {h.reason}
+          </span>
+          <span className="text-[0.8125rem] text-muted-foreground tabular-nums">
+            {h.heldBy?.trim() || 'Unknown'} · <time dateTime={h.heldAt}>{formatDateTime(h.heldAt)}</time>
+            {h.releasedAt
+              ? <> · released by {h.releasedBy?.trim() || 'Unknown'} · <time dateTime={h.releasedAt}>{formatDateTime(h.releasedAt)}</time></>
+              : ' · still on hold'}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -168,13 +210,14 @@ function Received({ lots }: { lots: LotSummary[] }) {
   return (
     <div role="region" aria-label="Received table" tabIndex={0}
       className="relative overflow-x-auto rounded-lg border border-border bg-card outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-      <table aria-label="Received" className="w-full min-w-[40rem] text-sm">
+      <table aria-label="Received" className="w-full min-w-[44rem] text-sm">
         <thead className="border-b border-border text-xs text-muted-foreground">
           <tr>
             <th scope="col" className={cn(th, 'text-left')}>Material</th>
             <th scope="col" className={cn(th, 'text-left')}>Receipts</th>
             <th scope="col" className={cn(th, 'text-right')}>Received</th>
             <th scope="col" className={cn(th, 'text-right')}>Left</th>
+            <th scope="col" className={cn(th, 'text-right')}><span className="sr-only">Hold</span></th>
           </tr>
         </thead>
         <tbody>
@@ -190,6 +233,9 @@ function Received({ lots }: { lots: LotSummary[] }) {
               </td>
               <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(l.received, l.unit)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{l.remaining === 0 ? 'Used up' : formatQty(l.remaining, l.unit)}</td>
+              <td className="px-3 py-2 text-right">
+                <LotHoldButton resourceId={l.resourceId} resourceName={l.resourceName} lot={l.lot} onHold={l.onHold} />
+              </td>
             </tr>
           ))}
         </tbody>

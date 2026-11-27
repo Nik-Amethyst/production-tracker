@@ -24,6 +24,10 @@ export type ResourceView = {
   reserved: number;
   /** What is left in lots on hold (ADR-27): on hand, but not available. */
   held: number;
+  /**
+   * onHand − reserved − held. Below zero when a lot is held after its stock was reserved: the
+   * checks need the real figure, so pages clamp it to 0 for display.
+   */
   available: number;
   lowStockThreshold: number | null;
   isLow: boolean;
