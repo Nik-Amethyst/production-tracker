@@ -21,11 +21,13 @@ test.describe('signed out', () => {
     await expect(page.getByTestId('signed-in-user')).toContainText('Ploy');
   });
 
-  test('a ?next= pointing at another site is ignored', async ({ page }) => {
-    await page.goto('/login?next=//evil.example');
-    await page.getByRole('button', { name: /^Sign in as Planner\b/ }).click();
-    await expect(page).toHaveURL('http://localhost:3000/');
-  });
+  for (const next of ['//evil.example', '/%09/evil.example']) {
+    test(`a ?next= pointing at another site is ignored: ${next}`, async ({ page }) => {
+      await page.goto(`/login?next=${next}`);
+      await page.getByRole('button', { name: /^Sign in as Planner\b/ }).click();
+      await expect(page).toHaveURL('http://localhost:3000/');
+    });
+  }
 
   test('signing out ends the session', async ({ page }) => {
     await signInAs(page, 'Planner');

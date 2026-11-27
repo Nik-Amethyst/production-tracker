@@ -2,16 +2,11 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { DEMO_PASSWORD, DEMO_USERS, ROLE_LABEL } from '@/modules/identity';
 import { currentUser } from '@/lib/session';
+import { safeNext } from '@/lib/safe-next';
 import { BrandMark } from '@/components/brand-mark';
 import { LoginForm } from '@/components/login-form';
 
 export const metadata: Metadata = { title: 'Sign in' };
-
-/** Only same-site paths, so a crafted ?next= cannot send someone to another site after sign-in. */
-function safeNext(raw: string | string[] | undefined): string {
-  const next = typeof raw === 'string' ? raw : '';
-  return next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/';
-}
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const next = safeNext((await searchParams).next);
