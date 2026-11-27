@@ -17,3 +17,5 @@ export {
   hasMovementsForStep, listLots, getOrderLots, getLotUses,
 } from './queries';
 export { lotsOf } from './service';
+export { holdLot, releaseLot, listLotHolds } from './holds';
+export type { LotHold } from './holds';

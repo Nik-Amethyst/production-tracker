@@ -14,7 +14,7 @@ import { eq } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
   appMeta, orderEvents, orderOperationLines, orderOperations, orders, purchaseReceipts, receiptLines, resources,
-  stockMovements, uomConversions, uoms,
+  stockMovements, uomConversions, uoms, lotHolds,
 } from '@/shared/db/schema';
 import {
   bomLines, products, sopOperationResources, sopOperations, stations as stationsTable,
@@ -164,6 +164,7 @@ function plan(start: number, now: Date): Planned[] {
 function wipe(db: Db): void {
   db.delete(orderEvents).run();
   db.delete(stockMovements).run();
+  db.delete(lotHolds).run();
   db.delete(receiptLines).run();
   db.delete(purchaseReceipts).run();
   db.delete(orderOperationLines).run();

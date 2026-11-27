@@ -4,6 +4,7 @@ import { roundQty } from '@/shared/qty';
 import type { Db, Tx } from '@/shared/db/client';
 import { toView } from './service';
 import { lotBalances } from './domain/lots';
+import { heldLots, heldQuantities } from './holds';
 import type { ResourceView } from './domain/stock';
 
 export type Movement = {
@@ -26,8 +27,9 @@ const KIND_ORDER: Record<string, number> = { MATERIAL: 0, MACHINE: 1, LABOUR: 2 
 export function listResources(
   db: Db, opts: { kind?: ResourceView['kind']; includeArchived?: boolean } = {},
 ): ResourceView[] {
+  const held = heldQuantities(db);
   return db.select({ r: resources, unit: uoms.code }).from(resources)
-    .innerJoin(uoms, eq(resources.uomId, uoms.id)).all().map(toView)
+    .innerJoin(uoms, eq(resources.uomId, uoms.id)).all().map((row) => toView(row, held.get(row.r.id)))
     .filter((v) => (opts.includeArchived || v.active) && (!opts.kind || v.kind === opts.kind)).sort(
     (a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9) || a.name.localeCompare(b.name),
   );
@@ -36,7 +38,7 @@ export function listResources(
 export function getResourceByCode(db: Db, code: string): ResourceView | null {
   const r = db.select({ r: resources, unit: uoms.code }).from(resources)
     .innerJoin(uoms, eq(resources.uomId, uoms.id)).where(eq(resources.code, code)).get();
-  return r ? toView(r) : null;
+  return r ? toView(r, heldQuantities(db, [r.r.id]).get(r.r.id)) : null;
 }
 
 export function getResourceLedger(db: Db, resourceId: number, limit = 100): Movement[] {
@@ -106,12 +108,16 @@ export type LotSummary = {
   lot: string;
   received: number; remaining: number; firstAt: string;
   receiptCodes: string[]; orderCodes: string[];
+  /** On hold now (ADR-27). */
+  onHold: boolean;
 };
 
 /** Material taken from one lot by one order. `lot` null = booked before lots were tracked. */
 export type LotUse = {
   orderId: number; orderCode: string; resourceId: number; resourceCode: string; resourceName: string; unit: string;
   lot: string | null; quantity: number; firstAt: string;
+  /** The lot is on hold now (ADR-27). */
+  onHold: boolean;
 };
 
 type MoveRow = typeof stockMovements.$inferSelect;
@@ -132,6 +138,7 @@ function materialMoves(db: Db): { rows: MoveRow[]; names: Map<number, { code: st
  */
 export function listLots(db: Db, opts: { lot?: string } = {}): LotSummary[] {
   const { rows, names } = materialMoves(db);
+  const held = heldLots(db);
   const out: LotSummary[] = [];
   for (const [id, r] of names) {
     const own = rows.filter((m) => m.resourceId === id);
@@ -143,13 +150,16 @@ export function listLots(db: Db, opts: { lot?: string } = {}): LotSummary[] {
         received: b.received, remaining: b.quantity, firstAt: b.firstAt,
         receiptCodes: [...new Set(of('RESTOCK').map((m) => m.receiptCode).filter((c): c is string => !!c))],
         orderCodes: [...new Set(of('CONSUME').map((m) => m.orderCode).filter((c): c is string => !!c))].sort(),
+        onHold: held.get(id)?.has(b.lot) ?? false,
       });
     }
   }
   return out.sort((a, b) => b.firstAt.localeCompare(a.firstAt) || a.resourceName.localeCompare(b.resourceName) || a.lot.localeCompare(b.lot));
 }
 
-function toUses(rows: MoveRow[], names: Map<number, { code: string; name: string; unit: string }>): LotUse[] {
+function toUses(
+  rows: MoveRow[], names: Map<number, { code: string; name: string; unit: string }>, held: Map<number, Set<string>>,
+): LotUse[] {
   const acc = new Map<string, LotUse>();
   for (const m of rows) {
     if (m.type !== 'CONSUME' || m.orderId === null) continue;
@@ -159,6 +169,7 @@ function toUses(rows: MoveRow[], names: Map<number, { code: string; name: string
     const e = acc.get(key) ?? {
       orderId: m.orderId, orderCode: m.orderCode ?? String(m.orderId), resourceId: m.resourceId,
       resourceCode: r.code, resourceName: r.name, unit: r.unit, lot: m.lot, quantity: 0, firstAt: m.at,
+      onHold: m.lot !== null && (held.get(m.resourceId)?.has(m.lot) ?? false),
     };
     e.quantity = roundQty(e.quantity + m.quantity);
     if (m.at < e.firstAt) e.firstAt = m.at;
@@ -170,13 +181,13 @@ function toUses(rows: MoveRow[], names: Map<number, { code: string; name: string
 /** The material lots one order used (backward trace, ADR-26), by material then lot. */
 export function getOrderLots(db: Db, orderId: number): LotUse[] {
   const { rows, names } = materialMoves(db);
-  return toUses(rows.filter((m) => m.orderId === orderId), names)
+  return toUses(rows.filter((m) => m.orderId === orderId), names, heldLots(db))
     .sort((a, b) => a.resourceName.localeCompare(b.resourceName) || (a.lot ?? '').localeCompare(b.lot ?? ''));
 }
 
 /** Every order that used a lot with this exact name ('' = stock received without a lot), oldest first. */
 export function getLotUses(db: Db, lot: string): LotUse[] {
   const { rows, names } = materialMoves(db);
-  return toUses(rows.filter((m) => m.type === 'CONSUME' && m.lot === lot), names)
+  return toUses(rows.filter((m) => m.type === 'CONSUME' && m.lot === lot), names, heldLots(db))
     .sort((a, b) => a.firstAt.localeCompare(b.firstAt) || a.orderCode.localeCompare(b.orderCode));
 }

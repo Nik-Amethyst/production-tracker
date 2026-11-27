@@ -44,3 +44,18 @@ export const stockMovements = sqliteTable('stock_movements', {
   lot: text('lot'),
   at: text('at').notNull(),
 });
+
+/**
+ * Lot holds (quarantine, ADR-27). A row with no releasedAt is a current hold; released rows stay
+ * as history. While held, the lot's remaining stock is not available and consumption skips it.
+ */
+export const lotHolds = sqliteTable('lot_holds', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  resourceId: integer('resource_id').notNull().references(() => resources.id),
+  lot: text('lot').notNull(),
+  reason: text('reason').notNull(),
+  heldBy: text('held_by'),
+  heldAt: text('held_at').notNull(),
+  releasedBy: text('released_by'),
+  releasedAt: text('released_at'),
+});

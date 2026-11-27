@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { resources, stockMovements, uoms } from './schema';
 import { err, ok, type Result } from '@/shared/result';
 import { roundQty } from '@/shared/qty';
@@ -9,19 +9,22 @@ import {
   type Line, type MovementRef, type ResourceKind, type ResourceView,
 } from './domain/stock';
 import { allocateFifo, lotBalances, type LotBalance } from './domain/lots';
+import { heldLots, heldQuantities, lotMovesOf } from './holds';
 
 type Row = typeof resources.$inferSelect;
 export type ResourceRow = { r: Row; unit: string };
 
-export function toView({ r, unit }: ResourceRow): ResourceView {
+/** `held` = what is left in held lots (ADR-27); it is on hand but not available. */
+export function toView({ r, unit }: ResourceRow, held = 0): ResourceView {
   const material = r.kind === 'MATERIAL';
   const onHand = material ? r.onHand : 0;
   const reserved = material ? r.reserved : 0;
-  const available = material ? roundQty(r.onHand - r.reserved) : 0;
+  const heldQty = material ? roundQty(held) : 0;
+  const available = material ? roundQty(r.onHand - r.reserved - heldQty) : 0;
   return {
     id: r.id, code: r.code, name: r.name, kind: r.kind as ResourceKind, unit,
     uomId: r.uomId, description: r.description, active: r.active,
-    onHand, reserved, available, lowStockThreshold: r.lowStockThreshold,
+    onHand, reserved, held: heldQty, available, lowStockThreshold: r.lowStockThreshold,
     isLow: material && r.lowStockThreshold != null && available < r.lowStockThreshold,
   };
 }
@@ -30,9 +33,11 @@ type Reader = Pick<Db, 'select'>;
 
 export function getResourcesByIds(tx: Tx | Reader, ids: number[]): ResourceView[] {
   if (ids.length === 0) return [];
+  const unique = [...new Set(ids)];
+  const held = heldQuantities(tx, unique);
   return tx.select({ r: resources, unit: uoms.code }).from(resources)
     .innerJoin(uoms, eq(resources.uomId, uoms.id))
-    .where(inArray(resources.id, [...new Set(ids)])).all().map(toView);
+    .where(inArray(resources.id, unique)).all().map((row) => toView(row, held.get(row.r.id)));
 }
 
 function move(
@@ -109,8 +114,14 @@ export function consume(tx: Tx, reserved: Line[], actual: Line[], ref: MovementR
     const onHand = roundQty(r.onHand - l.quantity);
     setStock(tx, r.id, { onHand });
     r.onHand = onHand;
-    // One CONSUME row per lot it came out of, oldest lot first (ADR-26).
-    for (const p of allocateFifo(lotsOf(tx, r.id), l.quantity)) {
+    // One CONSUME row per lot it came out of, oldest lot first (ADR-26), skipping held lots
+    // (ADR-27). checkCanConsume already counted held stock as unavailable, so the free lots cover it.
+    const held = heldLots(tx, [r.id]).get(r.id) ?? new Set<string>();
+    const free = lotsOf(tx, r.id).filter((b) => !held.has(b.lot));
+    if (roundQty(free.reduce((a, b) => a + b.quantity, 0)) < l.quantity) {
+      throw new Error(`consume: ${r.name} free lots cannot cover ${l.quantity}`);
+    }
+    for (const p of allocateFifo(free, l.quantity)) {
       move(tx, r.id, 'CONSUME', p.quantity, ref, { actor: null, at: ref.at, lot: p.lot });
     }
   }
@@ -119,12 +130,7 @@ export function consume(tx: Tx, reserved: Line[], actual: Line[], ref: MovementR
 
 /** What is left of each lot of one material, oldest first, replayed from its ledger. */
 export function lotsOf(tx: Tx | Reader, resourceId: number): LotBalance[] {
-  return lotBalances(tx.select({
-    id: stockMovements.id, type: stockMovements.type, quantity: stockMovements.quantity,
-    lot: stockMovements.lot, at: stockMovements.at,
-  }).from(stockMovements)
-    .where(and(eq(stockMovements.resourceId, resourceId), ne(stockMovements.type, 'RESERVE'), ne(stockMovements.type, 'RELEASE')))
-    .all());
+  return lotBalances(lotMovesOf(tx, resourceId));
 }
 
 export type ReceiveLine = { resourceId: number; quantity: number; lot?: string | null };

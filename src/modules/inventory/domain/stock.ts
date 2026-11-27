@@ -22,6 +22,8 @@ export type ResourceView = {
   active: boolean;
   onHand: number;
   reserved: number;
+  /** What is left in lots on hold (ADR-27): on hand, but not available. */
+  held: number;
   available: number;
   lowStockThreshold: number | null;
   isLow: boolean;

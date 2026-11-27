@@ -9,7 +9,7 @@ import { ok } from '@/shared/result';
 import type { Db } from '@/shared/db/client';
 import {
   consume, getConsumptionByDay, getConsumptionTotals, getResourceByCode, getResourceLedger, getLowStock,
-  listResources, receive, release, reserve, type MovementRef, listLots, getLotUses, getOrderLots, lotsOf,
+  listResources, receive, release, reserve, type MovementRef, listLots, getLotUses, getOrderLots, lotsOf, holdLot, releaseLot, listLotHolds,
 } from '@/modules/inventory';
 
 let db: Db;
@@ -315,5 +315,82 @@ describe('lots (ADR-26)', () => {
     use(1);
     expect(moves().filter((m) => m.type === 'CONSUME').at(-1)).toMatchObject({ lot: 'B', quantity: 1 });
     expect(getOrderLots(db, 9).map((u) => u.lot)).toEqual([null]);
+  });
+});
+
+describe('lot holds (ADR-27)', () => {
+  const day = (d: number) => `2026-03-0${d}T08:00:00.000Z`;
+  const hctx = { actor: 'qa', now: new Date('2026-03-09T09:00:00.000Z') };
+  const start = (q: number, r: MovementRef = ref) => runCommand(db, (tx) => reserve(tx, [{ resourceId: P, quantity: q }], r));
+  const finish = (reserved: number, used: number, r: MovementRef = ref) => runCommand(db, (tx) =>
+    consume(tx, [{ resourceId: P, quantity: reserved }], [{ resourceId: P, quantity: used }], r));
+
+  beforeEach(() => {
+    recv(P, 4, day(1), 'A');
+    recv(P, 6, day(2), 'B');
+  });
+
+  it('takes the held lot out of available, not out of on hand', () => {
+    expect(holdLot(db, { resourceId: P, lot: 'A', reason: 'Supplier recall' }, hctx).ok).toBe(true);
+    expect(powder()).toMatchObject({ onHand: 10, held: 4, available: 6 });
+    expect(listResources(db).find((r) => r.id === P)!.held).toBe(4);
+    expect(listLots(db).find((l) => l.lot === 'A')!.onHold).toBe(true);
+    assertStockReconciles(db);
+  });
+
+  it('refuses to start work the free lots cannot cover', () => {
+    holdLot(db, { resourceId: P, lot: 'B', reason: 'CoC missing' }, hctx);
+    const r = start(5);
+    expect(!r.ok && r.error.code).toBe('INSUFFICIENT_STOCK');
+    expect(start(4).ok).toBe(true);
+  });
+
+  it('consumes around a held lot even when it is the oldest', () => {
+    holdLot(db, { resourceId: P, lot: 'A', reason: 'Recall' }, hctx);
+    start(2);
+    expect(finish(2, 2).ok).toBe(true);
+    expect(moves().filter((m) => m.type === 'CONSUME').map((m) => [m.lot, m.quantity])).toEqual([['B', 2]]);
+    assertStockReconciles(db);
+  });
+
+  it('refuses to complete with more than the free lots hold when a lot is held mid-step', () => {
+    start(8); // reserved before the hold: 4 of A and 4 of B in practice
+    holdLot(db, { resourceId: P, lot: 'B', reason: 'Recall' }, hctx);
+    const r = finish(8, 8);
+    expect(!r.ok && r.error.code).toBe('OVER_AVAILABLE');
+    expect(finish(8, 4).ok).toBe(true);
+    expect(moves().filter((m) => m.type === 'CONSUME').map((m) => m.lot)).toEqual(['A']);
+    assertStockReconciles(db);
+  });
+
+  it('release makes the stock available again and keeps the hold as history', () => {
+    holdLot(db, { resourceId: P, lot: 'A', reason: 'Recall' }, hctx);
+    expect(releaseLot(db, { resourceId: P, lot: 'A' }, { actor: 'qa2', now: new Date('2026-03-09T10:00:00.000Z') }).ok).toBe(true);
+    expect(powder()).toMatchObject({ held: 0, available: 10 });
+    expect(listLotHolds(db, { lot: 'A' })).toMatchObject([{ reason: 'Recall', heldBy: 'qa', releasedBy: 'qa2' }]);
+    expect(holdLot(db, { resourceId: P, lot: 'A', reason: 'Again' }, hctx).ok).toBe(true);
+    expect(listLotHolds(db, { lot: 'A' })).toHaveLength(2);
+  });
+
+  it('validates: reason required, lot must exist, no double hold, release needs a hold', () => {
+    const noReason = holdLot(db, { resourceId: P, lot: 'A', reason: '  ' }, hctx);
+    expect(!noReason.ok && noReason.error.field).toBe('reason');
+    const noLot = holdLot(db, { resourceId: P, lot: 'Z', reason: 'x' }, hctx);
+    expect(!noLot.ok && noLot.error.message).toBe('Powder has no lot Z');
+    const labour = holdLot(db, { resourceId: 2, lot: 'A', reason: 'x' }, hctx);
+    expect(!labour.ok && labour.error.message).toBe('Technician has no lots');
+    holdLot(db, { resourceId: P, lot: 'A', reason: 'x' }, hctx);
+    const twice = holdLot(db, { resourceId: P, lot: 'A', reason: 'x' }, hctx);
+    expect(!twice.ok && twice.error.message).toBe('Lot A of Powder is already on hold');
+    const rel = releaseLot(db, { resourceId: P, lot: 'B' }, hctx);
+    expect(!rel.ok && rel.error.code).toBe('NOT_FOUND');
+  });
+
+  it('a used-up lot can be held: nothing stops, but its orders are flagged', () => {
+    start(4);
+    finish(4, 4);
+    expect(holdLot(db, { resourceId: P, lot: 'A', reason: 'Recall' }, hctx).ok).toBe(true);
+    expect(powder()).toMatchObject({ held: 0, available: 6 });
+    expect(getOrderLots(db, 1)).toMatchObject([{ lot: 'A', onHold: true }]);
   });
 });
