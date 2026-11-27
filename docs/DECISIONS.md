@@ -212,9 +212,8 @@ setup.
 every container start, and the sidebar shows "Demo data since …". The first local build
 (linux/arm64 under Colima) failed at `npm ci`: no prebuilt better-sqlite3 binary matched, and the
 slim base image had no compiler. The deps stage now installs `python3 make g++` (the runner image
-does not carry them). That fixed image has not yet been rebuilt end to end here, for lack of disk
-space; the hosted deploy waits on the account owner's approval; CI includes a job that builds the
-image and checks `/api/health`.
+does not carry them). CI now builds that image on every push, starts it and checks `/api/health`;
+the first run passed. The hosted deploy waits on the account owner's approval.
 
 **When we'd revisit.** Multiple instances (needs PostgreSQL, see ADR-2) or a platform without
 persistent volumes.

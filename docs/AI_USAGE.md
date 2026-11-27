@@ -134,13 +134,10 @@ ADR-19 to ADR-24 record them).
 
 ## Known limitations
 
-- **Docker image and CI not yet verified end to end.** The first local image build failed at
+- **Docker verified by CI, not on the build machine.** The first local image build failed at
   `npm ci` (better-sqlite3 had to compile on linux/arm64 and the slim image had no compiler); the
-  Dockerfile now installs the build tools in its deps stage, but the rebuilt image has not run
-  yet, for lack of disk space. The repository has not been pushed, so the GitHub Actions workflow
-  (which builds the image and checks `/api/health`) has not run either. The standalone server they package was
-  exercised locally by the e2e suite. The final fix wave's Docker, Compose and CI changes were
-  checked only as valid YAML.
+  Dockerfile now installs the build tools in its deps stage. The GitHub Actions workflow builds the
+  image on every push, starts it and checks `/api/health`; its first run passed.
 - **Not yet hosted.** The hosted deploy waits on the account owner's approval.
 - **No authentication.** The operator name is self-declared (ADR-7).
 - **Single instance.** SQLite in one container; no horizontal scaling (ADR-2).
