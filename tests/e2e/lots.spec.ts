@@ -86,3 +86,17 @@ test('holding a lot: reason required, shown everywhere, stock not available, rel
   await expect(hold).toBeHidden();
   await expect(page.getByRole('list', { name: 'Hold history' })).toContainText('released by');
 });
+
+test('a lot downloads its recall list as CSV', async ({ page }) => {
+  await page.goto('/lots?lot=AR-2611-B');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('link', { name: 'Download CSV' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('lot-AR-2611-B-orders.csv');
+  const text = await (await import('node:fs/promises')).readFile(await download.path(), 'utf8');
+  const lines = text.trim().split('\r\n');
+  expect(lines[0]).toBe('Order,Product,Case,Status,Material,Lot,Quantity used,Unit,First used (UTC)');
+  expect(lines.some((l) => l.startsWith('ORD-0008,Talus replacement,CASE-2611-08,ACTIVE,Argon gas,AR-2611-B,'))).toBe(true);
+  expect((await page.request.get('/lots/export')).status()).toBe(400);
+});

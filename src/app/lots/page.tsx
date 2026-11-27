@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Download } from 'lucide-react';
+import { buttonVariants } from '@/components/ui/button';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 import { LotLink, OnHoldBadge } from '@/components/lot-link';
@@ -132,7 +133,15 @@ function LotTrace({ lot }: { lot: string }) {
             <Received lots={lots} />
           </section>
           <section aria-labelledby="used-h" className="grid gap-3">
-            <h2 id="used-h" className="text-base font-semibold">Used in orders</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="used-h" className="text-base font-semibold">Used in orders</h2>
+              {uses.length > 0 && (
+                <a href={`/lots/export?lot=${encodeURIComponent(lot)}`} download
+                  className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                  <Download aria-hidden />Download CSV
+                </a>
+              )}
+            </div>
             {uses.length === 0 ? (
               <p className="rounded-md border border-dashed border-border px-3 py-2.5 text-muted-foreground">
                 No order has used this lot yet.
