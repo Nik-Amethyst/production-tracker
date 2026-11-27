@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  Boxes, Cog, LayoutDashboard, ListOrdered, Package, Receipt, Ruler, SquareKanban, Users, Warehouse, Workflow,
+  Boxes, Cog, LayoutDashboard, ListOrdered, Package, Receipt, Ruler, ScanSearch, SquareKanban, Users, Warehouse, Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -19,6 +19,7 @@ const GROUPS: { label: string; links: NavLink[] }[] = [
       { href: '/orders', label: 'Orders', icon: ListOrdered },
       { href: '/receipts', label: 'Receipts', icon: Receipt },
       { href: '/resources', label: 'Stock', icon: Warehouse },
+      { href: '/lots', label: 'Lots', icon: ScanSearch },
     ],
   },
   {

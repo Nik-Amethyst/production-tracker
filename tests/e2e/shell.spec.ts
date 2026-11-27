@@ -30,7 +30,7 @@ test('every nav link loads its page and marks itself current', async ({ page }) 
 
 test('the nav has Operations and Setup groups, and /workflow redirects to Stations', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('list', { name: 'Operations' }).getByRole('link')).toHaveText(['Dashboard', 'Production board', 'Orders', 'Receipts', 'Stock']);
+  await expect(nav.getByRole('list', { name: 'Operations' }).getByRole('link')).toHaveText(['Dashboard', 'Production board', 'Orders', 'Receipts', 'Stock', 'Lots']);
   await expect(nav.getByRole('list', { name: 'Setup' }).getByRole('link')).toHaveText(['Products', 'Materials', 'Machines', 'Labour', 'Stations', 'Units']);
   await page.goto('/workflow');
   await expect(page).toHaveURL('/setup/stations');

@@ -4,6 +4,7 @@ import { ChevronLeft } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
 import { ReceiptEditor, type MaterialOption } from '@/components/receipts/receipt-editor';
 import { ReceiptStatusBadge } from '@/components/receipts/receipt-status-badge';
+import { LotLink } from '@/components/lot-link';
 import { getDb } from '@/shared/db/client';
 import { convertibleUoms, listResources } from '@/modules/inventory';
 import { getReceiptByCode } from '@/modules/purchasing';
@@ -98,7 +99,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
                         <Link href={`/resources/${encodeURIComponent(l.materialCode)}`} className="rounded-sm font-medium underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">{l.materialName}</Link>
                       </th>
                       <td className="px-3 py-2.5 text-right">{formatQty(l.quantity, l.unit)}</td>
-                      <td className="px-3 py-2.5">{l.lot || <span className="text-muted-foreground">–</span>}</td>
+                      <td className="px-3 py-2.5">{r.status === 'POSTED' ? <LotLink lot={l.lot} /> : l.lot || <span className="text-muted-foreground">–</span>}</td>
                       <td className="px-3 py-2.5 text-right">
                         {l.stockQuantity === null ? <span className="text-muted-foreground">–</span> : formatQty(l.stockQuantity, l.stockUnit)}
                       </td>

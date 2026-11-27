@@ -15,7 +15,8 @@ import {
 } from '@/modules/production';
 import { timeline, type OrderEvent } from '@/modules/traceability';
 import { consumptionVisits, describe, safeDecode, type Visit } from '@/lib/order-history';
-import { listResources } from '@/modules/inventory';
+import { getOrderLots, listResources, type LotUse } from '@/modules/inventory';
+import { LotLink } from '@/components/lot-link';
 import { formatDate, formatDateTime, formatQty } from '@/shared/format';
 import { roundQty } from '@/shared/qty';
 import { cn } from '@/lib/utils';
@@ -37,6 +38,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ co
   const progress = getOrderProgress(db, order.id);
   const events = timeline(db, order.id);
   const visits = consumptionVisits(events);
+  const lots = getOrderLots(db, order.id);
 
   return (
     <>
@@ -87,6 +89,17 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ co
             </p>
           ) : (
             <Consumption visits={visits} />
+          )}
+        </section>
+
+        <section aria-labelledby="lots-h" className="grid gap-3">
+          <h2 id="lots-h" className="text-base font-semibold">Material lots</h2>
+          {lots.length === 0 ? (
+            <p className="rounded-md border border-dashed border-border px-3 py-2.5 text-muted-foreground">
+              No material used yet. Each step takes material from the oldest lot first.
+            </p>
+          ) : (
+            <Lots lots={lots} />
           )}
         </section>
 
@@ -267,6 +280,33 @@ function Consumption({ visits }: { visits: Visit[] }) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+/** Backward trace: which lot of each material went into this order (ADR-26). */
+function Lots({ lots }: { lots: LotUse[] }) {
+  return (
+    <div role="region" aria-label="Material lots table" tabIndex={0}
+      className="relative overflow-x-auto rounded-lg border border-border bg-card outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+      <table aria-label="Material lots" className="w-full min-w-[32rem] text-sm">
+        <thead className="border-b border-border text-xs text-muted-foreground">
+          <tr>
+            <th scope="col" className={cn(th, 'text-left')}>Material</th>
+            <th scope="col" className={cn(th, 'text-left')}>Lot</th>
+            <th scope="col" className={cn(th, 'text-right')}>Used</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lots.map((l) => (
+            <tr key={`${l.resourceId}|${l.lot}`} className="border-b border-border last:border-0">
+              <th scope="row" className="px-3 py-2 text-left font-normal">{l.resourceName}</th>
+              <td className="px-3 py-2"><LotLink lot={l.lot} /></td>
+              <td className="px-3 py-2 text-right tabular-nums">{formatQty(l.quantity, l.unit)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

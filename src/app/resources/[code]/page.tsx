@@ -7,8 +7,9 @@ import { ConsumptionChart } from '@/components/consumption-chart';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
 import {
-  getConsumptionByDay, getConsumptionTotals, getResourceByCode, getResourceLedger, type Movement, type ResourceView,
+  getConsumptionByDay, getConsumptionTotals, getResourceByCode, getResourceLedger, listLots, type Movement, type ResourceView,
 } from '@/modules/inventory';
+import { LotLink } from '@/components/lot-link';
 import { consumptionSeries } from '@/lib/consumption-series';
 import { safeDecode } from '@/lib/order-history';
 import { formatDateTime, formatQty } from '@/shared/format';
@@ -49,6 +50,7 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
   const series = consumptionSeries(getConsumptionByDay(db, 14, now), resource.id, now, 14);
   const t = getConsumptionTotals(db, now).find((x) => x.resourceId === resource.id);
   const isMaterial = resource.kind === 'MATERIAL';
+  const lots = isMaterial ? listLots(db).filter((l) => l.resourceId === resource.id && l.remaining > 0) : [];
 
   return (
     <>
@@ -78,6 +80,38 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
           <h2 id="summary-h" className="text-base font-semibold">Summary</h2>
           <Summary resource={resource} total={t?.total ?? 0} last14={t?.last14Days ?? 0} />
         </section>
+        {isMaterial && (
+          <section aria-labelledby="lots-h" className="grid gap-3">
+            <h2 id="lots-h" className="text-base font-semibold">Lots on hand</h2>
+            {lots.length === 0 ? (
+              <p className="rounded-md border border-dashed border-border px-3 py-2.5 text-muted-foreground">
+                Nothing on hand.
+              </p>
+            ) : (
+              <div role="region" aria-label="Lots on hand table" tabIndex={0}
+                className="relative overflow-x-auto rounded-lg border border-border bg-card outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+                <table aria-label="Lots on hand" className="w-full min-w-[28rem] text-sm">
+                  <thead className="border-b border-border text-xs text-muted-foreground">
+                    <tr>
+                      <th scope="col" className={cn(th, 'text-left')}>Lot · used next first</th>
+                      <th scope="col" className={cn(th, 'text-right')}>Received</th>
+                      <th scope="col" className={cn(th, 'text-right')}>Left</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...lots].reverse().map((l) => (
+                      <tr key={l.lot} className="border-b border-border last:border-0">
+                        <td className="px-3 py-2.5"><LotLink lot={l.lot} /></td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(l.received, l.unit)}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(l.remaining, l.unit)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
         <section aria-labelledby="consumption-h" className="grid gap-3">
           <h2 id="consumption-h" className="text-base font-semibold">Consumption last 14 days</h2>
           {series.total === 0 ? (
@@ -125,7 +159,7 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
                             ? <Link href={`/receipts/${m.receiptCode}`} className="rounded-sm underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">{m.receiptCode}</Link>
                             : <span className="text-muted-foreground">–</span>}
                       </td>
-                      <td className="px-3 py-2.5">{m.type === 'RESTOCK' && m.lot ? m.lot : <span className="text-muted-foreground">–</span>}</td>
+                      <td className="px-3 py-2.5">{isMaterial && (m.type === 'RESTOCK' || m.type === 'CONSUME') ? <LotLink lot={m.type === 'RESTOCK' ? m.lot ?? '' : m.lot} /> : <span className="text-muted-foreground">–</span>}</td>
                       <td className="px-3 py-2.5">{m.actor?.trim() || 'Unknown'}</td>
                       <td className="px-3 py-2.5 text-muted-foreground">{m.note || '–'}</td>
                     </tr>
