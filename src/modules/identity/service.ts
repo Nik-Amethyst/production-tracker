@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, lte, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { sessions, users } from './schema';
 import { hashPassword, verifyPassword } from './password';
 import { ROLES, type Role } from './permissions';
+import { clearFailures, lockedFor, recordFailure } from './throttle';
 import { err, ok, type Result } from '@/shared/result';
 import { runCommand } from '@/shared/db/command';
 import type { Db, Tx } from '@/shared/db/client';
@@ -21,7 +22,9 @@ const usernameSchema = z.string().transform((s) => s.trim().toLowerCase())
   .pipe(z.string().regex(/^[a-z0-9._-]{3,32}$/, 'Username must be 3–32 characters: a–z, 0–9, dot, dash or underscore'));
 const displayNameSchema = z.string().transform((s) => s.trim())
   .pipe(z.string().min(1, 'Name is required').max(40, 'Name must be 40 characters or fewer'));
-const passwordSchema = z.string().min(4, 'Password must be at least 4 characters')
+/** New and changed passwords (OWASP A07). The seeded demo accounts keep the short `demo`. */
+export const MIN_PASSWORD = 8;
+const passwordSchema = z.string().min(MIN_PASSWORD, `Password must be at least ${MIN_PASSWORD} characters`)
   .max(200, 'Password must be 200 characters or fewer');
 const roleSchema = z.enum(ROLES, 'Choose a role');
 
@@ -50,9 +53,13 @@ function toView(u: typeof users.$inferSelect): UserView {
 
 // ---------- sessions ----------
 
+/** Verified against when the username does not exist, so every attempt costs one scrypt. */
+let dummyHash: string | undefined;
+
 /**
  * Check the password and open a session. A missing user, a deactivated one and a wrong password
- * all get the same message, so the form does not reveal which usernames exist.
+ * all get the same message and take the same work (one scrypt), so neither the answer nor its
+ * timing reveals which usernames exist. Repeated failures for a username are throttled.
  */
 export function signIn(
   db: Db, input: { username: unknown; password: unknown }, now: Date,
@@ -60,11 +67,22 @@ export function signIn(
   const username = typeof input.username === 'string' ? input.username.trim().toLowerCase() : '';
   const password = typeof input.password === 'string' ? input.password : '';
   if (!username || !password) return err('INVALID_INPUT', 'Enter your username and password.');
+  const wait = lockedFor(username, now);
+  if (wait > 0) {
+    return err('FORBIDDEN', `Too many failed sign-ins. Try again in ${wait} minute${wait === 1 ? '' : 's'}.`);
+  }
   const u = db.select().from(users).where(eq(users.username, username)).get();
-  if (!u || !verifyPassword(password, u.passwordHash) || !u.active) return err('INVALID_INPUT', WRONG);
+  const matches = verifyPassword(password, u?.passwordHash ?? (dummyHash ??= hashPassword(randomBytes(16).toString('hex'))));
+  if (!u || !matches || !u.active) {
+    recordFailure(username, now);
+    return err('INVALID_INPUT', WRONG);
+  }
+  clearFailures(username);
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(now.getTime() + SESSION_HOURS * 3_600_000);
   db.transaction((tx) => {
+    // Housekeeping: expired sessions are useless; drop them rather than keep them forever.
+    tx.delete(sessions).where(lte(sessions.expiresAt, now.toISOString())).run();
     tx.insert(sessions).values({
       tokenHash: hashToken(token), userId: u.id, createdAt: now.toISOString(), expiresAt: expiresAt.toISOString(),
     }).run();

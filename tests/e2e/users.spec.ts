@@ -17,10 +17,10 @@ test('admin creates a user who can sign in, and deactivating them signs them out
   await dialog.getByRole('textbox', { name: /^Username/ }).fill(username);
   await dialog.getByRole('textbox', { name: /^Name/ }).fill('Jane');
   await dialog.getByLabel('Role').selectOption('QA');
-  await dialog.getByLabel('Password').fill('abc');
+  await dialog.getByLabel('Password').fill('abc1234');
   await dialog.getByRole('button', { name: 'Create' }).click();
-  await expect(dialog.getByText('Password must be at least 4 characters')).toBeVisible();
-  await dialog.getByLabel('Password').fill('secret');
+  await expect(dialog.getByText('Password must be at least 8 characters')).toBeVisible();
+  await dialog.getByLabel('Password').fill('secret-pass');
   await dialog.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByText(`User ${username} created`)).toBeVisible();
   const row = page.getByRole('row').filter({ hasText: username });
@@ -32,7 +32,7 @@ test('admin creates a user who can sign in, and deactivating them signs them out
   const jane = await ctx.newPage();
   await jane.goto('/login');
   await jane.getByLabel('Username').fill(username);
-  await jane.getByLabel('Password').fill('secret');
+  await jane.getByLabel('Password').fill('secret-pass');
   await jane.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(jane.getByTestId('signed-in-user')).toContainText('Jane');
 
@@ -45,7 +45,7 @@ test('admin creates a user who can sign in, and deactivating them signs them out
   await jane.goto('/orders');
   await expect(jane).toHaveURL(/\/login/);
   await jane.getByLabel('Username').fill(username);
-  await jane.getByLabel('Password').fill('secret');
+  await jane.getByLabel('Password').fill('secret-pass');
   await jane.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(jane.getByText('Wrong username or password.')).toBeVisible();
   await ctx.close();
@@ -67,7 +67,7 @@ test('a user who never signed in can be deleted', async ({ page }) => {
   await dialog.getByRole('textbox', { name: /^Username/ }).fill(username);
   await dialog.getByRole('textbox', { name: /^Name/ }).fill('Temp');
   await dialog.getByLabel('Role').selectOption('OPERATOR');
-  await dialog.getByLabel('Password').fill('secret');
+  await dialog.getByLabel('Password').fill('secret-pass');
   await dialog.getByRole('button', { name: 'Create' }).click();
   await page.getByRole('button', { name: `Delete ${username}` }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();

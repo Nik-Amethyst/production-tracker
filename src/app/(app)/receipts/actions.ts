@@ -120,6 +120,8 @@ export async function cancelReceiptAction(id: unknown, version: unknown): Promis
 
 /** Stock quantity each line would post (null: not convertible or not a valid quantity). Read-only. */
 export async function previewLinesAction(lines: unknown): Promise<(number | null)[]> {
+  // Read-only, but still a public POST endpoint: only for those who can edit receipts (A01).
+  if ('refused' in (await authCtx('receipts.manage'))) return [];
   if (!Array.isArray(lines)) return [];
   try {
     const db = getDb();

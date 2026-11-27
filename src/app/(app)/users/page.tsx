@@ -2,7 +2,7 @@ import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
 import { formatDateTime } from '@/shared/format';
-import { ROLES, ROLE_LABEL, can, listUsers, refusal, type UserView } from '@/modules/identity';
+import { MIN_PASSWORD, ROLES, ROLE_LABEL, can, listUsers, refusal, type UserView } from '@/modules/identity';
 import { requireUser } from '@/lib/session';
 import { deleteUserAction, saveUserAction, setUserActiveAction } from '@/app/(app)/users/actions';
 import { EntityDialog, type FormField } from '@/components/setup/entity-dialog';
@@ -30,7 +30,7 @@ const fields = (u?: UserView): FormField[] => [
   },
   {
     name: 'password', label: u ? 'New password' : 'Password', type: 'password', maxLength: 200,
-    hint: u ? '(leave blank to keep; changing it signs them out)' : '(at least 4 characters)',
+    hint: u ? '(leave blank to keep; changing it signs them out)' : `(at least ${MIN_PASSWORD} characters)`,
   },
 ];
 

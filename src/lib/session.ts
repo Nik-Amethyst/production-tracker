@@ -10,7 +10,13 @@ export const SESSION_COOKIE = 'session';
 /** The signed-in user for this request, or null. Cached so a page and its layout look it up once. */
 export const currentUser = cache(async (): Promise<SessionUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  return userForSession(getDb(), token, new Date());
+  try {
+    return userForSession(getDb(), token, new Date());
+  } catch (e) {
+    // Fail closed (OWASP A10): if the lookup itself breaks, treat the request as signed out.
+    console.error('[session] lookup failed', e);
+    return null;
+  }
 });
 
 /** For pages: the signed-in user, or a redirect to the login page. */
