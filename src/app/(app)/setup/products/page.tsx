@@ -3,7 +3,7 @@ import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
 import { listProducts } from '@/modules/catalog';
-import { deleteProductAction, setProductActiveAction } from '@/app/setup/products/actions';
+import { deleteProductAction, setProductActiveAction } from '@/app/(app)/setup/products/actions';
 import { EditProductDialog, NewProductDialog } from '@/components/products/product-dialog';
 import { ArchiveButton, DeleteButton } from '@/components/setup/row-actions';
 import { SetupTable, type SetupRow } from '@/components/setup/setup-table';

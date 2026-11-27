@@ -4,7 +4,7 @@ import { getDb } from '@/shared/db/client';
 import { listResources, listUoms, type ResourceView } from '@/modules/inventory';
 import {
   deleteResourceAction, saveResourceAction, setResourceActiveAction,
-} from '@/app/setup/actions';
+} from '@/app/(app)/setup/actions';
 import { formatQty } from '@/shared/format';
 import { EntityDialog, type FormField } from './entity-dialog';
 import { ArchiveButton, DeleteButton } from './row-actions';

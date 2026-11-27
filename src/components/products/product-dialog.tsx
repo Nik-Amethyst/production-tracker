@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { saveProductAction } from '@/app/setup/products/actions';
+import { saveProductAction } from '@/app/(app)/setup/products/actions';
 import { EntityDialog, type FormField } from '@/components/setup/entity-dialog';
 
 const fields = (p?: { code: string; name: string; description: string }): FormField[] => [

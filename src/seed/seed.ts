@@ -22,6 +22,7 @@ import {
 import type { Result } from '@/shared/result';
 import { createReceipt, postReceipt } from '@/modules/purchasing';
 import { createProduct, createStation, saveDefinition } from '@/modules/catalog';
+import { ensureDemoUsers } from '@/modules/identity';
 import {
   cancelOrder, completeStep, createOrder, failInspection, getOrderRoute, startStep, type Ctx,
 } from '@/modules/production';
@@ -287,4 +288,7 @@ export function getSeededAt(db: Db): string | null {
 export function bootstrap(db: Db, mode: 'if-empty' | 'always', now: Date): void {
   runMigrations(db);
   if (mode === 'always' || isEmpty(db)) seedDemo(db, now);
+  // Users are not demo data: Reset demo keeps them, so it signs nobody out (ADR-30). A start with
+  // SEED_MODE=always is a full reset, so it puts the demo accounts back too.
+  ensureDemoUsers(db, now, mode === 'always');
 }

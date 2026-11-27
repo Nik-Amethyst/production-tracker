@@ -3,7 +3,7 @@
 import { useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { holdLotAction, releaseLotAction } from '@/app/lots/actions';
+import { holdLotAction, releaseLotAction } from '@/app/(app)/lots/actions';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,

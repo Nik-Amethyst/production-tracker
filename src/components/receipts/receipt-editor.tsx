@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { cancelReceiptAction, postReceiptAction, previewLinesAction, saveReceiptAction } from '@/app/receipts/actions';
+import { cancelReceiptAction, postReceiptAction, previewLinesAction, saveReceiptAction } from '@/app/(app)/receipts/actions';
 import { useOperatorName } from '@/components/operator-name';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,

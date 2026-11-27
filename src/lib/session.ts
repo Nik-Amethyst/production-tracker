@@ -1,0 +1,40 @@
+import { cache } from 'react';
+import { cookies, headers } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { getDb } from '@/shared/db/client';
+import { can, refusal, userForSession, type Permission, type SessionUser } from '@/modules/identity';
+
+/** Cookie that carries the session token (ADR-30). The middleware checks only that it is present. */
+export const SESSION_COOKIE = 'session';
+
+/** The signed-in user for this request, or null. Cached so a page and its layout look it up once. */
+export const currentUser = cache(async (): Promise<SessionUser | null> => {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  return userForSession(getDb(), token, new Date());
+});
+
+/** For pages: the signed-in user, or a redirect to the login page. */
+export async function requireUser(): Promise<SessionUser> {
+  const user = await currentUser();
+  if (!user) redirect('/login');
+  return user;
+}
+
+/**
+ * For server actions and route handlers: the user if they may do this, else the message to show.
+ * The check runs on the server for every change, whatever the page showed.
+ */
+export async function authorize(
+  permission: Permission,
+): Promise<{ ok: true; user: SessionUser } | { ok: false; error: string }> {
+  const user = await currentUser();
+  if (!user) return { ok: false, error: 'Your session has ended. Sign in again.' };
+  if (!can(user.role, permission)) return { ok: false, error: refusal(user.role, permission) };
+  return { ok: true, user };
+}
+
+export async function setSessionCookie(token: string, expires: Date): Promise<void> {
+  // Secure behind HTTPS (a proxy sets x-forwarded-proto); plain http on localhost still works.
+  const secure = (await headers()).get('x-forwarded-proto') === 'https' || process.env.COOKIE_SECURE === 'true';
+  (await cookies()).set(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'lax', secure, path: '/', expires });
+}

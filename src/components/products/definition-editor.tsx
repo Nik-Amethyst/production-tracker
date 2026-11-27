@@ -4,7 +4,7 @@ import { useId, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { saveDefinitionAction } from '@/app/setup/products/actions';
+import { saveDefinitionAction } from '@/app/(app)/setup/products/actions';
 import { useOperatorName } from '@/components/operator-name';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';

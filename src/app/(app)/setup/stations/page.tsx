@@ -4,7 +4,7 @@ import { getDb } from '@/shared/db/client';
 import { getProductByCode, listProducts, listStations, type Station } from '@/modules/catalog';
 import {
   deleteStationAction, moveStationAction, saveStationAction, setStationActiveAction,
-} from '@/app/setup/actions';
+} from '@/app/(app)/setup/actions';
 import { EntityDialog, type FormField } from '@/components/setup/entity-dialog';
 import { ArchiveButton, DeleteButton, MoveButtons } from '@/components/setup/row-actions';
 import { SetupTable, type SetupRow } from '@/components/setup/setup-table';

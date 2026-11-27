@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  Boxes, Cog, LayoutDashboard, ListOrdered, Package, Receipt, Ruler, ScanSearch, SquareKanban, Users, Warehouse, Workflow,
+  Boxes, Cog, KeyRound, LayoutDashboard, ListOrdered, Package, Receipt, Ruler, ScanSearch, SquareKanban, Users, Warehouse, Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -39,12 +39,18 @@ function isActive(pathname: string, href: string): boolean {
   return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function AppNav() {
+const ADMIN: { label: string; links: NavLink[] } = {
+  label: 'Admin', links: [{ href: '/users', label: 'Users', icon: KeyRound }],
+};
+
+/** `admin` adds the Admin group; the Users page and its actions check the role again on the server. */
+export function AppNav({ admin = false }: { admin?: boolean }) {
   const pathname = usePathname();
+  const groups = admin ? [...GROUPS, ADMIN] : GROUPS;
   return (
     <nav aria-label="Main" className="relative -mx-1 overflow-x-auto md:mx-0 md:overflow-visible">
       <div className="flex gap-3 px-1 md:flex-col md:gap-5 md:px-0">
-        {GROUPS.map((group) => (
+        {groups.map((group) => (
           <div key={group.label} className="flex items-center md:block">
             <p aria-hidden className="mb-1 hidden px-2 text-xs text-muted-foreground md:block">{group.label}</p>
             <ul aria-label={group.label} className="flex gap-0.5 md:flex-col">

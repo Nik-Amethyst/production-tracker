@@ -3,7 +3,7 @@
 import { useId, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { createReceiptAction } from '@/app/receipts/actions';
+import { createReceiptAction } from '@/app/(app)/receipts/actions';
 import { useOperatorName } from '@/components/operator-name';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
