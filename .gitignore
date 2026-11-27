@@ -49,3 +49,4 @@ data/
 # e2e
 test-results/
 playwright-report/
+/playwright/.auth/

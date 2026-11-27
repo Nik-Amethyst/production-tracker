@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { resetDemo } from './helpers';
+import { resetDemoAsAdmin } from './helpers';
 
 const axePath = path.join(process.cwd(), 'node_modules/axe-core/axe.min.js');
 
@@ -8,7 +8,7 @@ const PAGES = [
   '/', '/board', '/orders', '/orders/ORD-0007', '/resources', '/resources/ARGON', '/lots', '/lots?lot=AR-2611-A', '/orders/ORD-0008/record',
   '/receipts', '/receipts/new', '/receipts/PR-0003', '/receipts/PR-0001',
   '/setup/units', '/setup/materials', '/setup/machines', '/setup/labour', '/setup/stations',
-  '/setup/products', '/setup/products/CRANIAL', '/setup/products/CRANIAL/edit',
+  '/setup/products', '/setup/products/CRANIAL', '/setup/products/CRANIAL/edit', '/users',
 ];
 
 /** Serious and critical axe violations on the current page, one line each. */
@@ -24,8 +24,8 @@ async function violations(page: Page): Promise<string[]> {
   });
 }
 
-test.beforeEach(async ({ page }) => {
-  await resetDemo(page);
+test.beforeEach(async ({ browser }) => {
+  await resetDemoAsAdmin(browser);
 });
 
 for (const [label, viewport] of [['desktop', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
@@ -38,6 +38,19 @@ for (const [label, viewport] of [['desktop', { width: 1440, height: 900 }], ['ph
     }
   });
 }
+
+test.describe('signed out', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+  test('no serious accessibility violations on the login page, including its error', async ({ page }) => {
+    await page.goto('/login', { waitUntil: 'networkidle' });
+    expect(await violations(page), '/login').toEqual([]);
+    await page.getByLabel('Username').fill('admin');
+    await page.getByLabel('Password').fill('nope');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByText('Wrong username or password.')).toBeVisible();
+    expect(await violations(page), '/login error').toEqual([]);
+  });
+});
 
 test('no serious accessibility violations in the main dialogs', async ({ page }) => {
   await page.goto('/');

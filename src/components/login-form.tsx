@@ -65,9 +65,9 @@ export function LoginForm({ next, demo, demoPassword }: { next: string; demo: De
           {demo.map((d) => (
             <li key={d.username}>
               <Button type="button" variant="outline" className="h-auto w-full flex-col items-start gap-0 py-1.5"
-                disabled={pending} onClick={() => go(d.username, demoPassword)}
-                aria-label={`Sign in as ${d.name}, ${d.role}`}>
-                <span className="font-medium">{d.role}</span>
+                disabled={pending} onClick={() => go(d.username, demoPassword)}>
+                {/* The accessible name keeps the visible words (WCAG 2.5.3): "Sign in as Admin Ploy · admin". */}
+                <span className="font-medium"><span className="sr-only">Sign in as </span>{d.role}</span>
                 <span className="text-xs text-muted-foreground">{d.name} · {d.username}</span>
               </Button>
             </li>

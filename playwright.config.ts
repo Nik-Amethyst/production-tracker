@@ -15,7 +15,15 @@ export default defineConfig({
     baseURL: 'http://localhost:3000',
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    // Signs in once as the demo admin and saves the session for every other spec (ADR-30).
+    { name: 'setup', testMatch: /auth\.setup\.ts/ },
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'], storageState: 'playwright/.auth/admin.json' },
+      dependencies: ['setup'],
+    },
+  ],
   webServer: {
     command: 'npm run build && npm run start:standalone',
     url: 'http://localhost:3000/api/health',

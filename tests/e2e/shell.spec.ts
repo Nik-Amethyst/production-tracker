@@ -78,15 +78,9 @@ test('an order without a case reference shows no empty "Case" label', async ({ p
   await expect(page.getByText('Case CASE-2611-01')).toBeVisible();
 });
 
-test('operator name persists across reloads', async ({ page }) => {
-  await page.getByRole('button', { name: /Operator/ }).click();
-  const input = page.getByLabel('Operator name');
-  await input.fill('Ann');
-  await input.press('Enter');
-  await expect(page.getByRole('button', { name: /Operator/ })).toContainText('Ann');
-
-  await page.reload();
-  await expect(page.getByRole('button', { name: /Operator/ })).toContainText('Ann');
+test('the rail shows who is signed in, with their role', async ({ page }) => {
+  await expect(page.getByTestId('signed-in-user')).toContainText('Ploy');
+  await expect(page.getByTestId('signed-in-user')).toContainText('Admin · admin');
 });
 
 test('reset demo data asks for confirmation and restamps the seed time', async ({ page }) => {

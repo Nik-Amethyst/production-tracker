@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Browser, type Page } from '@playwright/test';
 
 /** Reset demo data through the UI (footer button + confirm), so each spec starts from the seed. */
 export async function resetDemo(page: Page): Promise<void> {
@@ -8,4 +8,21 @@ export async function resetDemo(page: Page): Promise<void> {
   await dialog.getByRole('button', { name: 'Reset' }).click();
   await expect(page.getByText('Demo data reset')).toBeVisible();
   await expect(dialog).toBeHidden();
+}
+
+/** Sign in through the login page's demo account button (password demo). */
+export async function signInAs(page: Page, role: 'Admin' | 'Planner' | 'Operator' | 'QA'): Promise<void> {
+  await page.goto('/login');
+  await page.getByRole('button', { name: new RegExp(`^Sign in as ${role}\\b`) }).click();
+  await expect(page.getByTestId('signed-in-user')).toBeVisible();
+}
+
+/** A browser context with no session, for specs that sign in as someone else. */
+export const signedOut = { storageState: { cookies: [], origins: [] } };
+
+/** Reset demo data as the admin in a context of its own, for specs whose page is signed out. */
+export async function resetDemoAsAdmin(browser: Browser): Promise<void> {
+  const ctx = await browser.newContext({ storageState: 'playwright/.auth/admin.json' });
+  await resetDemo(await ctx.newPage());
+  await ctx.close();
 }
