@@ -209,9 +209,12 @@ demo data is seeded on startup; `/data` is a volume. No environment variables ar
 setup.
 
 **Consequences.** Local and hosted runs use an identical artefact. The hosted demo re-seeds on
-every container start, and the sidebar shows "Demo data since …". At the time of writing the
-image has not been built on this machine (no Docker locally) and the hosted deploy waits on the
-account owner's approval; CI includes a job that builds the image and checks `/api/health`.
+every container start, and the sidebar shows "Demo data since …". The first local build
+(linux/arm64 under Colima) failed at `npm ci`: no prebuilt better-sqlite3 binary matched, and the
+slim base image had no compiler. The deps stage now installs `python3 make g++` (the runner image
+does not carry them). That fixed image has not yet been rebuilt end to end here, for lack of disk
+space; the hosted deploy waits on the account owner's approval; CI includes a job that builds the
+image and checks `/api/health`.
 
 **When we'd revisit.** Multiple instances (needs PostgreSQL, see ADR-2) or a platform without
 persistent volumes.

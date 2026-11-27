@@ -63,7 +63,7 @@ the human delegated technical choices such as exact styling, seed data and folde
 ## How the output was checked
 
 - **Tests first** for domain rules and services. At the time of writing: 255 Vitest unit and
-  integration tests and 58 Playwright end-to-end tests, all passing locally.
+  integration tests and 63 Playwright end-to-end tests, all passing locally.
 - **The stock invariant.** Integration tests assert after each scenario that cached balances equal
   the sum of the ledger and that `reserved ≤ onHand`, including contention between two orders.
 - **Per-task review** by a reviewer that had not written the code.
@@ -102,7 +102,7 @@ ADR-19 to ADR-24 record them).
   opening stock, and moving one demo order's history by a day so a receipt precedes its use). The
   whole-branch review and one fix wave ran before this documentation task, so the docs describe
   the final code.
-- **Checked by.** 255 Vitest unit and integration tests and 58 Playwright end-to-end tests, all
+- **Checked by.** 255 Vitest unit and integration tests and 63 Playwright end-to-end tests, all
   passing locally, plus screenshots read by the orchestrator.
 
 ### What review caught this round
@@ -130,9 +130,11 @@ ADR-19 to ADR-24 record them).
 
 ## Known limitations
 
-- **Docker image and CI not yet executed.** Docker is not installed on the build machine, and the
-  repository has not been pushed, so the Dockerfile and the GitHub Actions workflow (which builds
-  the image and checks `/api/health`) have not run yet. The standalone server they package was
+- **Docker image and CI not yet verified end to end.** The first local image build failed at
+  `npm ci` (better-sqlite3 had to compile on linux/arm64 and the slim image had no compiler); the
+  Dockerfile now installs the build tools in its deps stage, but the rebuilt image has not run
+  yet, for lack of disk space. The repository has not been pushed, so the GitHub Actions workflow
+  (which builds the image and checks `/api/health`) has not run either. The standalone server they package was
   exercised locally by the e2e suite. The final fix wave's Docker, Compose and CI changes were
   checked only as valid YAML.
 - **Not yet hosted.** The hosted deploy waits on the account owner's approval.
