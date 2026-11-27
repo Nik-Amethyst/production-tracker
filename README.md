@@ -118,7 +118,8 @@ Use **Reset demo data** in the sidebar any time to start over.
 
 ```bash
 npm test            # unit and integration tests (Vitest)
-npm run test:e2e    # end-to-end tests (Playwright; builds the app and starts it on a throwaway DB)
+npm run test:e2e    # end-to-end tests (Playwright; builds the app and starts it on a throwaway DB;
+                    # includes an axe-core accessibility check of every page)
 ```
 
 Also: `npm run lint` and `npm run typecheck`. For the first e2e run you may need

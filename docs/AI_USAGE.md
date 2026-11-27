@@ -63,11 +63,15 @@ the human delegated technical choices such as exact styling, seed data and folde
 ## How the output was checked
 
 - **Tests first** for domain rules and services. At the time of writing: 255 Vitest unit and
-  integration tests and 63 Playwright end-to-end tests, all passing locally.
+  integration tests and 66 Playwright end-to-end tests, all passing locally.
 - **The stock invariant.** Integration tests assert after each scenario that cached balances equal
   the sum of the ledger and that `reserved ≤ onHand`, including contention between two orders.
 - **Per-task review** by a reviewer that had not written the code.
 - **Browser checks** through Playwright, plus screenshots read by the orchestrator.
+- **Accessibility.** An axe-core e2e check runs on every page at desktop and phone widths and on
+  the main dialogs, and fails on any serious or critical violation. Its first run found mismatched
+  accessible names, keyboard focus inside hidden charts, unreachable scroll regions on phones and
+  two colours below 4.5:1; all were fixed.
 - **Lint-enforced module boundaries** (ESLint `no-restricted-imports`) and strict TypeScript.
 
 ### Defects that review caught
@@ -102,7 +106,7 @@ ADR-19 to ADR-24 record them).
   opening stock, and moving one demo order's history by a day so a receipt precedes its use). The
   whole-branch review and one fix wave ran before this documentation task, so the docs describe
   the final code.
-- **Checked by.** 255 Vitest unit and integration tests and 63 Playwright end-to-end tests, all
+- **Checked by.** 255 Vitest unit and integration tests and 66 Playwright end-to-end tests, all
   passing locally, plus screenshots read by the orchestrator.
 
 ### What review caught this round
