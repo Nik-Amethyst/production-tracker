@@ -125,3 +125,14 @@ test('removing an operation keeps its BOM lines unassigned until they are reassi
   await page.getByRole('button', { name: 'Save definition' }).click();
   await expect(page).toHaveURL('/setup/products/CRANIAL');
 });
+
+test('a product page separates its details from its definition', async ({ page }) => {
+  await page.goto('/setup/products/CRANIAL');
+  await expect(page.getByRole('link', { name: 'Edit definition' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit details of Cranial plate' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit details of Cranial plate' });
+  await dialog.getByLabel('Name').fill('Cranial plate, large');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Cranial plate, large' })).toBeVisible();
+  await expect(page.getByTestId('product-revision')).toHaveText('Revision 1');
+});
