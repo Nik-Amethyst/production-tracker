@@ -52,6 +52,6 @@ that history references can be archived, not deleted. Tests assert that cached s
 - **Run with Docker:** `docker compose up --build`, then open http://localhost:3000.
 - **Run with Node 20:** `npm ci && npm run dev`, then open http://localhost:3000 (it migrates and
   seeds itself; no environment variables needed).
-- **Tests:** 255 Vitest unit and integration tests and 66 Playwright end-to-end tests, all
+- **Tests:** 270 Vitest unit and integration tests and 69 Playwright end-to-end tests, all
   passing; ESLint and `tsc` type checks.
 - **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app _[to be added]_.
