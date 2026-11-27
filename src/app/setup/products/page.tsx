@@ -23,7 +23,7 @@ export default function ProductsPage() {
       </span>,
       p.operationCount,
       p.bomCount,
-      `Rev ${p.revision}`,
+      p.revision === 0 ? <span key="r" className="text-muted-foreground">None yet</span> : `Rev ${p.revision}`,
       p.orderable
         ? <Badge key="o" variant="secondary">Orderable</Badge>
         : <span key="o" className="whitespace-normal">

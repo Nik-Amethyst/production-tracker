@@ -71,7 +71,7 @@ test('an order without a case reference shows no empty "Case" label', async ({ p
   await expect(page.getByText('ORD-0016 created')).toBeVisible();
   await page.goto('/orders/ORD-0016');
   await expect(page.getByText('Talus replacement').first()).toBeVisible();
-  await expect(page.getByTestId('product-revision')).toHaveText('Product rev 2');
+  await expect(page.getByTestId('product-revision')).toHaveText('Product rev 1');
   await expect(page.getByText(/^Case\b/)).toHaveCount(0);
   // A seeded order with a case reference still shows it.
   await page.goto('/orders/ORD-0001');

@@ -32,7 +32,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           <>
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-mono text-[0.8125rem]">{p.code}</span>
-              <span data-testid="product-revision">Revision {p.revision}</span>
+              <span data-testid="product-revision">{p.revision === 0 ? 'No definition yet' : `Revision ${p.revision}`}</span>
               {!p.active && <Badge variant="outline">Archived</Badge>}
               {p.orderable
                 ? <Badge variant="secondary">Orderable</Badge>

@@ -35,7 +35,7 @@ export default async function EditDefinitionPage({ params }: { params: Promise<{
       <Link href={href} className="mb-3 inline-flex items-center gap-1 text-[0.8125rem] text-muted-foreground hover:text-foreground">
         <ChevronLeft aria-hidden className="size-3.5" />{p.name}
       </Link>
-      <PageHeader title="Edit definition" description={`${p.name} · revision ${p.revision}. Changes apply to new orders only.`} />
+      <PageHeader title="Edit definition" description={p.revision === 0 ? `${p.name} · no definition yet. Add its operations and materials, then save.` : `${p.name} · revision ${p.revision}. Changes apply to new orders only.`} />
       <DefinitionEditor key={p.revision} productId={p.id} code={p.code} revision={p.revision}
         stations={stations} equipment={pick(['MACHINE', 'LABOUR'])} materials={pick(['MATERIAL'])}
         initial={{

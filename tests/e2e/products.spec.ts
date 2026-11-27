@@ -18,6 +18,7 @@ test('create RIB-PLATE with a route and BOM, order it, and see it at Design Revi
   await dialog.getByLabel('Name').fill('Rib plate');
   await dialog.getByRole('button', { name: 'Create' }).click();
   await expect(page).toHaveURL('/setup/products/RIB-PLATE/edit');
+  await expect(page.getByText('Rib plate · no definition yet.', { exact: false })).toBeVisible();
 
   await addOperation(page, 1, 'Design Review');
   await addOperation(page, 2, '3D Printing (SLM)');
@@ -36,7 +37,7 @@ test('create RIB-PLATE with a route and BOM, order it, and see it at Design Revi
 
   await page.getByRole('button', { name: 'Save definition' }).click();
   await expect(page).toHaveURL('/setup/products/RIB-PLATE');
-  await expect(page.getByTestId('product-revision')).toHaveText('Revision 2');
+  await expect(page.getByTestId('product-revision')).toHaveText('Revision 1');
   await expect(page.getByText('Orderable', { exact: true })).toBeVisible();
   const ops = page.getByRole('listitem', { name: /^Operation \d$/ });
   await expect(ops).toHaveCount(4);
@@ -56,10 +57,10 @@ test('create RIB-PLATE with a route and BOM, order it, and see it at Design Revi
 
 test('editing CRANIAL bumps its revision and leaves an existing order on the old recipe', async ({ page }) => {
   await page.goto('/orders/ORD-0001');
-  await expect(page.getByTestId('product-revision')).toHaveText('Product rev 2');
+  await expect(page.getByTestId('product-revision')).toHaveText('Product rev 1');
 
   await page.goto('/setup/products/CRANIAL');
-  await expect(page.getByTestId('product-revision')).toHaveText('Revision 2');
+  await expect(page.getByTestId('product-revision')).toHaveText('Revision 1');
   await page.getByRole('link', { name: 'Edit definition' }).click();
   await page.getByRole('button', { name: 'Add material' }).click();
   await page.getByLabel('BOM line 4 material').selectOption({ label: 'Ti-6Al-4V powder' });
@@ -67,11 +68,11 @@ test('editing CRANIAL bumps its revision and leaves an existing order on the old
   await page.getByLabel('BOM line 4 operation').selectOption({ label: '4 · CNC Finishing' });
   await page.getByRole('button', { name: 'Save definition' }).click();
   await expect(page).toHaveURL('/setup/products/CRANIAL');
-  await expect(page.getByTestId('product-revision')).toHaveText('Revision 3');
+  await expect(page.getByTestId('product-revision')).toHaveText('Revision 2');
   await expect(page.getByRole('listitem', { name: 'Operation 4' })).toContainText('Ti-6Al-4V powder 0.1 kg');
 
   await page.goto('/orders/ORD-0001');
-  await expect(page.getByTestId('product-revision')).toHaveText('Product rev 2');
+  await expect(page.getByTestId('product-revision')).toHaveText('Product rev 1');
   const cnc = page.getByRole('table', { name: 'Consumption' }).locator('tbody').filter({ hasText: 'CNC Finishing' });
   await expect(cnc).toContainText('CNC machine');
   await expect(cnc).not.toContainText('Ti-6Al-4V powder');

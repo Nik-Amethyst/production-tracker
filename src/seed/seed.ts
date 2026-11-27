@@ -85,7 +85,7 @@ export function insertDefinitions(db: Db): Defs {
     const product: Record<string, number> = {};
     for (const p of PRODUCTS) {
       const id = must(createProduct(db, { code: p.code, name: p.name, description: p.description }, ctx), `product ${p.code}`).id;
-      must(saveDefinition(db, { id, revision: 1, definition: productDefinition(p, res, step) }, ctx), `definition ${p.code}`);
+      must(saveDefinition(db, { id, revision: 0, definition: productDefinition(p, res, step) }, ctx), `definition ${p.code}`);
       product[p.code] = id;
     }
     return { res, uom, step, product };

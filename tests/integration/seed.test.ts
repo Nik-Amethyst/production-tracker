@@ -28,7 +28,7 @@ describe('seedDemo end state', () => {
   it('creates 15 orders: 2 completed, 1 cancelled, 12 active', () => {
     const all = listOrders(db, {}, now);
     expect(all).toHaveLength(15);
-    expect(all.every((o) => o.productRevision === 2)).toBe(true);
+    expect(all.every((o) => o.productRevision === 1)).toBe(true);
     expect(new Set(all.map((o) => o.product)).size).toBe(8);
     expect(getKpis(db, now)).toMatchObject({ active: 12, completed: 2, cancelled: 1 });
   });

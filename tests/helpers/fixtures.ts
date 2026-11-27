@@ -30,7 +30,7 @@ export type Workflow = {
   res: Record<string, number>;
   /** Station code → id (all 8, SLS included). */
   st: Record<StationCode, number>;
-  /** Product code → id (all 8 seed products, each at revision 2). */
+  /** Product code → id (all 8 seed products, each at revision 1). */
   prod: Record<string, number>;
 };
 
@@ -54,7 +54,7 @@ export function seedWorkflow(db: Db): Workflow {
   const prod: Record<string, number> = {};
   for (const p of PRODUCTS) {
     prod[p.code] = must(createProduct(db, { code: p.code, name: p.name, description: p.description }, ctx)).id;
-    must(saveDefinition(db, { id: prod[p.code], revision: 1, definition: productDefinition(p, res, st) }, ctx));
+    must(saveDefinition(db, { id: prod[p.code], revision: 0, definition: productDefinition(p, res, st) }, ctx));
   }
   const steps: StepDef[] = STEPS.map((s, i) => ({
     id: st[s.code], stationId: st[s.code], code: s.code, name: s.name, sequence: i + 1, capacity: s.capacity,

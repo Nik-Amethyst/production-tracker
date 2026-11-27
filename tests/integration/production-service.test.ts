@@ -86,7 +86,7 @@ describe('createOrder', () => {
     const o = order(v.id);
     expect(o).toMatchObject({
       status: 'ACTIVE', currentStepId: steps[0].id, stage: 'WAITING', version: 0, reworkCount: 0,
-      productId: prod.CRANIAL, product: 'Cranial plate', productRevision: 2, createdAt: '2026-03-10T10:00:00.000Z',
+      productId: prod.CRANIAL, product: 'Cranial plate', productRevision: 1, createdAt: '2026-03-10T10:00:00.000Z',
     });
     expect(o.currentOperationId).toBe(route(v.id)[0].id);
     const ev = events(v.id);
@@ -439,7 +439,7 @@ describe('copied route', () => {
     const ev = events(id);
     expect(ev[0]).toMatchObject({ type: 'CREATED', stepId: st.DESIGN, stepName: 'Design Review' });
     expect(ev[0].payload).toMatchObject({
-      operationId: opAt(id, 'DESIGN'), productId: prod.CRANIAL, product: 'Cranial plate', productRevision: 2,
+      operationId: opAt(id, 'DESIGN'), productId: prod.CRANIAL, product: 'Cranial plate', productRevision: 1,
     });
     const started = ev.at(-1)!;
     expect(started).toMatchObject({ type: 'STARTED', stepId: st.PRINT, stepName: '3D Printing (SLM)' });
@@ -455,7 +455,7 @@ describe('editing a product while orders are in flight', () => {
     const def = productDefinition(
       { ...cranial, recipe: { PRINT: [['TI64', 1.0], ['ARGON', 2], ['SLM', 6], ['TECH', 0.5]] } }, res, st,
     );
-    expect(must(saveDefinition(db, { id: prod.CRANIAL, revision: 2, definition: def }, ctx))).toEqual({ revision: 3 });
+    expect(must(saveDefinition(db, { id: prod.CRANIAL, revision: 1, definition: def }, ctx))).toEqual({ revision: 2 });
 
     advanceTo(old, 1);
     mustOk(start(old));
@@ -463,10 +463,10 @@ describe('editing a product while orders are in flight', () => {
     expect(planned(old).find((l) => l.resourceId === res.TI64)!.quantity).toBe(0.6);
     mustOk(complete(old));
     expect(movesOf(old, 'CONSUME').find((m) => m.resourceId === res.TI64)!.quantity).toBe(0.6);
-    expect(order(old).productRevision).toBe(2);
+    expect(order(old).productRevision).toBe(1);
 
     const fresh = create();
-    expect(order(fresh).productRevision).toBe(3);
+    expect(order(fresh).productRevision).toBe(2);
     const print = route(fresh).find((s) => s.code === 'PRINT')!;
     expect(print.recipe.find((l) => l.resourceId === res.TI64)!.quantityPerUnit).toBe(1);
     advanceTo(fresh, 1);
@@ -480,7 +480,7 @@ describe('capacity is per station, across products', () => {
   it('a second product at SLS (capacity 1) gets AT_CAPACITY', () => {
     // A second product whose route starts at SLS.
     const other = must(createProduct(db, { code: 'SLS-JIG', name: 'Drill jig', description: '' }, ctx)).id;
-    must(saveDefinition(db, { id: other, revision: 1, definition: {
+    must(saveDefinition(db, { id: other, revision: 0, definition: {
       operations: [{ sequence: 1, stationId: st.SLS, instructions: '', resources: [{ resourceId: res.SLS, quantityPerUnit: 1 }] }],
       bom: [{ resourceId: res.PA12, quantityPerUnit: 0.1, operationSeq: 1 }],
     } }, ctx));
@@ -582,10 +582,10 @@ describe('deleting master data that history points to', () => {
     const tmp = must(createStation(db, { code: 'TMP', name: 'Temporary', capacity: 1, isInspection: false, description: '' })).id;
     const p = must(createProduct(db, { code: 'TMP-P', name: 'Temp product', description: '' }, ctx)).id;
     const op = (stationId: number, sequence: number) => ({ sequence, stationId, instructions: '', resources: [] });
-    must(saveDefinition(db, { id: p, revision: 1, definition: { operations: [op(st.DESIGN, 1), op(tmp, 2)], bom: [] } }, ctx));
+    must(saveDefinition(db, { id: p, revision: 0, definition: { operations: [op(st.DESIGN, 1), op(tmp, 2)], bom: [] } }, ctx));
     const id = create({ productId: p });
     // The product no longer uses the station; the order's copy still does.
-    must(saveDefinition(db, { id: p, revision: 2, definition: { operations: [op(st.DESIGN, 1)], bom: [] } }, ctx));
+    must(saveDefinition(db, { id: p, revision: 1, definition: { operations: [op(st.DESIGN, 1)], bom: [] } }, ctx));
     expect(isStationUsed(db, tmp)).toBe(true);
     expect(deleteStation(db, { id: tmp }, stationRefs)).toMatchObject({ ok: false, error: { code: 'IN_USE' } });
     expect(order(id).currentStepId).toBe(st.DESIGN);
@@ -613,9 +613,9 @@ describe('deleting master data that history points to', () => {
     const def = (bom: { resourceId: number; quantityPerUnit: number; operationSeq: number }[]) => ({
       operations: [{ sequence: 1, stationId: st.DESIGN, instructions: '', resources: [] }], bom,
     });
-    must(saveDefinition(db, { id: p, revision: 1, definition: def([{ resourceId: glue, quantityPerUnit: 1, operationSeq: 1 }]) }, ctx));
+    must(saveDefinition(db, { id: p, revision: 0, definition: def([{ resourceId: glue, quantityPerUnit: 1, operationSeq: 1 }]) }, ctx));
     create({ productId: p });
-    must(saveDefinition(db, { id: p, revision: 2, definition: def([]) }, ctx));
+    must(saveDefinition(db, { id: p, revision: 1, definition: def([]) }, ctx));
     expect(catalogUsesResource(db, glue)).toBe(false);
     expect(isResourceUsed(db, glue)).toBe(true);
     const r = deleteResource(db, { id: glue }, (rid) => catalogUsesResource(db, rid) || isResourceUsed(db, rid));

@@ -101,7 +101,7 @@ test('reviewer journey: create, fail once at QC, redo, pass, finish', async ({ p
   // 5. Detail page: Completed, a x2 visit marker, the copied instructions and a consumption total.
   await page.goto(`/orders/${code}`);
   await expect(page.getByRole('heading', { level: 1, name: code })).toBeVisible();
-  await expect(page.getByTestId('product-revision')).toHaveText('Product rev 2');
+  await expect(page.getByTestId('product-revision')).toHaveText('Product rev 1');
   await expect(page.getByRole('list', { name: 'Instructions' }).getByRole('listitem')).toHaveCount(7);
   await expect(page.getByTestId('order-status')).toHaveText('Completed');
   const stepper = page.getByRole('list', { name: 'Progress' });

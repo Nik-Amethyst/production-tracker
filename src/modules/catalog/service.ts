@@ -116,7 +116,7 @@ export function createProduct(
       return err('INVALID_INPUT', `Code ${v.code} is already used`, 'code');
     }
     return ok({
-      id: tx.insert(products).values({ ...v, revision: 1, updatedAt: ctx.now.toISOString() })
+      id: tx.insert(products).values({ ...v, revision: 0, updatedAt: ctx.now.toISOString() })
         .returning({ id: products.id }).get().id,
     });
   });

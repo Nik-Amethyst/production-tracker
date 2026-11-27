@@ -67,7 +67,7 @@ describe('getBoard', () => {
     const k = create({ productId: prod['KNEE-GUIDE'] });
     start(k.id); complete(k.id);
     const card = getBoard(db, now).find((c) => c.step.code === 'SLS')!.waiting[0];
-    expect(card).toMatchObject({ id: k.id, stepName: '3D Printing (SLS polymer)', productRevision: 2 });
+    expect(card).toMatchObject({ id: k.id, stepName: '3D Printing (SLS polymer)', productRevision: 1 });
     expect(card.operation).toMatchObject({ code: 'SLS', sequence: 2, capacity: 1, isInspection: false });
     expect(card.operation!.recipe).toHaveLength(3);
     expect(card.route.map((r) => [r.name, r.sequence])).toEqual([

@@ -65,18 +65,18 @@ describe('stations', () => {
 });
 
 describe('saveDefinition', () => {
-  it('saves a valid definition and bumps the revision 1 → 2', () => {
-    expect(must(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx))).toEqual({ revision: 2 });
+  it('saves a valid definition and bumps the revision 0 → 1', () => {
+    expect(must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx))).toEqual({ revision: 1 });
     const p = getProductByCode(db, 'CRANIAL')!;
-    expect(p.revision).toBe(2);
+    expect(p.revision).toBe(1);
     expect(p.operations.map((o) => o.stationCode)).toEqual(['DESIGN', 'PRINT']);
     expect(p.operations[1].resources[0]).toMatchObject({ code: 'SLM', unit: 'h', quantityPerUnit: 6 });
     expect(p.bom[0]).toMatchObject({ code: 'TI64', unit: 'kg', operationSeq: 2 });
   });
 
   it('rejects a stale revision', () => {
-    must(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx));
-    expect(fail(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx)))
+    must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
+    expect(fail(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx)))
       .toEqual({ code: 'STALE_VERSION', message: 'This product changed — refreshed.' });
   });
 
@@ -94,34 +94,34 @@ describe('saveDefinition', () => {
   it('words an unassigned BOM line and an unpicked resource clearly', () => {
     const d = good();
     d.bom[0].operationSeq = 0;
-    expect(fail(saveDefinition(db, { id: pid, revision: 1, definition: d }, ctx)))
+    expect(fail(saveDefinition(db, { id: pid, revision: 0, definition: d }, ctx)))
       .toEqual({ code: 'INVALID_INPUT', message: 'Choose an operation for TI64', field: 'bom' });
     const e = good();
     e.operations[1].resources[0].resourceId = 0;
-    expect(fail(saveDefinition(db, { id: pid, revision: 1, definition: e }, ctx)))
+    expect(fail(saveDefinition(db, { id: pid, revision: 0, definition: e }, ctx)))
       .toEqual({ code: 'INVALID_INPUT', message: 'Operation 2: choose a machine or labour line', field: 'operations' });
     const f = good();
     f.bom[0].resourceId = 0;
-    expect(fail(saveDefinition(db, { id: pid, revision: 1, definition: f }, ctx)).message).toBe('Choose a material for every BOM line');
+    expect(fail(saveDefinition(db, { id: pid, revision: 0, definition: f }, ctx)).message).toBe('Choose a material for every BOM line');
   });
 
   it.each(cases)('rejects %s', (_name, mutate) => {
     const d = good();
     mutate(d);
-    expect(fail(saveDefinition(db, { id: pid, revision: 1, definition: d }, ctx)).code).toBe('INVALID_INPUT');
-    expect(getProductByCode(db, 'CRANIAL')!.revision).toBe(1);
+    expect(fail(saveDefinition(db, { id: pid, revision: 0, definition: d }, ctx)).code).toBe('INVALID_INPUT');
+    expect(getProductByCode(db, 'CRANIAL')!.revision).toBe(0);
   });
 
   it('rejects an archived station and an archived resource', () => {
     must(setStationActive(db, { id: st.PRINT, active: false }));
-    const r = saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx);
+    const r = saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx);
     expect(fail(r)).toMatchObject({ code: 'INVALID_INPUT', message: 'Station 3D Printing is archived' });
   });
 
   it('replaces the SOP and BOM wholesale', () => {
-    must(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx));
+    must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
     const d: ProductDefinition = { operations: [{ sequence: 1, stationId: st.QC, instructions: 'x', resources: [] }], bom: [] };
-    must(saveDefinition(db, { id: pid, revision: 2, definition: d }, ctx));
+    must(saveDefinition(db, { id: pid, revision: 1, definition: d }, ctx));
     const p = getProductByCode(db, 'CRANIAL')!;
     expect(p.operations).toHaveLength(1);
     expect(p.bom).toHaveLength(0);
@@ -137,22 +137,22 @@ describe('orderability', () => {
   });
 
   it('returns the route and BOM to copy once defined', () => {
-    must(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx));
+    must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
     const o = must(orderability(db, pid));
-    expect(o.product).toMatchObject({ code: 'CRANIAL', revision: 2 });
+    expect(o.product).toMatchObject({ code: 'CRANIAL', revision: 1 });
     expect(o.operations.map((x) => x.stationCode)).toEqual(['DESIGN', 'PRINT']);
     expect(o.bom).toEqual([{ resourceId: res.TI64, quantityPerUnit: 0.6, operationSeq: 2 }]);
   });
 
   it('archiving a station on the route makes the product not orderable', () => {
-    must(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx));
+    must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
     must(setStationActive(db, { id: st.PRINT, active: false }));
     expect(fail(orderability(db, pid)).message).toBe('Cranial plate cannot be ordered: station 3D Printing is archived');
     expect(listProducts(db)[0]).toMatchObject({ orderable: false, reason: 'station 3D Printing is archived' });
   });
 
   it('an archived product gives the reason "it is archived"', () => {
-    must(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx));
+    must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
     must(setProductActive(db, { id: pid, active: false }, ctx));
     expect(fail(orderability(db, pid)).message).toBe('Cranial plate cannot be ordered: it is archived');
     expect(listProducts(db)).toHaveLength(0);
@@ -160,14 +160,14 @@ describe('orderability', () => {
   });
 
   it('lists operation and BOM counts', () => {
-    must(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx));
+    must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
     expect(listProducts(db)[0]).toMatchObject({ operationCount: 2, bomCount: 1, orderable: true, reason: null });
   });
 });
 
 describe('delete', () => {
   it('refuses a station used by a SOP, and one referenced elsewhere', () => {
-    must(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx));
+    must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
     expect(isStationUsed(db, st.PRINT)).toBe(true);
     expect(fail(deleteStation(db, { id: st.PRINT }, () => false)))
       .toEqual({ code: 'IN_USE', message: '3D Printing is in use — archive it instead.' });
@@ -177,7 +177,7 @@ describe('delete', () => {
   });
 
   it('tracks which resources a SOP or BOM uses', () => {
-    must(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx));
+    must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
     expect(isResourceUsed(db, res.TI64)).toBe(true);
     expect(isResourceUsed(db, res.ENG)).toBe(true);
     const spare = must(createResource(db, { code: 'SPARE', name: 'Spare', kind: 'MACHINE', uomId: 1, description: '', lowStockThreshold: null }));
@@ -185,7 +185,7 @@ describe('delete', () => {
   });
 
   it('deleting an unused product removes its SOP and BOM rows too', () => {
-    must(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx));
+    must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
     must(deleteProduct(db, { id: pid }, () => false));
     expect(getProductByCode(db, 'CRANIAL')).toBeNull();
     expect(db.select().from(sopOperations).where(eq(sopOperations.productId, pid)).all()).toHaveLength(0);
@@ -194,7 +194,7 @@ describe('delete', () => {
   });
 
   it('refuses a product referenced elsewhere, deleting nothing', () => {
-    must(saveDefinition(db, { id: pid, revision: 1, definition: good() }, ctx));
+    must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
     expect(fail(deleteProduct(db, { id: pid }, () => true)))
       .toEqual({ code: 'IN_USE', message: 'Cranial plate is in use — archive it instead.' });
     expect(getProductByCode(db, 'CRANIAL')!.operations).toHaveLength(2);
