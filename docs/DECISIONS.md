@@ -602,3 +602,35 @@ consumption, which is fine for a prototype and would want a stored balance at vo
 lots, which needs a lot status), operators must choose lots, materials expire (FEFO), or the
 ledger grows to where replaying is slow (then store balances per lot and reconcile them in
 the same test helper).
+
+## ADR-27 Lot holds: held stock is on hand but not available
+
+**Context.** Tracing a lot (ADR-26) tells you where a suspect lot went. The next thing quality
+does in a recall is stop it being used while they find out. Without that, the next Complete would
+take material from the suspect lot again.
+
+**Decision.** A lot of a material can be **put on hold** with a required reason, and released
+later. Holds live in `lot_holds` (who and when for both, released rows kept as history). While a
+lot is held, what is left of it counts as **held**: still on hand, but not available. So
+`available = on hand − reserved − held`, and the existing rules do the rest. R2 refuses to start a
+step the free lots cannot cover. Complete refuses to use more than the free lots hold. Consumption
+takes from the free lots oldest first. The order shortage status (ADR-25) and the low-stock alert
+pick up the hold, because both read *available*. A held lot shows an **On hold** badge wherever
+it appears. The order page warns "This order used a lot that is on hold", and the dashboard's
+attention list names each held lot and how many active orders used it.
+
+**Alternatives.** A per-lot status column on the ledger or the receipt line (a hold is not a
+property of a receipt line: one lot can arrive on several receipts, and holds come and go).
+Blocking holds on lots that are used up (a hold on a used-up lot still matters: it is the recall
+flag on the orders that used it, so it is allowed). Reserving per lot (exact, but reservation
+would have to pick lots at Start and re-pick when a lot is held; out of scope).
+
+**Consequences.** Reservation stays per material. A lot held after its stock was reserved can
+leave *available* below zero. The checks keep the real figure, and pages show it as 0. The order
+that reserved it can complete only with what the free lots hold (or wait for a receipt, or be
+cancelled). A hold does not change any past consumption: the trace still shows exactly where the
+lot went.
+
+**When we'd revisit.** Quality needs states beyond held and free (quarantine on receipt until
+inspection, rejected, scrapped), or holds need approval by a second person (Part 11-style
+signatures).

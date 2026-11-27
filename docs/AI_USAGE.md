@@ -62,8 +62,8 @@ the human delegated technical choices such as exact styling, seed data and folde
 
 ## How the output was checked
 
-- **Tests first** for domain rules and services. At the time of writing: 300 Vitest unit and
-  integration tests and 78 Playwright end-to-end tests, all passing locally.
+- **Tests first** for domain rules and services. At the time of writing: 307 Vitest unit and
+  integration tests and 79 Playwright end-to-end tests, all passing locally.
 - **The stock invariant.** Integration tests assert after each scenario that cached balances equal
   the sum of the ledger and that `reserved ≤ onHand`, including contention between two orders.
 - **Per-task review** by a reviewer that had not written the code.
@@ -106,7 +106,7 @@ ADR-19 to ADR-24 record them).
   opening stock, and moving one demo order's history by a day so a receipt precedes its use). The
   whole-branch review and one fix wave ran before this documentation task, so the docs describe
   the final code.
-- **Checked by.** 300 Vitest unit and integration tests and 78 Playwright end-to-end tests, all
+- **Checked by.** 307 Vitest unit and integration tests and 79 Playwright end-to-end tests, all
   passing locally, plus screenshots read by the orchestrator.
 
 ### What review caught this round
@@ -144,8 +144,8 @@ ADR-19 to ADR-24 record them).
 - **Second-round design not approved line by line.** The master-data design was the orchestrator's
   call ("just dive in"). A parked minor finding is a cosmetic " (archived)" suffix in one
   editor message.
-- **Lots are FIFO only.** Material comes out of the oldest lot; operators cannot pick a lot, and
-  lots cannot be quarantined or blocked. Devices are traced per order and case, not per serial
+- **Lots are FIFO only.** Material comes out of the oldest free lot; operators cannot pick a lot,
+  and the only lot status is on hold (ADR-27). Devices are traced per order and case, not per serial
   number or UDI. See `docs/RESEARCH.md` for the gaps a production system would close (ADR-26).
 - **Demo database is disposable.** Migrations reseed the demo data (ADR-24); do not upgrade a
   database you care about in place.

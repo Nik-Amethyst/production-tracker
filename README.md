@@ -34,6 +34,8 @@ More screens: [production board](docs/screenshots/board.png) ·
 - **Traceability.** Append-only order events and a stock ledger with receipt code and lot.
 - **Lot genealogy.** Each step takes material from the oldest lot first and records the lot. A
   lot's page lists every order that used it (recall); an order's page lists the lots that went in.
+  **Put a lot on hold** with a reason: its stock stops being available, steps use other lots, and
+  the dashboard flags the active orders that already used it.
 - **Production board, orders list, dashboard and stock pages** as before: capacity per station,
   rework loops, planned vs actual consumption, late and at-risk orders.
 
@@ -94,7 +96,8 @@ data includes a draft, PR-0003, ready to post.
    consumption. **Stock** shows on hand, reserved and available, with the ledger per resource.
 6. **Trace a lot.** **Lots** lists every lot received. Open one to see its receipt and every
    order that used it, with the case and status (for a supplier recall). An order's page lists
-   the **Material lots** it used; material is taken from the oldest lot first.
+   the **Material lots** it used; material is taken from the oldest lot first. On a lot's page,
+   **Put on hold** (with a reason) stops it being used; **Release hold** makes it available again.
 
 ## Run
 
@@ -162,7 +165,7 @@ tests/            unit, integration and e2e tests
 
 - [One-page summary](docs/SUMMARY.md) ([PDF](docs/SUMMARY.pdf)): requirements, functional
   specification, design, user manual. Regenerate the PDF with `npm run docs:summary`.
-- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-26.
+- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-27.
 - [Research note](docs/RESEARCH.md): how implant makers trace material, and what this app does
   and does not cover.
 - [AI usage](docs/AI_USAGE.md): how AI tools were used, what the human decided, how output was
