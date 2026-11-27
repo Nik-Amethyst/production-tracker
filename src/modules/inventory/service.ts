@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import { resources, stockMovements, uoms } from './schema';
 import { err, ok, type Result } from '@/shared/result';
 import { roundQty } from '@/shared/qty';
@@ -8,6 +8,7 @@ import {
   checkCanConsume, checkCanReserve,
   type Line, type MovementRef, type ResourceKind, type ResourceView,
 } from './domain/stock';
+import { allocateFifo, lotBalances, type LotBalance } from './domain/lots';
 
 type Row = typeof resources.$inferSelect;
 export type ResourceRow = { r: Row; unit: string };
@@ -101,14 +102,29 @@ export function consume(tx: Tx, reserved: Line[], actual: Line[], ref: MovementR
   for (const l of merge(actual)) {
     const r = views.find((v) => v.id === l.resourceId)!;
     if (l.quantity <= 0) continue;
-    if (r.kind === 'MATERIAL') {
-      const onHand = roundQty(r.onHand - l.quantity);
-      setStock(tx, r.id, { onHand });
-      r.onHand = onHand;
+    if (r.kind !== 'MATERIAL') {
+      move(tx, r.id, 'CONSUME', l.quantity, ref);
+      continue;
     }
-    move(tx, r.id, 'CONSUME', l.quantity, ref);
+    const onHand = roundQty(r.onHand - l.quantity);
+    setStock(tx, r.id, { onHand });
+    r.onHand = onHand;
+    // One CONSUME row per lot it came out of, oldest lot first (ADR-26).
+    for (const p of allocateFifo(lotsOf(tx, r.id), l.quantity)) {
+      move(tx, r.id, 'CONSUME', p.quantity, ref, { actor: null, at: ref.at, lot: p.lot });
+    }
   }
   return ok(undefined);
+}
+
+/** What is left of each lot of one material, oldest first, replayed from its ledger. */
+export function lotsOf(tx: Tx | Reader, resourceId: number): LotBalance[] {
+  return lotBalances(tx.select({
+    id: stockMovements.id, type: stockMovements.type, quantity: stockMovements.quantity,
+    lot: stockMovements.lot, at: stockMovements.at,
+  }).from(stockMovements)
+    .where(and(eq(stockMovements.resourceId, resourceId), ne(stockMovements.type, 'RESERVE'), ne(stockMovements.type, 'RELEASE')))
+    .all());
 }
 
 export type ReceiveLine = { resourceId: number; quantity: number; lot?: string | null };

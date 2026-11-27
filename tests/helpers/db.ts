@@ -2,6 +2,7 @@ import { expect } from 'vitest';
 import { roundQty } from '@/shared/qty';
 import { openDb, runMigrations, type Db } from '@/shared/db/client';
 import { resources, stockMovements } from '@/shared/db/schema';
+import { lotBalances } from '@/modules/inventory/domain/lots';
 
 export function createTestDb(): Db {
   const db = openDb(':memory:');
@@ -23,5 +24,9 @@ export function assertStockReconciles(db: Db): void {
     expect(r.reserved, `${r.code} reserved`).toBe(roundQty(sum('RESERVE') - sum('RELEASE')));
     expect(r.reserved).toBeGreaterThanOrEqual(0);
     expect(r.reserved).toBeLessThanOrEqual(r.onHand);
+    // Lots (ADR-26): what is left of each lot adds up to on hand, and no lot goes below zero.
+    const lots = lotBalances(moves.filter((m) => m.resourceId === r.id));
+    expect(roundQty(lots.reduce((a, l) => a + l.quantity, 0)), `${r.code} lots`).toBe(r.onHand);
+    for (const l of lots) expect(l.quantity, `${r.code} lot ${l.lot}`).toBeGreaterThanOrEqual(0);
   }
 }

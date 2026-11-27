@@ -9,7 +9,7 @@ import { ok } from '@/shared/result';
 import type { Db } from '@/shared/db/client';
 import {
   consume, getConsumptionByDay, getConsumptionTotals, getResourceByCode, getResourceLedger, getLowStock,
-  listResources, receive, release, reserve, type MovementRef,
+  listResources, receive, release, reserve, type MovementRef, listLots, getLotUses, getOrderLots, lotsOf,
 } from '@/modules/inventory';
 
 let db: Db;
@@ -251,5 +251,69 @@ describe('queries', () => {
       expect(series.total).toBe(totals.last14Days);
       expect(series.total).toBe(1.9);
     });
+  });
+});
+
+describe('lots (ADR-26)', () => {
+  const day = (d: number) => `2026-03-0${d}T08:00:00.000Z`;
+  const use = (q: number, r: MovementRef = ref) => runCommand(db, (tx) => {
+    const res = reserve(tx, [{ resourceId: P, quantity: q }], r);
+    return res.ok ? consume(tx, [{ resourceId: P, quantity: q }], [{ resourceId: P, quantity: q }], r) : res;
+  });
+
+  it('consumes the oldest lot first and splits across lots', () => {
+    recv(P, 1, day(1), 'A');
+    recv(P, 5, day(2), 'B');
+    expect(use(1.5).ok).toBe(true);
+    const c = moves().filter((m) => m.type === 'CONSUME').map((m) => [m.lot, m.quantity]);
+    expect(c).toEqual([['A', 1], ['B', 0.5]]);
+    assertStockReconciles(db);
+  });
+
+  it('books stock received without a lot as "" so it is not confused with older untracked rows', () => {
+    recv(P, 2, day(1));
+    use(1);
+    expect(moves().find((m) => m.type === 'CONSUME')!.lot).toBe('');
+    assertStockReconciles(db);
+  });
+
+  it('lists each lot with what is left, its receipt and the orders that used it', () => {
+    recv(P, 1, day(1), 'A');
+    recv(P, 5, day(2), 'B');
+    use(1.5);
+    use(1, { ...ref, orderId: 2, orderCode: 'MO-2' });
+    const lots = listLots(db).map((l) => [l.lot, l.received, l.remaining, l.receiptCodes, l.orderCodes]);
+    expect(lots).toEqual([['B', 5, 3.5, ['PR-0001'], ['MO-1', 'MO-2']], ['A', 1, 0, ['PR-0001'], ['MO-1']]]);
+    expect(listLots(db, { lot: 'A' })).toHaveLength(1);
+    expect(listLots(db, { lot: 'nope' })).toEqual([]);
+  });
+
+  it('traces forward from a lot to the orders and back from an order to its lots', () => {
+    recv(P, 1, day(1), 'A');
+    recv(P, 5, day(2), 'B');
+    use(1.5);
+    use(1, { ...ref, orderId: 2, orderCode: 'MO-2' });
+    expect(getLotUses(db, 'A').map((u) => [u.orderCode, u.quantity])).toEqual([['MO-1', 1]]);
+    expect(getLotUses(db, 'B').map((u) => [u.orderCode, u.quantity])).toEqual([['MO-1', 0.5], ['MO-2', 1]]);
+    expect(getOrderLots(db, 1).map((u) => [u.resourceCode, u.lot, u.quantity])).toEqual([['POWDER', 'A', 1], ['POWDER', 'B', 0.5]]);
+  });
+
+  it('ignores machines and labour', () => {
+    recv(P, 1, day(1), 'A');
+    runCommand(db, (tx) => consume(tx, [], [{ resourceId: 2, quantity: 3 }], ref));
+    expect(getOrderLots(db, 1)).toEqual([]);
+    expect(listLots(db).map((l) => l.resourceCode)).toEqual(['POWDER']);
+  });
+
+  it('spreads consumption booked before lots were tracked oldest first', () => {
+    recv(P, 1, day(1), 'A');
+    recv(P, 5, day(2), 'B');
+    db.insert(stockMovements).values({ resourceId: P, type: 'CONSUME', quantity: 2, at: day(3), orderId: 9, orderCode: 'MO-9' }).run();
+    db.update(resources).set({ onHand: 4 }).where(eq(resources.id, P)).run();
+    expect(lotsOf(db, P).map((l) => [l.lot, l.quantity])).toEqual([['A', 0], ['B', 4]]);
+    assertStockReconciles(db);
+    use(1);
+    expect(moves().filter((m) => m.type === 'CONSUME').at(-1)).toMatchObject({ lot: 'B', quantity: 1 });
+    expect(getOrderLots(db, 9).map((u) => u.lot)).toEqual([null]);
   });
 });
