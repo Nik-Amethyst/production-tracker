@@ -1,0 +1,57 @@
+import path from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { resetDemo } from './helpers';
+
+const axePath = path.join(process.cwd(), 'node_modules/axe-core/axe.min.js');
+
+const PAGES = [
+  '/', '/board', '/orders', '/orders/ORD-0007', '/resources', '/resources/ARGON',
+  '/receipts', '/receipts/new', '/receipts/PR-0003', '/receipts/PR-0001',
+  '/setup/units', '/setup/materials', '/setup/machines', '/setup/labour', '/setup/stations',
+  '/setup/products', '/setup/products/CRANIAL', '/setup/products/CRANIAL/edit',
+];
+
+/** Serious and critical axe violations on the current page, one line each. */
+async function violations(page: Page): Promise<string[]> {
+  // Colours are only final once open/fade animations end; axe would measure mid-transition.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  await page.addScriptTag({ path: axePath });
+  return page.evaluate(async () => {
+    const axe = (window as unknown as { axe: { run: (c: Document) => Promise<{ violations: { id: string; impact: string; nodes: { target: string[] }[] }[] }> } }).axe;
+    const { violations: v } = await axe.run(document);
+    return v.filter((x) => x.impact === 'serious' || x.impact === 'critical')
+      .map((x) => `${x.id}: ${x.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+  });
+}
+
+test.beforeEach(async ({ page }) => {
+  await resetDemo(page);
+});
+
+for (const [label, viewport] of [['desktop', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
+  test(`no serious accessibility violations on any page (${label})`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(viewport);
+    for (const path of PAGES) {
+      await page.goto(path, { waitUntil: 'networkidle' });
+      expect(await violations(page), path).toEqual([]);
+    }
+  });
+}
+
+test('no serious accessibility violations in the main dialogs', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New order' }).first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await violations(page), 'new order').toEqual([]);
+
+  await page.goto('/receipts/PR-0003');
+  await page.getByRole('button', { name: 'Post receipt PR-0003' }).click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  expect(await violations(page), 'post receipt').toEqual([]);
+
+  await page.goto('/orders/ORD-0007');
+  await page.getByRole('button', { name: /^Cancel order/ }).click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  expect(await violations(page), 'cancel order').toEqual([]);
+});
