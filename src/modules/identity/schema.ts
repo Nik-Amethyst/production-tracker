@@ -18,3 +18,18 @@ export const sessions = sqliteTable('sessions', {
   createdAt: text('created_at').notNull(),
   expiresAt: text('expires_at').notNull(),
 });
+
+/**
+ * Security log (OWASP A09, ADR-31): sign-ins, failures, refusals and user changes. Append-only.
+ * Names are stored as text, like the order event log, so the record outlives the user row.
+ */
+export const securityEvents = sqliteTable('security_events', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  at: text('at').notNull(),
+  type: text('type').notNull(),
+  /** Who did it: the signed-in username, or the username typed at sign-in. */
+  actor: text('actor'),
+  /** The user it was done to, for user changes. */
+  target: text('target'),
+  detail: text('detail').notNull().default(''),
+});

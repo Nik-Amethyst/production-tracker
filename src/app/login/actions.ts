@@ -23,7 +23,7 @@ export async function signInAction(username: unknown, password: unknown): Promis
 export async function signOutAction(): Promise<void> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
-  if (token) signOut(getDb(), token);
+  if (token) signOut(getDb(), token, new Date());
   jar.delete(SESSION_COOKIE);
   redirect('/login');
 }

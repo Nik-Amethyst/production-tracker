@@ -2,7 +2,7 @@ import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/shared/db/client';
-import { can, refusal, userForSession, type Permission, type SessionUser } from '@/modules/identity';
+import { can, logSecurityEvent, refusal, userForSession, type Permission, type SessionUser } from '@/modules/identity';
 
 /** Cookie that carries the session token (ADR-30). The middleware checks only that it is present. */
 export const SESSION_COOKIE = 'session';
@@ -35,7 +35,16 @@ export async function authorize(
 ): Promise<{ ok: true; user: SessionUser } | { ok: false; error: string }> {
   const user = await currentUser();
   if (!user) return { ok: false, error: 'Your session has ended. Sign in again.' };
-  if (!can(user.role, permission)) return { ok: false, error: refusal(user.role, permission) };
+  if (!can(user.role, permission)) {
+    // The UI hides what a role cannot do, so a refusal here is a stale page or a crafted request:
+    // worth a line in the security log (OWASP A09).
+    try {
+      logSecurityEvent(getDb(), { type: 'REFUSED', actor: user.username, detail: permission }, new Date());
+    } catch (e) {
+      console.error('[security] could not log refusal', e);
+    }
+    return { ok: false, error: refusal(user.role, permission) };
+  }
   return { ok: true, user };
 }
 

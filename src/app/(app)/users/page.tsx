@@ -2,12 +2,18 @@ import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
 import { formatDateTime } from '@/shared/format';
-import { MIN_PASSWORD, ROLES, ROLE_LABEL, can, listUsers, refusal, type UserView } from '@/modules/identity';
+import {
+  MIN_PASSWORD, ROLES, ROLE_LABEL, SECURITY_EVENT_LABEL, can, listSecurityEvents, listUsers, refusal, type UserView,
+} from '@/modules/identity';
 import { requireUser } from '@/lib/session';
 import { deleteUserAction, saveUserAction, setUserActiveAction } from '@/app/(app)/users/actions';
 import { EntityDialog, type FormField } from '@/components/setup/entity-dialog';
 import { ArchiveButton, DeleteButton } from '@/components/setup/row-actions';
 import { SetupTable, type SetupRow } from '@/components/setup/setup-table';
+import { cn } from '@/lib/utils';
+
+const th = 'px-3 py-2 text-left font-normal';
+const WARN = new Set(['SIGN_IN_FAILED', 'SIGN_IN_THROTTLED', 'REFUSED']);
 
 export const metadata = { title: 'Users' };
 
@@ -39,7 +45,9 @@ export default async function UsersPage() {
   if (!can(me.role, 'users.manage')) {
     return <PageHeader title="Users" description={refusal(me.role, 'users.manage')} />;
   }
-  const users = listUsers(getDb());
+  const db = getDb();
+  const users = listUsers(db);
+  const events = listSecurityEvents(db, 50);
   const rows: SetupRow[] = users.map((u) => ({
     id: u.id,
     search: `${u.username} ${u.name} ${ROLE_LABEL[u.role]}`.toLowerCase(),
@@ -80,6 +88,47 @@ export default async function UsersPage() {
         rows={rows}
         action={<EntityDialog permission="users.manage" primary triggerLabel="New user" title="New user"
           submitLabel="Create" fields={fields()} action={saveUserAction} />} />
+
+      <section aria-labelledby="security-log-h" className="mt-10 grid gap-3">
+        <div>
+          <h2 id="security-log-h" className="text-base font-semibold">Security log</h2>
+          <p className="text-sm text-muted-foreground">
+            The latest 50 sign-ins, failed sign-ins, refused actions and user changes, newest first.
+          </p>
+        </div>
+        <div tabIndex={0} role="region" aria-label="Security log, scrollable"
+          className="relative overflow-x-auto rounded-lg border border-border bg-card outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+          <table aria-label="Security log" className="w-full min-w-[44rem] text-sm">
+            <thead className="border-b border-border text-xs text-muted-foreground">
+              <tr>
+                <th scope="col" className={th}>When</th>
+                <th scope="col" className={th}>Event</th>
+                <th scope="col" className={th}>By</th>
+                <th scope="col" className={th}>User</th>
+                <th scope="col" className={th}>Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {events.length === 0 && (
+                <tr><td colSpan={5} className="px-3 py-4 text-muted-foreground">Nothing logged yet.</td></tr>
+              )}
+              {events.map((e) => (
+                <tr key={e.id} className="border-b border-border last:border-0">
+                  <td className="px-3 py-2 whitespace-nowrap tabular-nums text-muted-foreground">
+                    <time dateTime={e.at}>{formatDateTime(e.at)}</time>
+                  </td>
+                  <td className={cn('px-3 py-2 whitespace-nowrap', WARN.has(e.type) && 'font-medium text-risk')}>
+                    {SECURITY_EVENT_LABEL[e.type]}
+                  </td>
+                  <td className="px-3 py-2 font-mono text-[0.8125rem]">{e.actor ?? '–'}</td>
+                  <td className="px-3 py-2 font-mono text-[0.8125rem]">{e.target ?? '–'}</td>
+                  <td className="px-3 py-2">{e.detail || <span className="text-muted-foreground">–</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </>
   );
 }

@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, lte, ne } from 'drizzle-orm';
 import { z } from 'zod';
-import { sessions, users } from './schema';
+import { securityEvents, sessions, users } from './schema';
 import { hashPassword, verifyPassword } from './password';
 import { ROLES, type Role } from './permissions';
 import { clearFailures, lockedFor, recordFailure } from './throttle';
+import { logSecurityEvent, type By } from './audit';
 import { err, ok, type Result } from '@/shared/result';
 import { runCommand } from '@/shared/db/command';
 import type { Db, Tx } from '@/shared/db/client';
@@ -68,13 +69,19 @@ export function signIn(
   const password = typeof input.password === 'string' ? input.password : '';
   if (!username || !password) return err('INVALID_INPUT', 'Enter your username and password.');
   const wait = lockedFor(username, now);
+  // Usernames are logged as typed (capped): never the password.
+  const typed = username.slice(0, 32);
   if (wait > 0) {
+    logSecurityEvent(db, { type: 'SIGN_IN_THROTTLED', actor: typed }, now);
     return err('FORBIDDEN', `Too many failed sign-ins. Try again in ${wait} minute${wait === 1 ? '' : 's'}.`);
   }
   const u = db.select().from(users).where(eq(users.username, username)).get();
   const matches = verifyPassword(password, u?.passwordHash ?? (dummyHash ??= hashPassword(randomBytes(16).toString('hex'))));
   if (!u || !matches || !u.active) {
     recordFailure(username, now);
+    // The reason is for the admin's log only; the form gives one message for all three.
+    const reason = !u ? 'unknown username' : !matches ? 'wrong password' : 'deactivated user';
+    logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: typed, detail: reason }, now);
     return err('INVALID_INPUT', WRONG);
   }
   clearFailures(username);
@@ -87,13 +94,17 @@ export function signIn(
       tokenHash: hashToken(token), userId: u.id, createdAt: now.toISOString(), expiresAt: expiresAt.toISOString(),
     }).run();
     tx.update(users).set({ lastSignInAt: now.toISOString() }).where(eq(users.id, u.id)).run();
+    logSecurityEvent(tx, { type: 'SIGN_IN', actor: u.username }, now);
   });
   const { id, name, role } = toView(u);
   return ok({ token, expiresAt, user: { id, username: u.username, name, role } });
 }
 
-export function signOut(db: Db, token: string): void {
+export function signOut(db: Db, token: string, now: Date): void {
+  const row = db.select({ username: users.username }).from(sessions).innerJoin(users, eq(users.id, sessions.userId))
+    .where(eq(sessions.tokenHash, hashToken(token))).get();
   db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token))).run();
+  if (row) logSecurityEvent(db, { type: 'SIGN_OUT', actor: row.username }, now);
 }
 
 /** The active user a session token belongs to, or null if it is unknown, expired or deactivated. */
@@ -124,7 +135,7 @@ function isLastAdmin(tx: Tx, u: typeof users.$inferSelect): boolean {
 
 const LAST_ADMIN = 'This is the only active admin. Make another user an admin first.';
 
-export function createUser(db: Db, input: unknown, now: Date): Result<{ id: number }> {
+export function createUser(db: Db, input: unknown, now: Date, by?: By): Result<{ id: number }> {
   const p = parse(createSchema, input);
   if (!p.ok) return p;
   const v = p.value;
@@ -132,12 +143,12 @@ export function createUser(db: Db, input: unknown, now: Date): Result<{ id: numb
     if (tx.select().from(users).where(eq(users.username, v.username)).get()) {
       return err('INVALID_INPUT', `Username ${v.username} is taken`, 'username');
     }
-    return ok({
-      id: tx.insert(users).values({
-        username: v.username, name: v.name, role: v.role, passwordHash: hashPassword(v.password),
-        createdAt: now.toISOString(),
-      }).returning({ id: users.id }).get().id,
-    });
+    const id = tx.insert(users).values({
+      username: v.username, name: v.name, role: v.role, passwordHash: hashPassword(v.password),
+      createdAt: now.toISOString(),
+    }).returning({ id: users.id }).get().id;
+    logSecurityEvent(tx, { type: 'USER_CREATED', actor: by?.username, target: v.username, detail: `role ${v.role}` }, now);
+    return ok({ id });
   });
 }
 
@@ -147,44 +158,52 @@ const SELF = 'You cannot change your own role or deactivate yourself. Ask anothe
  * Change name, role, and password if one is given. A role or password change signs them out.
  * `by` is the admin making the change: they cannot change their own role.
  */
-export function updateUser(db: Db, input: unknown, by?: number): Result<void> {
+export function updateUser(db: Db, input: unknown, by?: By, now = new Date()): Result<void> {
   const p = parse(updateSchema, input);
   if (!p.ok) return p;
   const v = p.value;
   return runCommand(db, (tx) => {
     const u = tx.select().from(users).where(eq(users.id, v.id)).get();
     if (!u) return err('NOT_FOUND', 'User not found');
-    if (by === u.id && v.role !== u.role) return err('INVALID_INPUT', SELF, 'role');
+    if (by?.id === u.id && v.role !== u.role) return err('INVALID_INPUT', SELF, 'role');
     if (v.role !== 'ADMIN' && isLastAdmin(tx, u)) return err('INVALID_INPUT', LAST_ADMIN, 'role');
     const newPassword = v.password ? hashPassword(v.password) : null;
     tx.update(users).set({ name: v.name, role: v.role, ...(newPassword ? { passwordHash: newPassword } : {}) })
       .where(eq(users.id, v.id)).run();
     if (newPassword || v.role !== u.role) endSessions(tx, v.id);
+    const changes = [
+      v.name !== u.name && 'name', v.role !== u.role && `role ${u.role} → ${v.role}`, newPassword && 'password',
+    ].filter(Boolean).join(', ');
+    if (changes) logSecurityEvent(tx, { type: 'USER_UPDATED', actor: by?.username, target: u.username, detail: changes }, now);
     return ok(undefined);
   });
 }
 
 /** Deactivating signs the user out at once; their history keeps their name. */
-export function setUserActive(db: Db, input: { id: number; active: boolean }, by?: number): Result<void> {
+export function setUserActive(db: Db, input: { id: number; active: boolean }, by?: By, now = new Date()): Result<void> {
   return runCommand(db, (tx) => {
     const u = tx.select().from(users).where(eq(users.id, input.id)).get();
     if (!u) return err('NOT_FOUND', 'User not found');
-    if (by === u.id && !input.active) return err('INVALID_INPUT', SELF);
+    if (by?.id === u.id && !input.active) return err('INVALID_INPUT', SELF);
     if (!input.active && isLastAdmin(tx, u)) return err('INVALID_INPUT', LAST_ADMIN);
     tx.update(users).set({ active: input.active }).where(eq(users.id, input.id)).run();
     if (!input.active) endSessions(tx, input.id);
+    if (input.active !== u.active) {
+      logSecurityEvent(tx, { type: input.active ? 'USER_REACTIVATED' : 'USER_DEACTIVATED', actor: by?.username, target: u.username }, now);
+    }
     return ok(undefined);
   });
 }
 
 /** Only a user who has never signed in can be deleted; anyone else may have history, so archive. */
-export function deleteUser(db: Db, id: number): Result<void> {
+export function deleteUser(db: Db, id: number, by?: By, now = new Date()): Result<void> {
   return runCommand(db, (tx) => {
     const u = tx.select().from(users).where(eq(users.id, id)).get();
     if (!u) return err('NOT_FOUND', 'User not found');
     if (isLastAdmin(tx, u)) return err('INVALID_INPUT', LAST_ADMIN);
     if (u.lastSignInAt) return err('IN_USE', `${u.username} has signed in before — deactivate them instead.`);
     tx.delete(users).where(eq(users.id, id)).run();
+    logSecurityEvent(tx, { type: 'USER_DELETED', actor: by?.username, target: u.username }, now);
     return ok(undefined);
   });
 }
@@ -204,6 +223,7 @@ export const DEMO_USERS: readonly { username: string; name: string; role: Role }
 export function ensureDemoUsers(db: Db, now: Date, reset = false): void {
   db.transaction((tx) => {
     if (reset) {
+      tx.delete(securityEvents).run();
       tx.delete(sessions).run();
       tx.delete(users).run();
     } else if (tx.select({ id: users.id }).from(users).limit(1).get()) {

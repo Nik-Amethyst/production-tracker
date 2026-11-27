@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { createTestDb } from '../helpers/db';
 import { sessions, users } from '@/shared/db/schema';
 import {
-  resetThrottle, createUser, deleteUser, ensureDemoUsers, listUsers, setUserActive, signIn, signOut, updateUser, userForSession,
+  listSecurityEvents, resetThrottle, createUser, deleteUser, ensureDemoUsers, listUsers, setUserActive, signIn, signOut, updateUser, userForSession,
 } from '@/modules/identity';
 import type { Db } from '@/shared/db/client';
 
@@ -65,7 +65,7 @@ describe('signIn and sessions', () => {
   it('ends the session on sign-out, and ignores unknown or missing tokens', () => {
     const r = login('admin');
     if (!r.ok) throw new Error();
-    signOut(db, r.value.token);
+    signOut(db, r.value.token, now);
     expect(userForSession(db, r.value.token, now)).toBeNull();
     expect(userForSession(db, 'made-up', now)).toBeNull();
     expect(userForSession(db, undefined, now)).toBeNull();
@@ -135,9 +135,9 @@ describe('an admin acting on themselves', () => {
     const admin = idOf('admin');
     updateUser(db, { id: idOf('qa'), name: 'Somchai', role: 'ADMIN' });
     const self = 'You cannot change your own role or deactivate yourself. Ask another admin.';
-    expect(updateUser(db, { id: admin, name: 'Ploy', role: 'QA' }, admin)).toMatchObject({ ok: false, error: { message: self } });
-    expect(setUserActive(db, { id: admin, active: false }, admin)).toMatchObject({ ok: false, error: { message: self } });
-    expect(updateUser(db, { id: admin, name: 'Ploy S', role: 'ADMIN' }, admin).ok).toBe(true);
+    expect(updateUser(db, { id: admin, name: 'Ploy', role: 'QA' }, { id: admin, username: 'admin' })).toMatchObject({ ok: false, error: { message: self } });
+    expect(setUserActive(db, { id: admin, active: false }, { id: admin, username: 'admin' })).toMatchObject({ ok: false, error: { message: self } });
+    expect(updateUser(db, { id: admin, name: 'Ploy S', role: 'ADMIN' }, { id: admin, username: 'admin' }).ok).toBe(true);
   });
 });
 
@@ -169,5 +169,56 @@ describe('session housekeeping', () => {
     login('admin');
     signIn(db, { username: 'qa', password: 'demo' }, later(13));
     expect(db.select().from(sessions).all()).toHaveLength(1);
+  });
+});
+
+describe('security log', () => {
+  const log = () => listSecurityEvents(db).map((e) => [e.type, e.actor, e.target, e.detail]).reverse();
+  const by = (u: string) => ({ id: idOf(u), username: u });
+
+  it('records sign-ins, failures with their reason, throttling and sign-out, never the password', () => {
+    const r = login('admin');
+    login('admin', 'hunter2-secret');
+    login('nobody');
+    setUserActive(db, { id: idOf('qa'), active: false }, by('admin'));
+    login('qa');
+    for (let i = 0; i < 5; i++) login('planner', 'x');
+    if (r.ok) signOut(db, r.value.token, now);
+    expect(log()).toEqual([
+      ['SIGN_IN', 'admin', null, ''],
+      ['SIGN_IN_FAILED', 'admin', null, 'wrong password'],
+      ['SIGN_IN_FAILED', 'nobody', null, 'unknown username'],
+      ['USER_DEACTIVATED', 'admin', 'qa', ''],
+      ['SIGN_IN_FAILED', 'qa', null, 'deactivated user'],
+      ...Array(4).fill(['SIGN_IN_FAILED', 'planner', null, 'wrong password']),
+      ['SIGN_IN_FAILED', 'planner', null, 'wrong password'],
+      ['SIGN_OUT', 'admin', null, ''],
+    ]);
+    login('planner');
+    expect(log().at(-1)).toEqual(['SIGN_IN_THROTTLED', 'planner', null, '']);
+    expect(JSON.stringify(listSecurityEvents(db))).not.toContain('hunter2');
+  });
+
+  it('records user changes with who made them and what changed', () => {
+    const id = createUser(db, { username: 'jane', name: 'Jane', role: 'QA', password: 'pass-word' }, now, by('admin'));
+    if (!id.ok) throw new Error();
+    updateUser(db, { id: id.value.id, name: 'Jane D', role: 'PLANNER', password: 'new-pass-1' }, by('admin'));
+    updateUser(db, { id: id.value.id, name: 'Jane D', role: 'PLANNER' }, by('admin'));
+    setUserActive(db, { id: id.value.id, active: false }, by('admin'));
+    setUserActive(db, { id: id.value.id, active: true }, by('admin'));
+    deleteUser(db, id.value.id, by('admin'));
+    expect(log()).toEqual([
+      ['USER_CREATED', 'admin', 'jane', 'role QA'],
+      ['USER_UPDATED', 'admin', 'jane', 'name, role QA → PLANNER, password'],
+      ['USER_DEACTIVATED', 'admin', 'jane', ''],
+      ['USER_REACTIVATED', 'admin', 'jane', ''],
+      ['USER_DELETED', 'admin', 'jane', ''],
+    ]);
+  });
+
+  it('logs nothing when a command is refused', () => {
+    deleteUser(db, idOf('admin'), by('admin'));
+    createUser(db, { username: 'admin', name: 'X', role: 'QA', password: 'pass-word' }, now, by('admin'));
+    expect(log()).toEqual([]);
   });
 });

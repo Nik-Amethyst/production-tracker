@@ -32,19 +32,19 @@ export async function saveUserAction(input: unknown): Promise<ActionResult> {
   const i = input as Record<string, unknown>;
   const fields = { name: text(i.name), role: text(i.role), password: text(i.password) };
   if (i.id === undefined || i.id === '') {
-    return run('createUser', () => createUser(getDb(), { username: text(i.username), ...fields }, new Date()),
+    return run('createUser', () => createUser(getDb(), { username: text(i.username), ...fields }, new Date(), a.user),
       `User ${text(i.username).trim().toLowerCase()} created`);
   }
   const id = Number(i.id);
   if (!isId(id)) return bad();
-  return run('updateUser', () => updateUser(getDb(), { id, ...fields }, a.user.id), 'User saved');
+  return run('updateUser', () => updateUser(getDb(), { id, ...fields }, a.user), 'User saved');
 }
 
 export async function setUserActiveAction(id: number, active: boolean): Promise<ActionResult> {
   const a = await authorize('users.manage');
   if (!a.ok) return { ok: false, error: a.error };
   if (!isId(id) || typeof active !== 'boolean') return bad();
-  return run('setUserActive', () => setUserActive(getDb(), { id, active }, a.user.id),
+  return run('setUserActive', () => setUserActive(getDb(), { id, active }, a.user),
     active ? 'User reactivated' : 'User deactivated and signed out');
 }
 
@@ -52,5 +52,5 @@ export async function deleteUserAction(id: number): Promise<ActionResult> {
   const a = await authorize('users.manage');
   if (!a.ok) return { ok: false, error: a.error };
   if (!isId(id)) return bad();
-  return run('deleteUser', () => deleteUser(getDb(), id), 'User deleted');
+  return run('deleteUser', () => deleteUser(getDb(), id, a.user), 'User deleted');
 }

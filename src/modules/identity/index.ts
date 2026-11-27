@@ -5,3 +5,4 @@ export {
   signIn, signOut, updateUser, userForSession, type SessionUser, type UserView,
 } from './service';
 export { MAX_FAILURES, WINDOW_MS, resetThrottle } from './throttle';
+export { SECURITY_EVENT_LABEL, listSecurityEvents, logSecurityEvent, type By, type SecurityEvent, type SecurityEventType } from './audit';
