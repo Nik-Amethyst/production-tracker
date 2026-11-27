@@ -45,6 +45,9 @@ More screens: [production board](docs/screenshots/board.png) ·
   records their name. **Admin** does everything and manages **Users**; **Planner** handles orders,
   receipts and setup; **Operator** runs production steps; **QA** runs inspection steps and holds
   lots. Controls a role cannot use are hidden. The sign-in page has one-click demo accounts.
+- **Security.** Reviewed against the OWASP Top 10:2025 ([docs/SECURITY.md](docs/SECURITY.md)):
+  nonce Content Security Policy and security headers, sign-in throttling, a security log on the
+  Users page, change your own password, and a test that every server action checks the role.
 - **Production board, orders list, dashboard and stock pages** as before: capacity per station,
   rework loops, planned vs actual consumption, late and at-risk orders.
 
@@ -77,14 +80,17 @@ one to sign in with a click, or type it (password `demo` for each):
 | `operator` | Nok | Operator | Start and complete steps that are not inspection |
 | `qa` | Somchai | QA | Start, pass and fail inspection steps; hold and release lots |
 
-Everyone can view every page. Your name is recorded on everything you change. **Sign out** is next
-to your name in the sidebar. A session lasts 12 hours.
+Everyone can view every page. Your name is recorded on everything you change. Next to your name
+in the sidebar: the key button changes your password (at least 8 characters; your other browsers
+are signed out), and **Sign out**. A session lasts 12 hours. Five wrong passwords for one username
+within 15 minutes lock that username until the 15 minutes are up.
 
 **Manage users** (admin). **Users** in the sidebar: **New user** with a username, name, role and
 password; **Edit** to change the name, role or password (blank keeps it). Changing someone's role
 or password, or **Deactivate**, signs them out at once. Only a user who has never signed in can be
 deleted. The last active admin cannot be demoted or deactivated, and you cannot change your own
-role or deactivate yourself.
+role or deactivate yourself. The **Security log** below the list shows the latest sign-ins,
+failed sign-ins, refused actions and user changes.
 
 **Set up master data** (Setup group in the sidebar), in this order:
 
@@ -204,7 +210,8 @@ tests/            unit, integration and e2e tests
 
 - [One-page summary](docs/SUMMARY.md) ([PDF](docs/SUMMARY.pdf)): requirements, functional
   specification, design, user manual. Regenerate the PDF with `npm run docs:summary`.
-- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-30.
+- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-31.
+- [Security review](docs/SECURITY.md): the app against the OWASP Top 10:2025.
 - [Research note](docs/RESEARCH.md): how implant makers trace material, and what this app does
   and does not cover.
 - [AI usage](docs/AI_USAGE.md): how AI tools were used, what the human decided, how output was

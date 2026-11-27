@@ -8,7 +8,7 @@ ADR-24 come from the second round, which added master data, product routes and p
 parts of ADR-5, ADR-10 and ADR-18 as noted in those records. ADR-25 to ADR-29 add material
 shortage and lot traceability (see `docs/RESEARCH.md`). ADR-30 adds sign-in and roles (see the
 [users and roles spec](superpowers/specs/2026-11-27-users-and-roles-design.md)) and supersedes
-ADR-7.
+ADR-7. ADR-31 records the OWASP Top 10:2025 review (see `docs/SECURITY.md`).
 
 Each record states the context, the decision, the alternatives considered, the consequences, and
 the condition under which we would revisit it.
@@ -45,6 +45,7 @@ the condition under which we would revisit it.
 | [28](#adr-28-device-history-record-as-a-printable-page-with-paper-sign-off) | Device history record as a printable page with paper sign-off | Accepted |
 | [29](#adr-29-incoming-inspection-reuses-lot-holds) | Incoming inspection reuses lot holds | Accepted |
 | [30](#adr-30-sign-in-with-roles-checked-on-the-server) | Sign-in with roles checked on the server | Accepted |
+| [31](#adr-31-owasp-top-10-hardening-csp-throttle-security-log) | OWASP Top 10 hardening: CSP, throttle, security log | Accepted |
 
 ---
 
@@ -738,3 +739,46 @@ self-service password change, no lockout after failed attempts and no multi-fact
 and lockout on sign-in, 21 CFR Part 11 electronic signatures (re-enter the password to sign a QA
 release, with the meaning of the signature recorded), and a user id on each event alongside the
 name.
+
+## ADR-31 OWASP Top 10 hardening: CSP, throttle, security log
+
+**Context.** With sign-in in place (ADR-30), the app was reviewed against the OWASP Top 10:2025 and
+the OWASP Next.js cheat sheet. The review found an open redirect after sign-in, a read-only server
+action without a session check, a timing difference that revealed which usernames exist, no
+throttle on sign-in, no security headers, no record of security events, and a production
+dependency advisory. Full table: `docs/SECURITY.md`.
+
+**Decision.**
+- **Headers.** A per-request nonce Content Security Policy from the middleware, with
+  `strict-dynamic` scripts, no objects, no framing and same-origin forms. Inline styles are
+  allowed, because the chart library and dialog positioning use style attributes and a style cannot
+  run code. Static headers come from `next.config` (nosniff, DENY, referrer and permissions
+  policies, COOP), plus HSTS behind HTTPS. `X-Powered-By` is off. Every page already renders per
+  request (`force-dynamic`), so a nonce costs no caching.
+- **Sign-in.** Five failures for a username in 15 minutes lock it for the rest of the window. The
+  throttle is in memory, since the app is one process (ADR-2), and keyed by username, because a
+  client can set the forwarded IP. Unknown usernames verify against a dummy scrypt hash, so all
+  attempts take the same work. New passwords need 8 characters. Users can change their own
+  password, which ends their other sessions.
+- **Access.** A static test fails the build if an exported server action calls no session or role
+  check. The post-sign-in `next` is parsed as a URL and kept only on this origin. A failing session
+  lookup counts as signed out.
+- **Security log.** A `security_events` table is written in the same transaction as the change,
+  shown on the Users page, and echoed as one JSON line per event.
+- **Supply chain.** The shadcn CLI moves to devDependencies, and PostCSS is pinned to the patched
+  release through `overrides`. CI fails on a high advisory in production dependencies, and
+  Dependabot is on.
+- **Errors.** Error boundaries show a digest, never the error.
+
+**Alternatives.** A Next 16 upgrade to clear the PostCSS advisory (a major version a few days
+before the deadline; the override fixes it within 15.5). A CSP without nonces, using
+`'unsafe-inline'` scripts (weaker against injected scripts). Per-IP throttling (spoofable behind
+a proxy without a trusted-proxy setting). Logging to a file only (an admin could not see it).
+
+**Consequences.** A known username can be locked out for 15 minutes by someone guessing at it.
+Admins can still sign in with another admin account, and the lock expires by itself. The CSP blocks
+any third-party script added later until the policy is changed on purpose. The security log grows
+without limit, which is fine for demo data and needs retention in production.
+
+**When we'd revisit.** SSO (most of A07 moves to the identity provider), more than one instance (a
+shared throttle store), or a penetration test.

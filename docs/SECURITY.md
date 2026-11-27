@@ -1,0 +1,122 @@
+# Security review: OWASP Top 10:2025
+
+A review of the Production Tracker against the [OWASP Top 10:2025](https://owasp.org/Top10/2025/)
+and the [OWASP Next.js Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Nextjs_Security_Cheat_Sheet.html),
+done on 28 Nov 2026 on the `hardening` branch. Decisions: ADR-30 (sign-in and roles) and ADR-31
+(this hardening). This is a prototype on demo data; the last section lists what a production
+deployment would still need.
+
+## How to read this
+
+Each row says what the risk means for this app, what the app does about it, where that lives
+in the code, and the test that proves it. **Fixed in review** marks a gap this review found and
+closed.
+
+## A01 Broken Access Control
+
+| Check | In the app | Evidence |
+|---|---|---|
+| Every change is authorised on the server | Each server action calls `authorize(permission)`; pages only hide controls | `src/lib/session.ts`; `tests/e2e/auth.spec.ts` (role taken away mid-session is refused) |
+| No action can be added without a check | Static test reads every `'use server'` file; each export must call `authorize`, `authCtx`, `as` or `currentUser` | `tests/unit/server-actions-guarded.test.ts` |
+| Read-only action guarded | **Fixed in review:** `previewLinesAction` had no session check; now needs `receipts.manage` | `src/app/(app)/receipts/actions.ts` |
+| Route handlers guarded | CSV export returns 401 without a session; middleware redirects earlier | `src/app/(app)/lots/export/route.ts`; `auth.spec.ts` |
+| Inspection belongs to QA | Step actions pick the permission from the order's current operation on the server | `src/app/actions.ts` (`stepPermission`) |
+| Identity never from the client | The actor is the session user; the browser no longer sends a name | ADR-30 |
+| Open redirect | **Fixed in review:** `?next=/%09/evil.example` passed the old check (browsers drop the tab). Now parsed as a URL and kept only on this origin | `src/lib/safe-next.ts`; `tests/unit/safe-next.test.ts`; `auth.spec.ts` |
+| CSRF | Server actions are POST with Next's Origin/Host check; session cookie is `SameSite=Lax`; no `allowedOrigins` widening. Next 15.5 is not affected by CVE-2026-27978 (16.x only) | `next.config.ts` |
+| SSRF | The server makes no outbound requests | n/a |
+
+## A02 Security Misconfiguration
+
+| Check | In the app | Evidence |
+|---|---|---|
+| Content Security Policy | **Added in review:** per-request nonce CSP, `script-src 'self' 'nonce-…' 'strict-dynamic'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`. Styles allow inline (chart and dialog positioning; a style cannot run code) | `src/middleware.ts`; `tests/e2e/security.spec.ts` (headers, fresh nonce, no violations) |
+| Other headers | **Added:** `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, HSTS behind HTTPS; `X-Powered-By` removed | `next.config.ts`, `src/middleware.ts` |
+| Production build only | Docker and e2e run `next build` + standalone server; never `next dev` | `Dockerfile`, `playwright.config.ts` |
+| No source maps or secrets in the browser | No `productionBrowserSourceMaps`, no `NEXT_PUBLIC_` variables, no secrets at all | `next.config.ts` |
+| Demo accounts | Documented, one-click by design (ADR-30); `SEED_MODE=if-empty` keeps changed passwords | README |
+
+## A03 Software Supply Chain Failures
+
+| Check | In the app | Evidence |
+|---|---|---|
+| Known vulnerabilities in what ships | **Fixed in review:** `npm audit --omit=dev` went from 6 findings to **0**. PostCSS (inside Next) pinned to the patched 8.5.34 through `overrides`; the `shadcn` CLI moved to devDependencies (only its CSS is used, at build time) | `package.json` |
+| Gate in CI | **Added:** `npm audit --omit=dev --audit-level=high` fails the build | `.github/workflows/ci.yml` |
+| Updates | **Added:** Dependabot for npm, GitHub Actions and the Docker base image | `.github/dependabot.yml` |
+| Reproducible installs | `npm ci` from the lockfile in CI and Docker | `Dockerfile` |
+| Accepted | 4 moderate advisories remain in dev tooling only (esbuild through drizzle-kit, about esbuild's dev server, which drizzle-kit does not start) | `npm audit` |
+
+## A04 Cryptographic Failures
+
+| Check | In the app | Evidence |
+|---|---|---|
+| Passwords | scrypt (N=16384, r=8, p=1), 16-byte random salt per hash, constant-time compare | `src/modules/identity/password.ts` |
+| Session tokens | 32 random bytes; the database stores only SHA-256, so a stolen database copy cannot be replayed | `src/modules/identity/service.ts` |
+| Cookie | `HttpOnly`, `SameSite=Lax`, `Secure` behind HTTPS (`X-Forwarded-Proto`) or `COOKIE_SECURE=true` | `src/lib/session.ts` |
+| Transport | HSTS behind a TLS proxy; the app itself does not terminate TLS | `src/middleware.ts` |
+
+## A05 Injection
+
+| Check | In the app | Evidence |
+|---|---|---|
+| SQL | Drizzle query builder with bound parameters; the only raw `sql` is a static index definition; searches filter in memory | `src/modules/**` |
+| XSS | React escapes output; no `dangerouslySetInnerHTML`; CSP as a second line | grep; `security.spec.ts` |
+| CSV formula injection | Cells starting with `= + - @` are prefixed with `'` | `src/lib/csv.ts`; `tests/unit/csv.test.ts` (ADR-28) |
+| Header injection | The CSV file name keeps only `[A-Za-z0-9._-]` | `src/app/(app)/lots/export/route.ts` |
+| Input validation | Zod schemas in every module command; actions check id types | `src/modules/**` |
+
+## A06 Insecure Design
+
+| Check | In the app | Evidence |
+|---|---|---|
+| Business rules on the server | State machine, capacity, stock and the last-admin rule live in module commands, in one transaction with a version check | `src/modules/production`, `identity` |
+| Abuse of sign-in | **Added:** throttle, see A07 | |
+| Self-lockout | An admin cannot demote or deactivate themselves; the last active admin cannot be removed | `tests/integration/identity.test.ts` |
+| Separation of duties | QA, not operators, decides inspections and holds lots | ADR-30 |
+
+## A07 Authentication Failures
+
+| Check | In the app | Evidence |
+|---|---|---|
+| Brute force | **Added:** 5 failed sign-ins for a username in 15 minutes lock it for the rest of the window, including through the change-password form | `src/modules/identity/throttle.ts`; identity tests |
+| Username enumeration | One message for unknown user, wrong password and deactivated user. **Fixed in review:** an unknown username skipped scrypt, so timing told them apart; it now verifies against a dummy hash | `service.ts` (`signIn`) |
+| Password policy | **Raised in review:** 8 characters minimum for new and changed passwords (the seeded demo accounts keep `demo`) | `MIN_PASSWORD` |
+| Change password | **Added:** needs the current password; ends the user's other sessions | `changeOwnPassword`; `users.spec.ts` |
+| Session lifetime | 12 hours absolute; sign-out deletes the session; role or password change and deactivation end sessions; expired rows are purged at sign-in | identity tests |
+| Session fixation | A new random token on every sign-in | `signIn` |
+
+## A08 Software or Data Integrity Failures
+
+| Check | In the app | Evidence |
+|---|---|---|
+| Record integrity | Order events, stock ledger and security log are append-only; commands write them in the same transaction | ADR-3 |
+| Untrusted deserialisation | None: server action arguments are plain values, validated by Zod | |
+| Build integrity | Lockfile, `npm ci`, CI builds the same Docker image that runs | `ci.yml` |
+
+## A09 Security Logging and Alerting Failures
+
+| Check | In the app | Evidence |
+|---|---|---|
+| Security events recorded | **Added:** `security_events`: sign-in, failed sign-in (with the reason), throttled, sign-out, refused action (with the permission), user created, changed, deactivated, reactivated, deleted, password changed | `src/modules/identity/audit.ts`; identity tests |
+| Visible to someone | Users page → *Security log*, latest 50 | `users.spec.ts` |
+| Machine-readable | Each event is also one `[security] {json}` line on stdout (warn level for failures and refusals) for a log shipper to alert on | `audit.ts` |
+| No secrets in logs | Passwords are never logged; a test checks a wrong password does not appear | identity tests |
+
+## A10 Mishandling of Exceptional Conditions
+
+| Check | In the app | Evidence |
+|---|---|---|
+| Fail closed | **Fixed in review:** a failing session lookup now means "signed out", not an unhandled error | `src/lib/session.ts` |
+| Actions never throw to the client | Every action wraps its command and returns a generic message for unexpected errors | `src/app/**/actions.ts` |
+| Error pages | **Added:** `(app)/error.tsx`, `error.tsx`, `global-error.tsx` show a reference (digest), never the error | `src/app` |
+| Transactions | A rule violation rolls back the whole command, including its log rows | `src/shared/db/command.ts` |
+
+## What a production deployment would still need
+
+- **Single sign-on** through the company's identity provider, with multi-factor authentication.
+- **Per-IP rate limits** at the proxy, and a shared throttle store if the app ever runs as more than one instance.
+- **21 CFR Part 11 electronic signatures**: re-enter the password to sign a QA release, and record the meaning of the signature.
+- **Log shipping and alerting** on the `[security]` lines, with retention rules.
+- **`__Host-` cookie prefix** once the app only runs behind HTTPS.
+- **Backups and encryption at rest** for the SQLite file, or a managed database (ADR-2).
+- **A penetration test.** This review was done by reading the code and testing it, not by an independent tester.
