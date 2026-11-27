@@ -49,8 +49,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" className={`${plexSans.variable} ${plexMono.variable}`}>
       <body>
-        <div className="min-h-dvh md:grid md:grid-cols-[232px_minmax(0,1fr)]">
-          <aside className="flex flex-col gap-3 border-b border-sidebar-border bg-sidebar p-3 md:sticky md:top-0 md:h-dvh md:gap-5 md:border-r md:border-b-0 md:p-4">
+        <div className="min-h-dvh md:grid md:grid-cols-[232px_minmax(0,1fr)] print:block">
+          <aside className="print:hidden flex flex-col gap-3 border-b border-sidebar-border bg-sidebar p-3 md:sticky md:top-0 md:h-dvh md:gap-5 md:border-r md:border-b-0 md:p-4">
             <div className="flex items-center justify-between gap-3 md:flex-col md:items-stretch md:gap-5">
               <Link
                 href="/"
@@ -85,7 +85,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             </div>
           </aside>
 
-          <main className="min-w-0 px-4 py-6 md:px-8 md:py-8">
+          <main className="min-w-0 px-4 py-6 md:px-8 md:py-8 print:p-0">
             {/* Pages marked data-wide (the board) use the full width; the rest stay readable at 1280px. */}
             <div className="mx-auto max-w-[1280px] has-[[data-wide]]:max-w-none">{children}</div>
           </main>

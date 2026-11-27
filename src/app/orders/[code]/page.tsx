@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowUp, ChevronLeft, RotateCcw } from 'lucide-react';
+import { ArrowUp, ChevronLeft, FileText, RotateCcw } from 'lucide-react';
+import { buttonVariants } from '@/components/ui/button';
 import { PageHeader } from '@/components/page-header';
 import { OrderStepper } from '@/components/order-stepper';
 import { StatusBadge } from '@/components/status-badge';
@@ -48,7 +49,14 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ co
       <PageHeader
         title={order.code}
         description={<OrderMeta order={order} />}
-        actions={<Actions order={order} />}
+        actions={(
+          <>
+            <Actions order={order} />
+            <Link href={`/orders/${encodeURIComponent(order.code)}/record`} className={buttonVariants({ variant: 'outline' })}>
+              <FileText aria-hidden />History record
+            </Link>
+          </>
+        )}
       />
       <div className="grid gap-8">
         {order.shortages.length > 0 && (

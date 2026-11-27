@@ -126,3 +126,17 @@ test('the cancel dialog confirms against the version it opened on', async ({ pag
   await expect(dialogA).toBeHidden();
   await expect(page.getByTestId('order-status')).not.toHaveText('Cancelled');
 });
+
+test('an order prints a device history record: route, history, lots with receipts, sign-off', async ({ page }) => {
+  await page.goto('/orders/ORD-0008');
+  await page.getByRole('link', { name: 'History record' }).click();
+  await expect(page.getByRole('heading', { name: 'Device history record · ORD-0008', level: 1 })).toBeVisible();
+  await expect(page.getByText('Talus replacement · revision 1')).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Production history' })).toContainText('Started 3D Printing (SLM)');
+  const lots = page.getByRole('table', { name: 'Material lots' });
+  await expect(lots.getByRole('row').filter({ hasText: 'AR-2611-B' })).toContainText(/PR-\d{4}/);
+  await expect(page.getByRole('region', { name: 'Sign-off' })).toContainText('Released by (quality)');
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Print or save as PDF' })).toBeHidden();
+});

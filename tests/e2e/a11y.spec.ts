@@ -5,7 +5,7 @@ import { resetDemo } from './helpers';
 const axePath = path.join(process.cwd(), 'node_modules/axe-core/axe.min.js');
 
 const PAGES = [
-  '/', '/board', '/orders', '/orders/ORD-0007', '/resources', '/resources/ARGON', '/lots', '/lots?lot=AR-2611-A',
+  '/', '/board', '/orders', '/orders/ORD-0007', '/resources', '/resources/ARGON', '/lots', '/lots?lot=AR-2611-A', '/orders/ORD-0008/record',
   '/receipts', '/receipts/new', '/receipts/PR-0003', '/receipts/PR-0001',
   '/setup/units', '/setup/materials', '/setup/machines', '/setup/labour', '/setup/stations',
   '/setup/products', '/setup/products/CRANIAL', '/setup/products/CRANIAL/edit',
