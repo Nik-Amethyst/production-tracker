@@ -51,7 +51,7 @@ function readable(type: string): string {
 export function describe(e: OrderEvent, next: OrderEvent | undefined): { text: string; merged: boolean } {
   const p: Record<string, unknown> = isObj(e.payload) ? e.payload : {};
   switch (e.type) {
-    case 'CREATED': return { text: 'Created', merged: false };
+    case 'CREATED': return { text: p.materialShort === true ? 'Created while short of material' : 'Created', merged: false };
     case 'STARTED': return { text: `Started ${e.stepName ?? 'step'}`, merged: false };
     case 'COMPLETED_STEP': return { text: `Completed ${e.stepName ?? 'step'}`, merged: false };
     case 'INSPECTION_FAILED': {

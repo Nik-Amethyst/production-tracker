@@ -37,9 +37,12 @@ export type ProductSummary = ProductHeader & {
 type Reader = Db | Tx;
 
 /** Why a product cannot take new orders, or null when it can. */
-function notOrderableReason(p: ProductRow, stationsOnRoute: { name: string; active: boolean }[]): string | null {
+function notOrderableReason(
+  p: ProductRow, stationsOnRoute: { name: string; active: boolean }[], bomCount: number,
+): string | null {
   if (!p.active) return 'it is archived';
   if (stationsOnRoute.length === 0) return 'it has no SOP operations';
+  if (bomCount === 0) return 'it has no BOM materials';
   const archived = stationsOnRoute.find((s) => !s.active);
   return archived ? `station ${archived.name} is archived` : null;
 }
@@ -82,8 +85,9 @@ export function getProductByCode(db: Reader, code: string): ProductDetail | null
   const p = db.select().from(products).where(eq(products.code, code)).get();
   if (!p) return null;
   const operations = loadOperations(db, p.id);
-  const reason = notOrderableReason(p, operations.map((o) => ({ name: o.stationName, active: o.stationActive })));
-  return { ...header(p), operations, bom: loadBom(db, p.id), reason, orderable: reason === null };
+  const bom = loadBom(db, p.id);
+  const reason = notOrderableReason(p, operations.map((o) => ({ name: o.stationName, active: o.stationActive })), bom.length);
+  return { ...header(p), operations, bom, reason, orderable: reason === null };
 }
 
 export function listProducts(db: Reader, opts: { includeArchived?: boolean } = {}): ProductSummary[] {
@@ -93,9 +97,10 @@ export function listProducts(db: Reader, opts: { includeArchived?: boolean } = {
   const bom = db.select({ productId: bomLines.productId }).from(bomLines).all();
   return rows.map((p) => {
     const route = ops.filter((o) => o.productId === p.id);
-    const reason = notOrderableReason(p, route);
+    const bomCount = bom.filter((b) => b.productId === p.id).length;
+    const reason = notOrderableReason(p, route, bomCount);
     return {
-      ...header(p), operationCount: route.length, bomCount: bom.filter((b) => b.productId === p.id).length,
+      ...header(p), operationCount: route.length, bomCount,
       orderable: reason === null, reason,
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
@@ -113,7 +118,8 @@ export function orderability(tx: Reader, productId: number): Result<OrderablePro
   const p = tx.select().from(products).where(eq(products.id, productId)).get();
   if (!p) return err('NOT_FOUND', `Product ${productId} not found`);
   const ops = loadOperations(tx, p.id);
-  const reason = notOrderableReason(p, ops.map((o) => ({ name: o.stationName, active: o.stationActive })));
+  const bom = loadBom(tx, p.id);
+  const reason = notOrderableReason(p, ops.map((o) => ({ name: o.stationName, active: o.stationActive })), bom.length);
   if (reason) return err('NOT_ORDERABLE', `${p.name} cannot be ordered: ${reason}`);
   return ok({
     product: { id: p.id, code: p.code, name: p.name, revision: p.revision },
@@ -122,6 +128,6 @@ export function orderability(tx: Reader, productId: number): Result<OrderablePro
       instructions: o.instructions,
       resources: o.resources.map((r) => ({ resourceId: r.resourceId, quantityPerUnit: r.quantityPerUnit })),
     })),
-    bom: loadBom(tx, p.id).map((b) => ({ resourceId: b.resourceId, quantityPerUnit: b.quantityPerUnit, operationSeq: b.operationSeq })),
+    bom: bom.map((b) => ({ resourceId: b.resourceId, quantityPerUnit: b.quantityPerUnit, operationSeq: b.operationSeq })),
   });
 }

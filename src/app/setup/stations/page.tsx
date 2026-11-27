@@ -12,6 +12,7 @@ import { SetupTable, type SetupRow } from '@/components/setup/setup-table';
 export const metadata = { title: 'Stations' };
 
 const RULES = [
+  { title: 'Creating an order', text: 'Every product uses BOM materials. If the order would be short, you are asked first; if you create it anyway, it shows Material out of stock until stock covers it.' },
   { title: 'Starting an order', text: 'Starting a step reserves the materials it needs. It is blocked when stock is short or the step is already at capacity (R2, R3).' },
   { title: 'Completing a step', text: 'Completing records what was actually used. That may go above the plan, but only by what is still free (R4).' },
   { title: 'Routes', text: 'Each order copies its product\'s operations and recipe when it is created, so later product edits do not change orders already on the line.' },

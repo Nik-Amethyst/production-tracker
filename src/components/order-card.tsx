@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { CompleteDialog } from './complete-dialog';
+import { MaterialShortBadge } from './material-short-badge';
 import { useOperatorName } from './operator-name';
 
 export type OrderCardProps = {
@@ -72,11 +73,16 @@ export function OrderCardView({ order, resources, atCapacity, inProgressCount }:
         )}
       </p>
 
-      {order.reworkCount > 0 && (
-        <Badge variant="outline" className="text-muted-foreground">
-          <RotateCcw aria-hidden />
-          Rework ×{order.reworkCount}
-        </Badge>
+      {(order.reworkCount > 0 || order.shortages.length > 0) && (
+        <div className="flex flex-wrap gap-1.5">
+          {order.shortages.length > 0 && <MaterialShortBadge />}
+          {order.reworkCount > 0 && (
+            <Badge variant="outline" className="text-muted-foreground">
+              <RotateCcw aria-hidden />
+              Rework ×{order.reworkCount}
+            </Badge>
+          )}
+        </div>
       )}
 
       <div className="mt-1.5 flex gap-2 *:flex-1">

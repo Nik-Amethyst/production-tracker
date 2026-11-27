@@ -120,11 +120,14 @@ describe('saveDefinition', () => {
 
   it('replaces the SOP and BOM wholesale', () => {
     must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
-    const d: ProductDefinition = { operations: [{ sequence: 1, stationId: st.QC, instructions: 'x', resources: [] }], bom: [] };
+    const d: ProductDefinition = {
+      operations: [{ sequence: 1, stationId: st.QC, instructions: 'x', resources: [] }],
+      bom: [{ resourceId: res.TI64, quantityPerUnit: 0.2, operationSeq: 1 }],
+    };
     must(saveDefinition(db, { id: pid, revision: 1, definition: d }, ctx));
     const p = getProductByCode(db, 'CRANIAL')!;
     expect(p.operations).toHaveLength(1);
-    expect(p.bom).toHaveLength(0);
+    expect(p.bom).toEqual([expect.objectContaining({ resourceId: res.TI64, quantityPerUnit: 0.2, operationSeq: 1 })]);
     expect(db.select().from(sopOperationResources).all()).toHaveLength(0);
   });
 });
@@ -270,5 +273,25 @@ describe('definition rules not covered above', () => {
     const d = good(); d.operations[0].stationId = 9999;
     save(d);
     expect(getProductByCode(db, 'CRANIAL')!.revision).toBe(0);
+  });
+});
+
+describe('every product uses material', () => {
+  it('refuses to save a definition with no BOM lines, leaving the revision alone', () => {
+    const d = good(); d.bom = [];
+    expect(fail(saveDefinition(db, { id: pid, revision: 0, definition: d }, ctx)))
+      .toMatchObject({ code: 'INVALID_INPUT', field: 'bom', message: 'Add at least one material to the BOM' });
+    expect(getProductByCode(db, 'CRANIAL')!.revision).toBe(0);
+  });
+
+  it('a product whose BOM is empty (data from before this rule) cannot be ordered', () => {
+    must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
+    db.delete(bomLines).run();
+    const p = getProductByCode(db, 'CRANIAL')!;
+    expect(p).toMatchObject({ orderable: false, reason: 'it has no BOM materials' });
+    expect(fail(orderability(db, pid))).toMatchObject({
+      code: 'NOT_ORDERABLE', message: 'Cranial plate cannot be ordered: it has no BOM materials',
+    });
+    expect(listProducts(db).find((x) => x.code === 'CRANIAL')).toMatchObject({ orderable: false, bomCount: 0 });
   });
 });

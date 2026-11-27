@@ -9,16 +9,21 @@
 import { revalidatePath } from 'next/cache';
 import { normaliseActor } from '@/shared/actor';
 import { getDb } from '@/shared/db/client';
-import type { Result } from '@/shared/result';
+import type { Result, RuleViolation } from '@/shared/result';
 import type { Line } from '@/modules/inventory';
 import {
-  cancelOrder, completeStep, createOrder, failInspection, startStep, type Ctx,
+  cancelOrder, checkOrderMaterials, completeStep, createOrder, createOrderSchema, failInspection, startStep,
+  type Ctx, type Shortage,
 } from '@/modules/production';
 import { seedDemo } from '@/seed/seed';
 
 export type ActionResult =
   | { ok: true; message: string; code?: string }
-  | { ok: false; error: string; field?: string; stale?: true; saved?: true };
+  | {
+    ok: false; error: string; field?: string; stale?: true; saved?: true;
+    /** Create order only: the materials it would be short of, for the "create anyway?" prompt. */
+    shortages?: Shortage[];
+  };
 
 /** The order changed or disappeared since the page was rendered: the caller's data is out of date. */
 const STALE_CODES = new Set(['STALE_VERSION', 'NOT_FOUND']);
@@ -34,6 +39,7 @@ const isId = (n: unknown): n is number => Number.isSafeInteger(n) && (n as numbe
 /** Run a command, map its Result to an ActionResult, revalidate on success, swallow throws. */
 function run<T>(
   label: string, command: () => Result<T>, onOk: (value: T) => { message: string; code?: string },
+  onRefused?: (v: RuleViolation) => { shortages?: Shortage[] },
 ): ActionResult {
   try {
     const r = command();
@@ -42,6 +48,7 @@ function run<T>(
         ok: false, error: r.error.message,
         ...(r.error.field === undefined ? {} : { field: r.error.field }),
         ...(STALE_CODES.has(r.error.code) ? { stale: true as const } : {}),
+        ...onRefused?.(r.error),
       };
     }
     revalidatePath('/', 'layout');
@@ -58,7 +65,13 @@ function badIds(...ids: unknown[]): ActionResult | null {
 
 export async function createOrderAction(input: unknown, actor: unknown): Promise<ActionResult> {
   return run('createOrder', () => createOrder(getDb(), input, ctx(actor)),
-    ({ code }) => ({ message: `${code} created`, code }));
+    ({ code }) => ({ message: `${code} created`, code }),
+    // MATERIAL_SHORT: list each material so the form can ask whether to create it anyway.
+    (v) => {
+      if (v.code !== 'MATERIAL_SHORT') return {};
+      const parsed = createOrderSchema.safeParse(input);
+      return parsed.success ? { shortages: checkOrderMaterials(getDb(), parsed.data.productId, parsed.data.quantity) } : {};
+    });
 }
 
 export async function startStepAction(orderId: number, version: number, actor: unknown): Promise<ActionResult> {

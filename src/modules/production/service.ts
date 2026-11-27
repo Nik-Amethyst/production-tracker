@@ -14,6 +14,7 @@ import { hasEventsForStep, record, type EventType, type NewEvent } from '@/modul
 import { listStations, orderability } from '@/modules/catalog';
 import { orderOperationLines, orderOperations, orders } from './schema';
 import { loadRoute } from './route';
+import { findShortages, formatShortages, type Shortage } from './domain/shortage';
 import {
   decideCancel, decideComplete, decideFail, decideStart, plannedLines,
   type OrderState, type OrderStatus, type Priority, type Stage, type StepDef,
@@ -40,7 +41,7 @@ const PRODUCT_MSG = 'Choose a product';
 const wholeNumber = (v: unknown) => (typeof v === 'string' && /^\s*-?\d+\s*$/.test(v) ? Number(v) : v);
 
 export const createOrderSchema: z.ZodType<{
-  productId: number; caseRef: string; quantity: number; priority: Priority; dueDate: string;
+  productId: number; caseRef: string; quantity: number; priority: Priority; dueDate: string; acceptShortage?: boolean;
 }> = z.object({
   productId: z.preprocess(
     wholeNumber,
@@ -56,6 +57,8 @@ export const createOrderSchema: z.ZodType<{
   dueDate: z.string({ error: 'Enter a due date' })
     .regex(/^\d{4}-\d{2}-\d{2}$/, { error: 'Due date must be a valid date (YYYY-MM-DD)' })
     .refine(isCalendarDate, { error: 'Due date must be a valid date (YYYY-MM-DD)' }),
+  /** The user saw the material shortage and chose to create the order anyway. */
+  acceptShortage: z.boolean().optional(),
 });
 
 // ---------- loaders ----------
@@ -115,6 +118,14 @@ function event(
     payload: step ? { ...payload, operationId: step.id } : payload,
     actor: normaliseActor(ctx.actor), at: ctx.now.toISOString(),
   };
+}
+
+/** Materials a new order of `quantity` would be short of: its whole BOM against today's stock. */
+export function orderShortages(
+  tx: Db | Tx, bom: { resourceId: number; quantityPerUnit: number }[], quantity: number,
+): Shortage[] {
+  const needs = bom.map((b) => ({ resourceId: b.resourceId, quantity: roundQty(b.quantityPerUnit * quantity) }));
+  return findShortages(needs, getResourcesByIds(tx, needs.map((n) => n.resourceId)));
 }
 
 function materialReservation(tx: Tx, step: StepDef, quantity: number): Line[] {
@@ -203,6 +214,11 @@ export function createOrder(db: Db, input: unknown, ctx: Ctx): Result<{ id: numb
         : err(product.error.code, product.error.message, 'productId');
     }
     const p = product.value;
+    // Every material the whole route needs, against what is available now (ADR-25).
+    const shortages = orderShortages(tx, p.bom, v.quantity);
+    if (shortages.length > 0 && v.acceptShortage !== true) {
+      return err('MATERIAL_SHORT', `Not enough material for this order: ${formatShortages(shortages)}.`);
+    }
     const { max } = tx.select({ max: sql<number | null>`max(cast(substr(${orders.code}, 5) as integer))` })
       .from(orders).get()!;
     const code = `ORD-${String((max ?? 0) + 1).padStart(4, '0')}`;
@@ -219,6 +235,7 @@ export function createOrder(db: Db, input: unknown, ctx: Ctx): Result<{ id: numb
     record(tx, [event(toState(row), 'CREATED', first, ctx, {
       productId: p.product.id, productCode: p.product.code, product: p.product.name, productRevision: p.product.revision,
       caseRef: v.caseRef, quantity: v.quantity, priority: v.priority, dueDate: v.dueDate,
+      ...(shortages.length > 0 ? { materialShort: true } : {}),
     })]);
     return ok({ id: row.id, code });
   });

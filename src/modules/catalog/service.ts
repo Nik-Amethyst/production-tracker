@@ -217,6 +217,8 @@ function checkDefinition(tx: Tx, def: ProductDefinition): Result<void> {
       seen.add(l.resourceId);
     }
   }
+  // Every product consumes material: a route with no BOM would never touch stock.
+  if (def.bom.length === 0) return bad('Add at least one material to the BOM', 'bom');
   const seenBom = new Set<string>();
   for (const b of def.bom) {
     const r = views.get(b.resourceId);

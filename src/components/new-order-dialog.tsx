@@ -1,9 +1,11 @@
 'use client';
 
-import { useId, useState, useTransition, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { createOrderAction } from '@/app/actions';
+import type { Shortage } from '@/modules/production';
+import { formatQty } from '@/shared/format';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
@@ -78,6 +80,8 @@ function NewOrderForm({ products, onCreated }: { products: ProductOption[]; onCr
   const [errors, setErrors] = useState<Errors>(null);
   const [pending, startTransition] = useTransition();
   const [defaultDue] = useState(() => localDatePlus(10));
+  /** Set when the order would be short of material: the prompt asks whether to create it anyway. */
+  const [short, setShort] = useState<{ input: Record<string, unknown>; shortages: Shortage[] } | null>(null);
 
   const fieldError = (name: string) => (errors?.field === name ? errors.message : undefined);
   const invalid = (name: string) =>
@@ -85,22 +89,33 @@ function NewOrderForm({ products, onCreated }: { products: ProductOption[]; onCr
 
   function submit(form: HTMLFormElement) {
     const data = new FormData(form);
-    const input = {
+    const input: Record<string, unknown> = {
       productId: String(data.get('productId') ?? ''),
       caseRef: String(data.get('caseRef') ?? ''),
       quantity: String(data.get('quantity') ?? ''),
       priority: String(data.get('priority') ?? ''),
       dueDate: String(data.get('dueDate') ?? ''),
     };
+    send(input, form);
+  }
+
+  function send(input: Record<string, unknown>, form: HTMLFormElement | null) {
+    setErrors(null);
     startTransition(async () => {
       const res = await createOrderAction(input, operator);
       if (res.ok) {
+        setShort(null);
         toast.success(res.message);
         onCreated();
         return;
       }
+      if (res.shortages?.length) {
+        setShort({ input, shortages: res.shortages });
+        return;
+      }
+      setShort(null);
       setErrors({ field: res.field, message: res.error });
-      if (res.field) (form.elements.namedItem(res.field) as HTMLElement | null)?.focus?.();
+      if (res.field) (form?.elements.namedItem(res.field) as HTMLElement | null)?.focus?.();
     });
   }
 
@@ -108,8 +123,14 @@ function NewOrderForm({ products, onCreated }: { products: ProductOption[]; onCr
   const formError = errors && (!errors.field || !known.includes(errors.field)) ? errors.message : null;
 
   return (
+    <>
+    {short && (
+      <ShortageStep shortages={short.shortages} pending={pending} onBack={() => setShort(null)}
+        onConfirm={() => send({ ...short.input, acceptShortage: true }, null)} />
+    )}
     <form
       noValidate
+      hidden={short !== null}
       className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
@@ -173,5 +194,44 @@ function NewOrderForm({ products, onCreated }: { products: ProductOption[]; onCr
         </Button>
       </DialogFooter>
     </form>
+    </>
+  );
+}
+
+/**
+ * Shown in place of the form when the order would be short of material: the user can go back
+ * (the form keeps what they typed) or create it anyway (ADR-25).
+ */
+function ShortageStep({
+  shortages, pending, onBack, onConfirm,
+}: { shortages: Shortage[]; pending: boolean; onBack: () => void; onConfirm: () => void }) {
+  const uid = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+  return (
+    <section aria-labelledby={`${uid}-h`} aria-describedby={`${uid}-d`} className="grid gap-4">
+      <div className="grid gap-1.5">
+        <h3 id={`${uid}-h`} ref={heading} tabIndex={-1} className="font-semibold text-risk outline-none">
+          Not enough material
+        </h3>
+        <p id={`${uid}-d`} className="text-muted-foreground">
+          This order needs more than is available now. You can still create it: it will show as Material
+          out of stock until a receipt covers it, and steps that use the missing material can&apos;t start
+          until then.
+        </p>
+      </div>
+      <ul aria-label="Short materials" className="grid gap-1 rounded-md bg-muted px-3 py-2 tabular-nums">
+        {shortages.map((x) => (
+          <li key={x.resourceId}>
+            <span className="font-medium">{x.name}</span>: needs {formatQty(x.need, x.unit)},{' '}
+            {formatQty(x.available, x.unit)} available
+          </li>
+        ))}
+      </ul>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onBack} disabled={pending}>Go back</Button>
+        <Button type="button" onClick={onConfirm} disabled={pending}>{pending ? 'Creating…' : 'Create anyway'}</Button>
+      </DialogFooter>
+    </section>
   );
 }

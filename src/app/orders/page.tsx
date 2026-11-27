@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowUp, RotateCcw } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
+import { MaterialShortBadge } from '@/components/material-short-badge';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
 import { listOrders, type OrderFilter } from '@/modules/production';
@@ -33,8 +34,10 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const step = stepList.find((s) => s.code === one(sp.step));
   const late = one(sp.late) === '1';
   const atRisk = one(sp.atRisk) === '1';
+  const short = one(sp.short) === '1';
   const filter: OrderFilter = {
     q, status, priority, stepId: step?.id, late: late || undefined, atRisk: atRisk || undefined,
+    short: short || undefined,
   };
   const orders = listOrders(db, filter, new Date());
   const filtered = Object.values(filter).some((v) => v !== undefined);
@@ -74,6 +77,10 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         <label className="flex h-8 items-center gap-2 text-sm">
           <input type="checkbox" name="atRisk" value="1" defaultChecked={atRisk} className="size-4 accent-primary" />
           At risk only
+        </label>
+        <label className="flex h-8 items-center gap-2 text-sm">
+          <input type="checkbox" name="short" value="1" defaultChecked={short} className="size-4 accent-primary" />
+          Material out of stock only
         </label>
         <button type="submit" className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/30">
           Apply
@@ -138,7 +145,12 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       {due && <span className="ml-1.5 font-medium">{due === 'late' ? 'Late' : 'At risk'}</span>}
                     </span>
                   </td>
-                  <td className="px-3 py-2.5"><StatusBadge status={o.status} /></td>
+                  <td className="px-3 py-2.5">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <StatusBadge status={o.status} />
+                      {o.shortages.length > 0 && <MaterialShortBadge />}
+                    </span>
+                  </td>
                 </tr>
               );
             })}

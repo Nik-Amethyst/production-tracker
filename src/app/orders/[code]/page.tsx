@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { CompleteDialog } from '@/components/complete-dialog';
 import { CancelOrderButton } from '@/components/cancel-order-button';
 import { StartButton } from '@/components/order-card';
+import { MaterialShortBadge } from '@/components/material-short-badge';
 import { getDb } from '@/shared/db/client';
 import {
   getBoard, getOrderByCode, getOrderProgress, type OrderCard, type StepInfo,
@@ -48,6 +49,26 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ co
         actions={<Actions order={order} />}
       />
       <div className="grid gap-8">
+        {order.shortages.length > 0 && (
+          <section aria-labelledby="short-h" className="grid gap-2 rounded-lg border border-risk/40 bg-card px-4 py-3">
+            <h2 id="short-h" className="font-semibold text-risk">Material out of stock</h2>
+            <p className="text-muted-foreground">
+              This order still needs more than is available now. Steps that use the missing material
+              can&apos;t start until a receipt covers it.
+            </p>
+            <ul aria-label="Short materials" className="grid gap-1 tabular-nums">
+              {order.shortages.map((x) => (
+                <li key={x.resourceId}>
+                  <span className="font-medium">{x.name}</span>: needs {formatQty(x.need, x.unit)},{' '}
+                  {formatQty(x.available, x.unit)} available
+                </li>
+              ))}
+            </ul>
+            <Link href="/receipts/new" className="w-fit font-medium text-primary underline-offset-3 hover:underline">
+              Receive stock
+            </Link>
+          </section>
+        )}
         <section aria-labelledby="progress-h" className="grid gap-3">
           <h2 id="progress-h" className="text-base font-semibold">Progress</h2>
           <OrderStepper progress={progress} status={order.status} />
@@ -105,6 +126,7 @@ function OrderMeta({ order }: { order: OrderCard }) {
         <Badge variant="outline" className="text-muted-foreground"><RotateCcw aria-hidden />Rework ×{order.reworkCount}</Badge>
       )}
       <StatusBadge status={order.status} />
+      {order.shortages.length > 0 && <MaterialShortBadge />}
     </span>
   );
 }

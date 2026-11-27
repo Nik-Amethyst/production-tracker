@@ -5,14 +5,16 @@ import { seedWorkflow } from '../helpers/fixtures';
 import { orderEvents, orderOperationLines, orders, resources, stockMovements } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
-import { createResource, deleteResource, setResourceActive, type Line } from '@/modules/inventory';
+import { createResource, deleteResource, receive, setResourceActive, type Line } from '@/modules/inventory';
+import { runCommand } from '@/shared/db/command';
+import { describe as describeEvent } from '@/lib/order-history';
 import { record, timeline as orderTimeline } from '@/modules/traceability';
 import {
   createProduct, createStation, deleteProduct, deleteStation, getProductByCode,
   isResourceUsed as catalogUsesResource, saveDefinition, setProductActive, setStationActive,
 } from '@/modules/catalog';
 import {
-  cancelOrder, completeStep, createOrder, failInspection, getBoard, getOrderRoute, isProductUsed,
+  cancelOrder, checkOrderMaterials, completeStep, createOrder, failInspection, getBoard, getOrderRoute, isProductUsed, listOrders,
   isResourceUsed, isStationUsed, startStep, type StepDef,
 } from '@/modules/production';
 import { PRODUCTS, productDefinition, type StationCode } from '@/seed/data';
@@ -189,7 +191,7 @@ describe('start rules', () => {
       { resourceId: res.SLM, quantity: 6 }, { resourceId: res.TECH, quantity: 0.5 },
     ]));
     expect(resource('TI64').onHand).toBe(1.1);
-    const big = create({ quantity: 4 });
+    const big = mustOk(createOrder(db, { ...baseInput, quantity: 4, acceptShortage: true }, ctx)).id;
     advanceTo(big, 1);
     const r = start(big);
     expect(!r.ok && r.error.code).toBe('INSUFFICIENT_STOCK');
@@ -582,10 +584,11 @@ describe('deleting master data that history points to', () => {
     const tmp = must(createStation(db, { code: 'TMP', name: 'Temporary', capacity: 1, isInspection: false, description: '' })).id;
     const p = must(createProduct(db, { code: 'TMP-P', name: 'Temp product', description: '' }, ctx)).id;
     const op = (stationId: number, sequence: number) => ({ sequence, stationId, instructions: '', resources: [] });
-    must(saveDefinition(db, { id: p, revision: 0, definition: { operations: [op(st.DESIGN, 1), op(tmp, 2)], bom: [] } }, ctx));
+    const bom = [{ resourceId: res.PACK, quantityPerUnit: 1, operationSeq: 1 }];
+    must(saveDefinition(db, { id: p, revision: 0, definition: { operations: [op(st.DESIGN, 1), op(tmp, 2)], bom } }, ctx));
     const id = create({ productId: p });
     // The product no longer uses the station; the order's copy still does.
-    must(saveDefinition(db, { id: p, revision: 1, definition: { operations: [op(st.DESIGN, 1)], bom: [] } }, ctx));
+    must(saveDefinition(db, { id: p, revision: 1, definition: { operations: [op(st.DESIGN, 1)], bom } }, ctx));
     expect(isStationUsed(db, tmp)).toBe(true);
     expect(deleteStation(db, { id: tmp }, stationRefs)).toMatchObject({ ok: false, error: { code: 'IN_USE' } });
     expect(order(id).currentStepId).toBe(st.DESIGN);
@@ -614,8 +617,9 @@ describe('deleting master data that history points to', () => {
       operations: [{ sequence: 1, stationId: st.DESIGN, instructions: '', resources: [] }], bom,
     });
     must(saveDefinition(db, { id: p, revision: 0, definition: def([{ resourceId: glue, quantityPerUnit: 1, operationSeq: 1 }]) }, ctx));
-    create({ productId: p });
-    must(saveDefinition(db, { id: p, revision: 1, definition: def([]) }, ctx));
+    mustOk(createOrder(db, { ...baseInput, productId: p, acceptShortage: true }, ctx)); // no glue in stock yet
+    // The product switches to another material; only the order's copy still names the glue.
+    must(saveDefinition(db, { id: p, revision: 1, definition: def([{ resourceId: res.PACK, quantityPerUnit: 1, operationSeq: 1 }]) }, ctx));
     expect(catalogUsesResource(db, glue)).toBe(false);
     expect(isResourceUsed(db, glue)).toBe(true);
     const r = deleteResource(db, { id: glue }, (rid) => catalogUsesResource(db, rid) || isResourceUsed(db, rid));
@@ -669,5 +673,61 @@ describe('master data archived while an order is on the line (ADR-22)', () => {
     mustOk(complete(id));
     expect(resource('TI64').reserved).toBe(0);
     assertStockReconciles(db);
+  });
+});
+
+describe('material shortage on create (ADR-25)', () => {
+  // Stock: TI64 10 kg. CRANIAL uses 0.6 kg of TI64 per unit, so 20 units need 12 kg.
+  const input = () => ({ ...baseInput, quantity: 20 });
+  const cardOf = (id: number) => listOrders(db, {}, ctx.now).find((o) => o.id === id)!;
+  const restock = (code: string, quantity: number) => runCommand(db, (tx) => receive(tx, [{ resourceId: res[code], quantity, lot: null }],
+    { receiptId: 1, receiptCode: 'PR-0001', actor: 'alice', at: ctx.now.toISOString() }));
+
+  it('refuses with every short material listed, creating nothing', () => {
+    const r = createOrder(db, input(), ctx);
+    expect(!r.ok && r.error).toEqual({
+      code: 'MATERIAL_SHORT', message: 'Not enough material for this order: Ti-6Al-4V powder needs 12 kg, 10 kg available.',
+    });
+    expect(db.select().from(orders).all()).toHaveLength(0);
+    expect(checkOrderMaterials(db, prod.CRANIAL, 20)).toEqual([
+      { resourceId: res.TI64, name: 'Ti-6Al-4V powder', unit: 'kg', need: 12, available: 10 },
+    ]);
+    expect(checkOrderMaterials(db, prod.CRANIAL, 1)).toEqual([]);
+  });
+
+  it('creates it when the user accepts, marked out of stock, and says so in the timeline', () => {
+    const id = mustOk(createOrder(db, { ...input(), acceptShortage: true }, ctx)).id;
+    expect(cardOf(id).shortages).toEqual([{ resourceId: res.TI64, name: 'Ti-6Al-4V powder', unit: 'kg', need: 12, available: 10 }]);
+    expect(listOrders(db, { short: true }, ctx.now).map((o) => o.id)).toEqual([id]);
+    const created = events(id)[0];
+    expect(created.payload).toMatchObject({ materialShort: true });
+    expect(describeEvent(created, undefined).text).toBe('Created while short of material');
+  });
+
+  it('an order with enough material is not flagged, and its timeline just says Created', () => {
+    const id = create();
+    expect(cardOf(id).shortages).toEqual([]);
+    expect(describeEvent(events(id)[0], undefined).text).toBe('Created');
+  });
+
+  it('clears by itself when stock arrives, and comes back when other work uses it up', () => {
+    const id = mustOk(createOrder(db, { ...input(), acceptShortage: true }, ctx)).id;
+    mustOk(restock('TI64', 2));
+    expect(cardOf(id).shortages).toEqual([]);
+    expect(listOrders(db, { short: false }, ctx.now).map((o) => o.id)).toContain(id);
+    // Another order reserves powder: this one is short again.
+    const other = create();
+    advanceTo(other, 1);
+    mustOk(start(other));
+    expect(cardOf(id).shortages.map((x) => x.name)).toEqual(['Ti-6Al-4V powder']);
+  });
+
+  it('counts only what is still to come: material already reserved by the current step is not needed again', () => {
+    const id = create({ quantity: 10 }); // 6 kg of 10: fine
+    advanceTo(id, 1);
+    mustOk(start(id)); // reserves 6 kg; available is now 4, but nothing more is needed for powder
+    expect(cardOf(id).shortages).toEqual([]);
+    mustOk(cancelOrder(db, { orderId: id, version: order(id).version, reason: 'x' }, ctx));
+    expect(cardOf(id).shortages).toEqual([]); // inactive orders are never flagged
   });
 });

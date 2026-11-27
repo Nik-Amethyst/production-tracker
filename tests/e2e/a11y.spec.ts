@@ -44,6 +44,12 @@ test('no serious accessibility violations in the main dialogs', async ({ page })
   await page.getByRole('button', { name: 'New order' }).first().click();
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(await violations(page), 'new order').toEqual([]);
+  const dialog = page.getByRole('dialog', { name: 'New order' });
+  await dialog.getByLabel('Product').selectOption({ label: 'Cranial plate' });
+  await dialog.getByLabel('Quantity').fill('50');
+  await dialog.getByRole('button', { name: 'Create order' }).click();
+  await expect(page.getByRole('region', { name: 'Not enough material' })).toBeVisible();
+  expect(await violations(page), 'not enough material').toEqual([]);
 
   await page.goto('/receipts/PR-0003');
   await page.getByRole('button', { name: 'Post receipt PR-0003' }).click();

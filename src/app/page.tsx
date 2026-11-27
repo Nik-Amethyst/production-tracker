@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { CircleAlert, Clock, PackageMinus } from 'lucide-react';
+import { CircleAlert, Clock, PackageMinus, PackageX } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { PageHeader } from '@/components/page-header';
 import { KpiTile } from '@/components/kpi-tile';
@@ -29,6 +29,7 @@ export default function DashboardPage() {
   const wip = getWip(db);
   const late = listOrders(db, { late: true }, now).sort(byDue);
   const atRisk = listOrders(db, {}, now).filter((o) => o.atRisk && !o.late).sort(byDue);
+  const short = listOrders(db, { status: 'ACTIVE', short: true }, now).sort(byDue);
   const lowStock = getLowStock(db);
   const consumption = getConsumptionByDay(db, CONSUMPTION_DAYS, now);
   // Archived materials stay on the chart while they have consumption in the window.
@@ -48,6 +49,11 @@ export default function DashboardPage() {
       key: `risk-${o.id}`, href: `/orders/${o.code}`,
       text: `${o.code} at risk (due ${formatDayMonth(o.dueDate)})`,
       icon: <Clock aria-hidden className="size-4 text-risk" />,
+    })),
+    ...short.map((o) => ({
+      key: `short-${o.id}`, href: `/orders/${o.code}`,
+      text: `${o.code} material out of stock (${o.shortages.map((x) => x.name).join(', ')})`,
+      icon: <PackageX aria-hidden className="size-4 text-risk" />,
     })),
     ...lowStock.map((r) => ({
       key: `stock-${r.id}`, href: `/resources/${r.code}`,

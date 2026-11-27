@@ -239,6 +239,8 @@ function seedInTransaction(db: Db, now: Date): void {
         ids[p.orderIndex] = must(createOrder(db, {
           productId: defs.product[o.product], caseRef: o.caseRef, quantity: o.quantity, priority: o.priority,
           dueDate: localYmd(now, o.dueInDays),
+          // History replays what people did: an order created while short was accepted then.
+          acceptShortage: true,
         }, ctx), what).id;
         break;
       case 'start':

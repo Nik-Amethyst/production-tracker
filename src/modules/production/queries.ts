@@ -1,11 +1,14 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from '@/shared/db/client';
-import { listStations, type Station } from '@/modules/catalog';
+import { listStations, orderability, type Station } from '@/modules/catalog';
+import { getResourcesByIds } from '@/modules/inventory';
 import { timeline } from '@/modules/traceability';
 import { orders } from './schema';
 import { loadRoute, loadRoutes, type RouteStep } from './route';
 import type { OrderStatus, Priority, Stage, StepDef } from './domain/machine';
 import { compareForColumn, isAtRisk, isLate } from './domain/status';
+import { findShortages, remainingNeeds, type Shortage } from './domain/shortage';
+import { orderShortages } from './service';
 
 /** An operation of an order's route without its recipe (stepper, progress). */
 export type StepInfo = Omit<RouteStep, 'recipe'>;
@@ -27,17 +30,30 @@ export type OrderCard = {
   /** The order's whole route, for rework targets and the stepper. */
   route: RouteRef[];
   late: boolean; atRisk: boolean;
+  /**
+   * Materials this active order still needs more of than is available now ("Material out of
+   * stock"). Live: a posted receipt clears it, and other orders using the stock can bring it back.
+   */
+  shortages: Shortage[];
 };
 export type BoardColumn = {
   step: StationInfo; inProgress: OrderCard[]; waiting: OrderCard[]; atCapacity: boolean; archived: boolean;
 };
-export type OrderFilter = { q?: string; status?: OrderStatus; stepId?: number; priority?: Priority; late?: boolean; atRisk?: boolean };
+export type OrderFilter = {
+  q?: string; status?: OrderStatus; stepId?: number; priority?: Priority; late?: boolean; atRisk?: boolean;
+  /** Only orders that are (true) or are not (false) short of material. */
+  short?: boolean;
+};
 
 const stripInstructions = ({ instructions: _i, ...step }: RouteStep): StepDef => step;
 
 function loadCards(db: Db, now: Date): OrderCard[] {
   const routes = loadRoutes(db);
-  return db.select().from(orders).all().map((o) => {
+  const rows = db.select().from(orders).all();
+  const needsOf = new Map(rows.filter((o) => o.status === 'ACTIVE').map((o) => [o.id,
+    remainingNeeds(routes.get(o.id) ?? [], o.currentOperationId, o.stage as Stage | null, o.quantity)]));
+  const stock = getResourcesByIds(db, [...needsOf.values()].flat().map((l) => l.resourceId));
+  return rows.map((o) => {
     const route = routes.get(o.id) ?? [];
     const current = o.currentOperationId === null ? undefined : route.find((s) => s.id === o.currentOperationId);
     const status = o.status as OrderStatus;
@@ -50,8 +66,18 @@ function loadCards(db: Db, now: Date): OrderCard[] {
       route: route.map(({ id, name, sequence }) => ({ id, name, sequence })),
       late: isLate({ status, dueDate: o.dueDate }, now),
       atRisk: isAtRisk({ status, dueDate: o.dueDate, stepSequence: current?.sequence ?? null }, now, route.length),
+      shortages: findShortages(needsOf.get(o.id) ?? [], stock),
     };
   });
+}
+
+/**
+ * What a new order of `quantity` of this product would be short of, for the "create anyway?"
+ * prompt. Empty when the product cannot be found or ordered (createOrder reports that).
+ */
+export function checkOrderMaterials(db: Db, productId: number, quantity: number): Shortage[] {
+  const p = orderability(db, productId);
+  return p.ok ? orderShortages(db, p.value.bom, quantity) : [];
 }
 
 /** Active stations in sortOrder, plus archived ones that still hold an active order. */
@@ -115,6 +141,7 @@ export function listOrders(db: Db, filter: OrderFilter, now: Date): OrderCard[] 
     .filter((o) => !filter.priority || o.priority === filter.priority)
     .filter((o) => filter.late === undefined || o.late === filter.late)
     .filter((o) => filter.atRisk === undefined || o.atRisk === filter.atRisk)
+    .filter((o) => filter.short === undefined || (o.shortages.length > 0) === filter.short)
     .sort((a, b) => (a.code < b.code ? 1 : a.code > b.code ? -1 : 0));
 }
 
