@@ -9,7 +9,7 @@ import { ok } from '@/shared/result';
 import type { Db } from '@/shared/db/client';
 import {
   consume, getConsumptionByDay, getConsumptionTotals, getResourceByCode, getResourceLedger, getLowStock,
-  listResources, receive, release, reserve, type MovementRef, listLots, getLotUses, getOrderLots, lotsOf, holdLot, releaseLot, listLotHolds,
+  listResources, receive, release, reserve, type MovementRef, listLots, getLotUses, getOrderLots, lotsOf, holdLot, releaseLot, listLotHolds, getFreeLots,
 } from '@/modules/inventory';
 
 let db: Db;
@@ -384,6 +384,16 @@ describe('lot holds (ADR-27)', () => {
     expect(!twice.ok && twice.error.message).toBe('Lot A of Powder is already on hold');
     const rel = releaseLot(db, { resourceId: P, lot: 'B' }, hctx);
     expect(!rel.ok && rel.error.code).toBe('NOT_FOUND');
+  });
+
+  it('free lots: oldest first, without held or empty lots, materials only', () => {
+    recv(P, 1, day(3), 'C');
+    start(4);
+    finish(4, 4); // uses up A
+    holdLot(db, { resourceId: P, lot: 'B', reason: 'Recall' }, hctx);
+    const free = getFreeLots(db);
+    expect(free.get(P)).toEqual([{ lot: 'C', quantity: 1 }]);
+    expect(free.has(2)).toBe(false);
   });
 
   it('a used-up lot can be held: nothing stops, but its orders are flagged', () => {
