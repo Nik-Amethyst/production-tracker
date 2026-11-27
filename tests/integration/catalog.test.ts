@@ -4,10 +4,10 @@ import { createTestDb } from '../helpers/db';
 import { bomLines, sopOperationResources, sopOperations } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
-import { createResource, createUom } from '@/modules/inventory';
+import { createResource, createUom, setResourceActive } from '@/modules/inventory';
 import {
   createProduct, createStation, deleteProduct, deleteStation, getProductByCode, isResourceUsed, isStationUsed,
-  listProducts, listStations, orderability, saveDefinition, setProductActive, setStationActive, updateStation,
+  listProducts, listStations, orderability, saveDefinition, setProductActive, setStationActive, updateProduct, updateStation,
   type ProductDefinition,
 } from '@/modules/catalog';
 import { seedDemo } from '@/seed/seed';
@@ -216,5 +216,59 @@ describe('seed', () => {
     expect(['CRANIAL', 'MANDIBLE', 'ACETAB', 'SPINE', 'TALUS', 'HEMIPELVIS'].map(powder)).toEqual([0.6, 0.8, 1.2, 0.4, 0.9, 2.5]);
     expect(getProductByCode(seeded, 'KNEE-GUIDE')!.bom[0]).toMatchObject({ code: 'PA12', quantityPerUnit: 0.3 });
     expect(listStations(seeded).map((s) => s.code)).toEqual(['DESIGN', 'PRINT', 'SLS', 'POST', 'CNC', 'QC', 'CLEAN', 'PACK']);
+  });
+});
+
+describe('codes are unique', () => {
+  it('refuses a second station or product with the same code, whatever its case', () => {
+    expect(fail(createStation(db, { code: 'design', name: 'Again', capacity: 1, isInspection: false, description: '' })))
+      .toMatchObject({ code: 'INVALID_INPUT', field: 'code', message: 'Code DESIGN is already used' });
+    expect(fail(createProduct(db, { code: 'Cranial', name: 'Again', description: '' }, ctx)))
+      .toMatchObject({ code: 'INVALID_INPUT', field: 'code', message: 'Code CRANIAL is already used' });
+    expect(listStations(db)).toHaveLength(3);
+  });
+});
+
+describe('product details', () => {
+  it('renames a product without touching its code or revision', () => {
+    must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
+    must(updateProduct(db, { id: pid, name: 'Cranial plate, large', description: 'Titanium' }, ctx));
+    expect(getProductByCode(db, 'CRANIAL')).toMatchObject({ name: 'Cranial plate, large', description: 'Titanium', revision: 1 });
+  });
+
+  it('refuses an empty name and an unknown product', () => {
+    expect(fail(updateProduct(db, { id: pid, name: '', description: '' }, ctx))).toMatchObject({ code: 'INVALID_INPUT', field: 'name' });
+    expect(fail(updateProduct(db, { id: 9999, name: 'X', description: '' }, ctx)).code).toBe('NOT_FOUND');
+    expect(getProductByCode(db, 'CRANIAL')!.name).toBe('Cranial plate');
+  });
+});
+
+describe('definition rules not covered above', () => {
+  const save = (d: ProductDefinition) => saveDefinition(db, { id: pid, revision: 0, definition: d }, ctx);
+
+  it('refuses an operation whose station does not exist', () => {
+    const d = good(); d.operations[0].stationId = 9999;
+    expect(fail(save(d))).toMatchObject({ code: 'INVALID_INPUT', message: 'Operation 1: choose a station' });
+  });
+
+  it('refuses an archived machine on an operation and an archived material in the BOM', () => {
+    must(setResourceActive(db, { id: res.SLM, active: false }));
+    expect(fail(save(good())).message).toBe('SLM is archived');
+    must(setResourceActive(db, { id: res.SLM, active: true }));
+    must(setResourceActive(db, { id: res.TI64, active: false }));
+    expect(fail(save(good()))).toMatchObject({ field: 'bom', message: 'TI64 is archived' });
+  });
+
+  it('refuses the same material twice at one operation, but allows it at two operations', () => {
+    const twice = good(); twice.bom.push({ resourceId: res.TI64, quantityPerUnit: 0.1, operationSeq: 2 });
+    expect(fail(save(twice)).message).toBe('TI64 appears twice for operation 2');
+    const split = good(); split.bom.push({ resourceId: res.TI64, quantityPerUnit: 0.1, operationSeq: 1 });
+    expect(must(save(split))).toEqual({ revision: 1 });
+  });
+
+  it('leaves the revision alone after any refused save', () => {
+    const d = good(); d.operations[0].stationId = 9999;
+    save(d);
+    expect(getProductByCode(db, 'CRANIAL')!.revision).toBe(0);
   });
 });

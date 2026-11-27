@@ -5,9 +5,9 @@ import { runCommand } from '@/shared/db/command';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import {
-  convert, convertibleUoms, createConversion, createResource, createUom, deleteConversion,
+  convert, convertibleUoms, createConversion, listConversions, createResource, createUom, deleteConversion,
   deleteResource, deleteUom, getResourceByCode, listResources, listUoms, receive, setResourceActive,
-  setUomActive, updateResource, updateUom,
+  setUomActive, updateConversion, updateResource, updateUom,
 } from '@/modules/inventory';
 
 let db: Db;
@@ -214,5 +214,30 @@ describe('receiving', () => {
     expect(m).toHaveLength(1);
     expect(m[0]).toMatchObject({ type: 'RESTOCK', receiptId: 5, receiptCode: 'PR-0005', lot: 'LOT-1', actor: 'alice' });
     assertStockReconciles(db);
+  });
+});
+
+describe('editing and checking conversions', () => {
+  it('a new factor changes future conversions only', () => {
+    const c = listConversions(db).find((x) => x.fromUomId === uom.cyl && x.resourceId === res.ARGON)!;
+    expect(must(convert(db, 3, uom.cyl, uom['m³'], res.ARGON))).toBe(30);
+    must(updateConversion(db, { id: c.id, factor: 9.5 }, ctx));
+    expect(must(convert(db, 3, uom.cyl, uom['m³'], res.ARGON))).toBe(28.5);
+    expect(must(convert(db, 28.5, uom['m³'], uom.cyl, res.ARGON))).toBe(3);
+  });
+
+  it('refuses a factor of 0 or below, and an unknown conversion', () => {
+    const c = listConversions(db).find((x) => x.fromUomId === uom.kg && x.toUomId === uom.g)!;
+    const r = updateConversion(db, { id: c.id, factor: 0 }, ctx);
+    expect(!r.ok && r.error).toMatchObject({ code: 'INVALID_INPUT', field: 'factor', message: 'Factor must be greater than 0' });
+    expect(code(updateConversion(db, { id: 9999, factor: 2 }, ctx))).toBe('NOT_FOUND');
+    expect(code(deleteConversion(db, { id: 9999 }))).toBe('NOT_FOUND');
+    expect(must(convert(db, 1, uom.kg, uom.g, res.TI64))).toBe(1000);
+  });
+
+  it('refuses a conversion naming an unknown unit or material', () => {
+    expect(code(createConversion(db, { fromUomId: 9999, toUomId: uom.g, factor: 2 }, ctx))).toBe('NOT_FOUND');
+    expect(code(createConversion(db, { fromUomId: uom.kg, toUomId: 9999, factor: 2 }, ctx))).toBe('NOT_FOUND');
+    expect(code(createConversion(db, { fromUomId: uom.cyl, toUomId: uom.kg, factor: 2, resourceId: 9999 }, ctx))).toBe('NOT_FOUND');
   });
 });

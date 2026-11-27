@@ -156,3 +156,12 @@ test('a draft line whose unit was archived is caught on the page before Save', a
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Receipt saved')).toBeVisible();
 });
+
+test('a receipt line with quantity 0 is refused on Save, and the draft keeps its saved quantity', async ({ page }) => {
+  await page.goto('/receipts/PR-0003');
+  await page.getByLabel('Line 1 quantity').fill('0');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Quantity' })).toHaveText('Quantity must be greater than 0');
+  await page.goto('/receipts/PR-0003');
+  await expect(page.getByLabel('Line 1 quantity')).toHaveValue('2');
+});

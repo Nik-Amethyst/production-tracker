@@ -148,3 +148,12 @@ test('messages name an archived material plainly, without the picker\'s "(archiv
   await expect(page.getByRole('alert').filter({ hasText: 'Choose an operation for' }))
     .toHaveText('Choose an operation for PA12 nylon powder');
 });
+
+test('a BOM quantity of 0 is refused and the revision does not change', async ({ page }) => {
+  await page.goto('/setup/products/CRANIAL/edit');
+  await page.getByLabel('BOM line 1 quantity').fill('0');
+  await page.getByRole('button', { name: 'Save definition' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Quantity' })).toContainText('greater than 0');
+  await page.goto('/setup/products/CRANIAL');
+  await expect(page.getByTestId('product-revision')).toHaveText('Revision 1');
+});

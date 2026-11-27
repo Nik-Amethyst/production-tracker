@@ -4,7 +4,7 @@ import { stockMovements } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import {
-  createConversion, createResource, deleteConversion, createUom, deleteUom, getResourceByCode, listUoms, setResourceActive, setUomActive,
+  createConversion, createResource, deleteConversion, listConversions, updateConversion, createUom, deleteUom, getResourceByCode, listUoms, setResourceActive, setUomActive,
 } from '@/modules/inventory';
 import {
   cancelReceipt, createReceipt, getReceiptByCode, isResourceUsed, isUomUsed, listReceipts,
@@ -258,5 +258,32 @@ describe('usage checks', () => {
       expect(r.error.message).toBe('cyl is in use — archive it instead.');
     }
     expect(listUoms(db, { includeArchived: true }).some((u) => u.id === uom.cyl)).toBe(true);
+  });
+});
+
+describe('a conversion changed after posting', () => {
+  it('leaves posted stock and the posted line as they were; the next post uses the new factor', () => {
+    must(postReceipt(db, { id: draft().id, version: 0 }, ctx));
+    const c = listConversions(db).find((x) => x.resourceId === res.ARGON)!;
+    must(updateConversion(db, { id: c.id, factor: 9 }, ctx));
+    expect(detail('PR-0001').lines[0].stockQuantity).toBe(30);
+    expect(getResourceByCode(db, 'ARGON')!.onHand).toBe(30);
+    must(postReceipt(db, { id: draft().id, version: 0 }, ctx));
+    expect(detail('PR-0002').lines[0].stockQuantity).toBe(27);
+    expect(getResourceByCode(db, 'ARGON')!.onHand).toBe(57);
+    assertStockReconciles(db);
+  });
+});
+
+describe('posting edge cases', () => {
+  it('refuses an update whose body is invalid without touching the draft', () => {
+    const r = draft();
+    const bad = updateReceipt(db, { id: r.id, version: 0, ...header, supplier: '', lines: [line('ARGON', 3, 'cyl')] }, ctx);
+    expect(!bad.ok && bad.error).toMatchObject({ code: 'INVALID_INPUT', field: 'supplier' });
+    expect(detail('PR-0001')).toMatchObject({ supplier: 'Acme Gas', version: 0 });
+  });
+
+  it('getReceiptByCode returns null for an unknown code', () => {
+    expect(getReceiptByCode(db, 'PR-9999')).toBeNull();
   });
 });

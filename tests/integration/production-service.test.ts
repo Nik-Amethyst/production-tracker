@@ -5,7 +5,7 @@ import { seedWorkflow } from '../helpers/fixtures';
 import { orderEvents, orderOperationLines, orders, resources, stockMovements } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
-import { createResource, deleteResource, type Line } from '@/modules/inventory';
+import { createResource, deleteResource, setResourceActive, type Line } from '@/modules/inventory';
 import { record, timeline as orderTimeline } from '@/modules/traceability';
 import {
   createProduct, createStation, deleteProduct, deleteStation, getProductByCode,
@@ -641,4 +641,33 @@ it('order events table keeps no rows from refused commands', () => {
   const before = db.select().from(orderEvents).all().length;
   createOrder(db, { ...baseInput, productId: 'nope' }, ctx);
   expect(db.select().from(orderEvents).all()).toHaveLength(before);
+});
+
+describe('master data archived while an order is on the line (ADR-22)', () => {
+  it('a waiting order still starts and completes when its product, material and machine are archived', () => {
+    const id = create();
+    advanceTo(id, 1); // waiting at 3D Printing, which needs TI64, ARGON and the SLM printer
+    must(setProductActive(db, { id: prod.CRANIAL, active: false }));
+    must(setResourceActive(db, { id: res.TI64, active: false }));
+    must(setResourceActive(db, { id: res.SLM, active: false }));
+    mustOk(start(id));
+    expect(movesOf(id, 'RESERVE').some((m) => m.resourceId === res.TI64)).toBe(true);
+    mustOk(complete(id));
+    expect(movesOf(id, 'CONSUME').some((m) => m.resourceId === res.TI64)).toBe(true);
+    expect(order(id).currentStepId).toBe(st.POST);
+    assertStockReconciles(db);
+    // ...while a new order for the archived product is refused.
+    const r = createOrder(db, baseInput, ctx);
+    expect(!r.ok && r.error.code).toBe('NOT_ORDERABLE');
+  });
+
+  it('an in-progress order completes against a material archived after it started', () => {
+    const id = create();
+    advanceTo(id, 1);
+    mustOk(start(id));
+    must(setResourceActive(db, { id: res.TI64, active: false }));
+    mustOk(complete(id));
+    expect(resource('TI64').reserved).toBe(0);
+    assertStockReconciles(db);
+  });
 });

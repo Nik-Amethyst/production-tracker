@@ -146,3 +146,16 @@ test('a stale card shows the refresh message and updates', async ({ page, contex
   await expect(card(section(designB, 'In progress'), code)).toBeVisible();
   await pageB.close();
 });
+
+test('a negative actual quantity is refused and the order stays in progress', async ({ page }) => {
+  const design = column(page, 'Design Review');
+  const code = await firstCode(section(design, 'In progress'));
+  await section(design, 'In progress').getByRole('button', { name: `Complete ${code}` }).click();
+  const dialog = page.getByRole('dialog', { name: 'Complete Design Review' });
+  await dialog.getByLabel('Actual Design engineer').fill('-1');
+  await dialog.getByRole('button', { name: 'Complete step' }).click();
+  await expect(dialog.getByText(/0 or more/)).toBeVisible();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(card(section(design, 'In progress'), code)).toBeVisible();
+});
