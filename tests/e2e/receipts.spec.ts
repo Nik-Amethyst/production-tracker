@@ -165,3 +165,24 @@ test('a receipt line with quantity 0 is refused on Save, and the draft keeps its
   await page.goto('/receipts/PR-0003');
   await expect(page.getByLabel('Line 1 quantity')).toHaveValue('2');
 });
+
+test('posting with "hold for incoming inspection" books the stock but holds the lot until released', async ({ page }) => {
+  await page.goto('/receipts/PR-0003');
+  await page.getByRole('button', { name: 'Post receipt PR-0003' }).click();
+  let dialog = page.getByRole('alertdialog');
+  await dialog.getByLabel('Hold these lots until incoming inspection').check();
+  await dialog.getByRole('button', { name: 'Post receipt' }).click();
+  await expect(page.getByText('Line 1 has no lot: give it one to hold it for inspection')).toBeVisible();
+  await expect(page.getByTestId('receipt-status')).toHaveText('Draft');
+
+  await page.getByLabel('Line 1 lot').fill('PK-2611-B');
+  await page.getByRole('button', { name: 'Post receipt PR-0003' }).click();
+  dialog = page.getByRole('alertdialog');
+  await dialog.getByLabel('Hold these lots until incoming inspection').check();
+  await dialog.getByRole('button', { name: 'Post receipt' }).click();
+  await expect(page.getByText('Receipt posted, lots on hold for inspection')).toBeVisible();
+
+  await page.getByRole('link', { name: 'PK-2611-B' }).click();
+  await expect(page.getByRole('region', { name: 'Hold on Sterile packaging kit lot PK-2611-B' }))
+    .toContainText('Incoming inspection (PR-0003)');
+});

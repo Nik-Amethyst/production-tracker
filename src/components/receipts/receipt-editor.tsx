@@ -58,6 +58,7 @@ export function ReceiptEditor({
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const [confirmPost, setConfirmPost] = useState(false);
+  const [holdLots, setHoldLots] = useState(false);
   const [preview, setPreview] = useState<{ sig: string; stock: (number | null)[] } | null>(null);
 
   const material = (rid: string) => materials.find((m) => String(m.id) === rid);
@@ -112,7 +113,7 @@ export function ReceiptEditor({
   };
 
   const save = () => { setError(null); if (blocked()) return; startTransition(async () => finish(await saveReceiptAction(id, version, body(), operator), () => {})); };
-  const post = () => { setError(null); if (blocked()) return; startTransition(async () => finish(await postReceiptAction(id, version, body(), operator), () => setConfirmPost(false))); };
+  const post = () => { setError(null); if (blocked()) return; startTransition(async () => finish(await postReceiptAction(id, version, { ...body(), holdForInspection: holdLots }, operator), () => setConfirmPost(false))); };
   const cancel = () => startTransition(async () => finish(await cancelReceiptAction(id, version, operator), () => {}));
 
   const headerErr = (f: string) => (error?.field === f ? error.message : undefined);
@@ -263,6 +264,16 @@ export function ReceiptEditor({
                 </li>
               ))}
             </ul>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={holdLots} onChange={(e) => setHoldLots(e.currentTarget.checked)}
+                className="mt-0.5 size-4 accent-primary" />
+              <span>
+                Hold these lots until incoming inspection
+                <span className="block text-[0.8125rem] text-muted-foreground">
+                  The stock is booked but not available; release each lot on its page once it passes.
+                </span>
+              </span>
+            </label>
             <AlertDialogFooter>
               <AlertDialogCancel disabled={pending}>Keep editing</AlertDialogCancel>
               <AlertDialogAction onClick={(e) => { e.preventDefault(); post(); }} disabled={pending}>

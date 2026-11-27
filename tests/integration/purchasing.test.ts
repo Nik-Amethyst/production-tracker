@@ -4,7 +4,7 @@ import { stockMovements } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import {
-  createConversion, createResource, deleteConversion, listConversions, updateConversion, createUom, deleteUom, getResourceByCode, listUoms, setResourceActive, setUomActive,
+  createConversion, createResource, deleteConversion, listConversions, updateConversion, createUom, deleteUom, getResourceByCode, listUoms, setResourceActive, setUomActive, listLotHolds,
 } from '@/modules/inventory';
 import {
   cancelReceipt, createReceipt, getReceiptByCode, isResourceUsed, isUomUsed, listReceipts,
@@ -301,5 +301,41 @@ describe('posting edge cases', () => {
 
   it('getReceiptByCode returns null for an unknown code', () => {
     expect(getReceiptByCode(db, 'PR-9999')).toBeNull();
+  });
+});
+
+describe('hold for incoming inspection (ADR-29)', () => {
+  it('posts the stock and holds each lot it brought in, once per lot', () => {
+    const d = draft([line('ARGON', 1, 'cyl', 'L1'), line('ARGON', 2, 'cyl', 'L1'), line('PACK', 1, 'box', 'P1')]);
+    expect(code(postReceipt(db, { id: d.id, version: 0, holdForInspection: true }, ctx))).toBe('ok');
+    expect(getResourceByCode(db, 'ARGON')).toMatchObject({ onHand: 30, held: 30, available: 0 });
+    expect(getResourceByCode(db, 'PACK')).toMatchObject({ onHand: 10, held: 10, available: 0 });
+    expect(listLotHolds(db).map((h) => [h.lot, h.reason, h.heldBy]).sort()).toEqual([
+      ['L1', 'Incoming inspection (PR-0001)', 'alice'], ['P1', 'Incoming inspection (PR-0001)', 'alice'],
+    ]);
+    assertStockReconciles(db);
+  });
+
+  it('refuses a line without a lot and posts nothing', () => {
+    const d = draft([line('ARGON', 1, 'cyl', 'L1'), line('PACK', 1, 'box', '')]);
+    const r = postReceipt(db, { id: d.id, version: 0, holdForInspection: true }, ctx);
+    expect(!r.ok && r.error).toMatchObject({ field: 'lot', message: 'Line 2 has no lot: give it one to hold it for inspection' });
+    expect(detail('PR-0001').status).toBe('DRAFT');
+    expect(db.select().from(stockMovements).all()).toHaveLength(0);
+  });
+
+  it('a lot already on hold stays held under its first reason', () => {
+    const a = draft([line('ARGON', 1, 'cyl', 'L1')]);
+    must(postReceipt(db, { id: a.id, version: 0, holdForInspection: true }, ctx));
+    const b = draft([line('ARGON', 1, 'cyl', 'L1')]);
+    expect(code(postReceipt(db, { id: b.id, version: 0, holdForInspection: true }, ctx))).toBe('ok');
+    expect(listLotHolds(db).map((h) => h.reason)).toEqual(['Incoming inspection (PR-0001)']);
+    expect(getResourceByCode(db, 'ARGON')).toMatchObject({ held: 20, available: 0 });
+  });
+
+  it('without the option nothing is held', () => {
+    const d = draft();
+    must(postReceipt(db, { id: d.id, version: 0 }, ctx));
+    expect(listLotHolds(db)).toEqual([]);
   });
 });

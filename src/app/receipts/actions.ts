@@ -95,8 +95,9 @@ export async function postReceiptAction(id: unknown, version: unknown, input: un
   const saved = run('updateReceipt', () => purchasing.updateReceipt(getDb(), { id, version, ...toInput(input) }, ctx),
     () => ({ message: 'Receipt saved' }), false);
   if (!saved.ok) return saved;
-  const posted = run('postReceipt', () => purchasing.postReceipt(getDb(), { id, version: version + 1 }, ctx),
-    () => ({ message: 'Receipt posted' }));
+  const holdForInspection = input.holdForInspection === true;
+  const posted = run('postReceipt', () => purchasing.postReceipt(getDb(), { id, version: version + 1, holdForInspection }, ctx),
+    () => ({ message: holdForInspection ? 'Receipt posted, lots on hold for inspection' : 'Receipt posted' }));
   // The save went through (version + 1) even though the post failed: tell the editor so it keeps
   // the right version instead of reporting a false stale draft on its next Save or Post.
   return posted.ok ? posted : { ...posted, saved: true };

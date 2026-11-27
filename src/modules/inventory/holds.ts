@@ -69,22 +69,29 @@ export function holdLot(db: Db, input: unknown, ctx: MasterCtx): Result<{ id: nu
     const i = p.error.issues[0];
     return err('INVALID_INPUT', i.message, i.path.length ? String(i.path[0]) : undefined);
   }
-  const v = p.data;
-  return runCommand(db, (tx) => {
-    const r = tx.select().from(resources).where(eq(resources.id, v.resourceId)).get();
-    if (!r) return err('NOT_FOUND', `Material ${v.resourceId} not found`);
-    if (r.kind !== 'MATERIAL') return err('INVALID_INPUT', `${r.name} has no lots`, 'resourceId');
-    if (!lotBalances(lotMovesOf(tx, r.id)).some((b) => b.lot === v.lot)) {
-      return err('NOT_FOUND', `${r.name} has no lot ${v.lot}`, 'lot');
-    }
-    if (heldLots(tx, [r.id]).get(r.id)?.has(v.lot)) {
-      return err('INVALID_INPUT', `Lot ${v.lot} of ${r.name} is already on hold`, 'lot');
-    }
-    const id = tx.insert(lotHolds).values({
-      resourceId: r.id, lot: v.lot, reason: v.reason, heldBy: ctx.actor, heldAt: ctx.now.toISOString(),
-    }).returning({ id: lotHolds.id }).get().id;
-    return ok({ id });
-  });
+  return runCommand(db, (tx) => placeHold(tx, p.data, ctx));
+}
+
+/**
+ * Hold a lot inside the caller's transaction (posting a receipt for incoming inspection uses it).
+ * Same checks as holdLot; an err result must roll the transaction back.
+ */
+export function placeHold(
+  tx: Tx, v: { resourceId: number; lot: string; reason: string }, ctx: MasterCtx,
+): Result<{ id: number }> {
+  const r = tx.select().from(resources).where(eq(resources.id, v.resourceId)).get();
+  if (!r) return err('NOT_FOUND', `Material ${v.resourceId} not found`);
+  if (r.kind !== 'MATERIAL') return err('INVALID_INPUT', `${r.name} has no lots`, 'resourceId');
+  if (!lotBalances(lotMovesOf(tx, r.id)).some((b) => b.lot === v.lot)) {
+    return err('NOT_FOUND', `${r.name} has no lot ${v.lot}`, 'lot');
+  }
+  if (heldLots(tx, [r.id]).get(r.id)?.has(v.lot)) {
+    return err('INVALID_INPUT', `Lot ${v.lot} of ${r.name} is already on hold`, 'lot');
+  }
+  const id = tx.insert(lotHolds).values({
+    resourceId: r.id, lot: v.lot, reason: v.reason, heldBy: ctx.actor, heldAt: ctx.now.toISOString(),
+  }).returning({ id: lotHolds.id }).get().id;
+  return ok({ id });
 }
 
 /** Release the current hold on a lot: its stock is available again. The hold stays as history. */

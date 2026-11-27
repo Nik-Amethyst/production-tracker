@@ -6,7 +6,7 @@ import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT } from '@/shared/limits';
 import { normaliseActor } from '@/shared/actor';
 import { runCommand } from '@/shared/db/command';
 import type { Db, Tx } from '@/shared/db/client';
-import { convert, convertibleUoms, getResourcesByIds, listUoms, receive, type MasterCtx } from '@/modules/inventory';
+import { convert, convertibleUoms, getResourcesByIds, listUoms, placeHold, receive, type MasterCtx } from '@/modules/inventory';
 import { purchaseReceipts, receiptLines } from './schema';
 
 export type Ctx = MasterCtx;
@@ -142,13 +142,24 @@ export function updateReceipt(
   });
 }
 
-export function postReceipt(db: Db, input: { id: number; version: number }, ctx: Ctx): Result<void> {
+/**
+ * Post a draft: book its lines as stock. With `holdForInspection`, every lot it brings in is put on
+ * hold until someone releases it after incoming inspection (ISO 13485 §7.4.3, ADR-29), so every
+ * line needs a lot.
+ */
+export function postReceipt(
+  db: Db, input: { id: number; version: number; holdForInspection?: boolean }, ctx: Ctx,
+): Result<void> {
   return runCommand(db, (tx) => {
     const r = loadDraft(tx, input.id, input.version, 'posted');
     if (!r.ok) return r;
     const lines = tx.select().from(receiptLines).where(eq(receiptLines.receiptId, r.value.id))
       .orderBy(receiptLines.id).all();
     if (lines.length === 0) return err('INVALID_INPUT', 'Add at least one line before posting', 'lines');
+    if (input.holdForInspection) {
+      const n = lines.findIndex((l) => l.lot.trim() === '');
+      if (n >= 0) return err('INVALID_INPUT', `Line ${n + 1} has no lot: give it one to hold it for inspection`, 'lot');
+    }
     const checked = checkLines(tx, lines);
     if (!checked.ok) return checked;
     const units = new Map(listUoms(tx, { includeArchived: true }).map((u) => [u.id, u]));
@@ -175,6 +186,17 @@ export function postReceipt(db: Db, input: { id: number; version: number }, ctx:
     lines.forEach((l, i) => {
       tx.update(receiptLines).set({ stockQuantity: converted[i] }).where(eq(receiptLines.id, l.id)).run();
     });
+    if (input.holdForInspection) {
+      const seen = new Set<string>();
+      for (const l of lines) {
+        const key = `${l.resourceId}|${l.lot}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        // A lot already on hold (an earlier delivery) stays held under its first reason.
+        const h = placeHold(tx, { resourceId: l.resourceId, lot: l.lot, reason: `Incoming inspection (${r.value.code})` }, { actor, now: ctx.now });
+        if (!h.ok && h.error.code !== 'INVALID_INPUT') return h;
+      }
+    }
     return save(tx, r.value, { status: 'POSTED', postedAt: at, postedBy: actor });
   });
 }
