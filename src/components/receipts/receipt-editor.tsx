@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cancelReceiptAction, postReceiptAction, previewLinesAction, saveReceiptAction } from '@/app/(app)/receipts/actions';
-import { useOperatorName } from '@/components/operator-name';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -44,7 +43,6 @@ export function ReceiptEditor({
   id, code, version: loadedVersion, initial, materials,
 }: { id: number; code: string; version: number; initial: DraftValue; materials: MaterialOption[] }) {
   const router = useRouter();
-  const operator = useOperatorName();
   const uid = useId();
   const counter = useRef(0);
   const [version, setVersion] = useState(loadedVersion);
@@ -112,9 +110,9 @@ export function ReceiptEditor({
     return true;
   };
 
-  const save = () => { setError(null); if (blocked()) return; startTransition(async () => finish(await saveReceiptAction(id, version, body(), operator), () => {})); };
-  const post = () => { setError(null); if (blocked()) return; startTransition(async () => finish(await postReceiptAction(id, version, { ...body(), holdForInspection: holdLots }, operator), () => setConfirmPost(false))); };
-  const cancel = () => startTransition(async () => finish(await cancelReceiptAction(id, version, operator), () => {}));
+  const save = () => { setError(null); if (blocked()) return; startTransition(async () => finish(await saveReceiptAction(id, version, body()), () => {})); };
+  const post = () => { setError(null); if (blocked()) return; startTransition(async () => finish(await postReceiptAction(id, version, { ...body(), holdForInspection: holdLots }), () => setConfirmPost(false))); };
+  const cancel = () => startTransition(async () => finish(await cancelReceiptAction(id, version), () => {}));
 
   const headerErr = (f: string) => (error?.field === f ? error.message : undefined);
   const hdr = (f: string) => (error?.field === f ? { 'aria-invalid': true as const, 'aria-describedby': `${uid}-${f}-error` } : {});

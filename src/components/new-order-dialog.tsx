@@ -13,7 +13,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
-import { useOperatorName } from './operator-name';
 
 /** Local calendar date `days` from today as YYYY-MM-DD (what <input type="date"> expects). */
 function localDatePlus(days: number): string {
@@ -74,7 +73,6 @@ export function NewOrderDialog({ className, products }: { className?: string; pr
 }
 
 function NewOrderForm({ products, onCreated }: { products: ProductOption[]; onCreated: () => void }) {
-  const operator = useOperatorName();
   const uid = useId();
   const id = (name: string) => `${uid}-${name}`;
   const [errors, setErrors] = useState<Errors>(null);
@@ -102,7 +100,7 @@ function NewOrderForm({ products, onCreated }: { products: ProductOption[]; onCr
   function send(input: Record<string, unknown>, form: HTMLFormElement | null) {
     setErrors(null);
     startTransition(async () => {
-      const res = await createOrderAction(input, operator);
+      const res = await createOrderAction(input);
       if (res.ok) {
         setShort(null);
         toast.success(res.message);

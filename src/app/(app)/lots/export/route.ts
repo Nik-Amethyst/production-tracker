@@ -2,14 +2,17 @@ import { getDb } from '@/shared/db/client';
 import { getLotUses } from '@/modules/inventory';
 import { getOrderByCode } from '@/modules/production';
 import { toCsv } from '@/lib/csv';
+import { currentUser } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * Recall list for one lot (ADR-26): every order that used it, as CSV, for quality to work through
- * outside the app. GET /lots/export?lot=<lot>
+ * outside the app. GET /lots/export?lot=<lot>; any signed-in user.
  */
-export function GET(req: Request): Response {
+export async function GET(req: Request): Promise<Response> {
+  // Route handlers do not pass through the (app) layout, so check the session here (ADR-30).
+  if (!(await currentUser())) return new Response('Sign in to download', { status: 401 });
   const lot = new URL(req.url).searchParams.get('lot')?.trim() ?? '';
   if (!lot) return new Response('lot is required', { status: 400 });
   const db = getDb();

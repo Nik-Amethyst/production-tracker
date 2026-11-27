@@ -11,13 +11,11 @@ import {
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { useOperatorName } from './operator-name';
 
 type Props = { resourceId: number; resourceName: string; lot: string; onHold: boolean };
 
 /** Put a lot on hold with a reason, or release it (ADR-27). */
 export function LotHoldButton({ resourceId, resourceName, lot, onHold }: Props) {
-  const operator = useOperatorName();
   const router = useRouter();
   const reasonId = useId();
   const [open, setOpen] = useState(false);
@@ -28,8 +26,8 @@ export function LotHoldButton({ resourceId, resourceName, lot, onHold }: Props) 
   function confirm() {
     startTransition(async () => {
       const res = onHold
-        ? await releaseLotAction(resourceId, lot, operator)
-        : await holdLotAction(resourceId, lot, reason, operator);
+        ? await releaseLotAction(resourceId, lot)
+        : await holdLotAction(resourceId, lot, reason);
       if (res.ok) {
         toast.success(res.message);
         setOpen(false);

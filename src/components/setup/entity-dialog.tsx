@@ -10,7 +10,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { useOperatorName } from '@/components/operator-name';
 
 export type FormField = {
   name: string;
@@ -40,7 +39,7 @@ export function EntityDialog({
   triggerLabel, triggerAriaLabel, primary, title, description, fields, action, extra, submitLabel = 'Save', successMessage, onSuccess,
 }: {
   triggerLabel: ReactNode; triggerAriaLabel?: string; primary?: boolean; title: string; description?: string; fields: FormField[];
-  action: (input: Record<string, unknown>, actor: unknown) => Promise<ActionResult>;
+  action: (input: Record<string, unknown>) => Promise<ActionResult>;
   extra?: Record<string, unknown>; submitLabel?: string; successMessage?: string;
   /** Runs after a successful save (e.g. to navigate to the new record). */
   onSuccess?: (res: Extract<ActionResult, { ok: true }>) => void;
@@ -69,11 +68,10 @@ export function EntityDialog({
 function EntityForm({
   fields, action, extra, submitLabel, successMessage, onSuccess, onDone,
 }: {
-  fields: FormField[]; action: (input: Record<string, unknown>, actor: unknown) => Promise<ActionResult>;
+  fields: FormField[]; action: (input: Record<string, unknown>) => Promise<ActionResult>;
   extra?: Record<string, unknown>; submitLabel: string; successMessage?: string; onDone: () => void;
   onSuccess?: (res: Extract<ActionResult, { ok: true }>) => void;
 }) {
-  const operator = useOperatorName();
   const uid = useId();
   const id = (name: string) => `${uid}-${name}`;
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
@@ -87,7 +85,7 @@ function EntityForm({
       input[f.name] = f.type === 'checkbox' ? data.get(f.name) !== null : String(data.get(f.name) ?? '');
     }
     startTransition(async () => {
-      const res = await action(input, operator);
+      const res = await action(input);
       if (res.ok) {
         toast.success(successMessage ?? res.message);
         onDone();

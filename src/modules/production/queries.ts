@@ -3,7 +3,7 @@ import type { Db } from '@/shared/db/client';
 import { listStations, orderability, type Station } from '@/modules/catalog';
 import { getResourcesByIds } from '@/modules/inventory';
 import { timeline } from '@/modules/traceability';
-import { orders } from './schema';
+import { orderOperations, orders } from './schema';
 import { loadRoute, loadRoutes, type RouteStep } from './route';
 import type { OrderStatus, Priority, Stage, StepDef } from './domain/machine';
 import { compareForColumn, isAtRisk, isLate } from './domain/status';
@@ -172,4 +172,15 @@ export function getWip(db: Db): {
   }
   if (best) best.isBottleneck = true;
   return wip;
+}
+
+/**
+ * Is the order's current step an inspection? Decides which role may start or complete it
+ * (ADR-30). Null when the order or its current step does not exist; the command then refuses.
+ */
+export function isAtInspection(db: Db, orderId: number): boolean | null {
+  const row = db.select({ isInspection: orderOperations.isInspection }).from(orders)
+    .innerJoin(orderOperations, eq(orderOperations.id, orders.currentOperationId))
+    .where(eq(orders.id, orderId)).get();
+  return row ? row.isInspection : null;
 }

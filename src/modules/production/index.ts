@@ -9,5 +9,6 @@ export type { Shortage } from './domain/shortage';
 export type { StepInfo, StationInfo, RouteRef, OrderCard, BoardColumn, OrderFilter } from './queries';
 export {
   getBoard, getOrderByCode, getOrderProgress, getOrderRoute, listOrders, getKpis, getWip, checkOrderMaterials,
+  isAtInspection,
 } from './queries';
 export { isStationUsed, isResourceUsed, isProductUsed } from './service';

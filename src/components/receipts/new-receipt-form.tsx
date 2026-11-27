@@ -4,7 +4,6 @@ import { useId, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { createReceiptAction } from '@/app/(app)/receipts/actions';
-import { useOperatorName } from '@/components/operator-name';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -31,7 +30,6 @@ export function NewReceiptForm({
   materials, preselected,
 }: { materials: { id: number; label: string }[]; preselected?: number }) {
   const router = useRouter();
-  const operator = useOperatorName();
   const uid = useId();
   const id = (n: string) => `${uid}-${n}`;
   const [errors, setErrors] = useState<Errors>(null);
@@ -51,7 +49,7 @@ export function NewReceiptForm({
       resourceId: String(data.get('resourceId') ?? ''),
     };
     startTransition(async () => {
-      const res = await createReceiptAction(input, operator);
+      const res = await createReceiptAction(input);
       if (res.ok && res.code) {
         toast.success(res.message);
         router.push(`/receipts/${res.code}`);

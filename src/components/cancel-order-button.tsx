@@ -12,13 +12,11 @@ import {
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { useOperatorName } from './operator-name';
 
 /** Cancel an active order after a confirmation; the reason is optional and goes on the timeline. */
 export function CancelOrderButton({
   order, className,
 }: { order: Pick<OrderCard, 'id' | 'code' | 'version' | 'stage'>; className?: string }) {
-  const operator = useOperatorName();
   const router = useRouter();
   const reasonId = useId();
   const [open, setOpen] = useState(false);
@@ -30,7 +28,7 @@ export function CancelOrderButton({
 
   function cancel() {
     startTransition(async () => {
-      const res = await cancelOrderAction(order.id, seen.version, reason, operator);
+      const res = await cancelOrderAction(order.id, seen.version, reason);
       if (res.ok) {
         toast.success(res.message);
         setOpen(false);

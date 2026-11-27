@@ -38,3 +38,14 @@ export async function setSessionCookie(token: string, expires: Date): Promise<vo
   const secure = (await headers()).get('x-forwarded-proto') === 'https' || process.env.COOKIE_SECURE === 'true';
   (await cookies()).set(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'lax', secure, path: '/', expires });
 }
+
+/**
+ * authorize() shaped for server actions: the command ctx stamped with the user's name, or the
+ * ActionResult-shaped refusal to return as is.
+ */
+export async function authCtx(
+  permission: Permission,
+): Promise<{ ctx: { actor: string; now: Date } } | { refused: { ok: false; error: string } }> {
+  const a = await authorize(permission);
+  return a.ok ? { ctx: { actor: a.user.name, now: new Date() } } : { refused: { ok: false, error: a.error } };
+}

@@ -15,7 +15,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { CompleteDialog, type ResourceRef } from './complete-dialog';
 import { MaterialShortBadge } from './material-short-badge';
-import { useOperatorName } from './operator-name';
 
 export type OrderCardProps = {
   /**
@@ -105,14 +104,13 @@ export function OrderCardView({ order, resources, atCapacity, inProgressCount }:
 export function StartButton({
   order, stepName, capacity, atCapacity, inProgressCount,
 }: { order: OrderCard; stepName: string; capacity: number; atCapacity: boolean; inProgressCount: number }) {
-  const operator = useOperatorName();
   const router = useRouter();
   const reasonId = useId();
   const [pending, startTransition] = useTransition();
 
   function start() {
     startTransition(async () => {
-      const res = await startStepAction(order.id, order.version, operator);
+      const res = await startStepAction(order.id, order.version);
       if (res.ok) {
         toast.success(res.message);
         return;

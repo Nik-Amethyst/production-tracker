@@ -6,7 +6,7 @@
  * "is it in use?" checks are composed, because the owning modules may not import each other.
  */
 import { revalidatePath } from 'next/cache';
-import { normaliseActor } from '@/shared/actor';
+import { authCtx } from '@/lib/session';
 import { getDb } from '@/shared/db/client';
 import { err, ok, type Result } from '@/shared/result';
 import * as catalog from '@/modules/catalog';
@@ -51,9 +51,11 @@ const idOf = (v: unknown): number | undefined => (v === undefined || v === null 
 
 // ---------- units ----------
 
-export async function saveUomAction(input: unknown, actor: unknown): Promise<ActionResult> {
+export async function saveUomAction(input: unknown): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isRecord(input)) return bad();
-  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const { ctx } = auth;
   const id = idOf(input.id);
   if (id !== undefined) {
     if (!isId(id)) return bad();
@@ -67,11 +69,15 @@ export async function saveUomAction(input: unknown, actor: unknown): Promise<Act
 }
 
 export async function setUomActiveAction(id: number, active: boolean): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isId(id)) return bad();
   return run('setUomActive', () => inventory.setUomActive(getDb(), { id, active }), active ? 'Unit restored' : 'Unit archived');
 }
 
 export async function deleteUomAction(id: number): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isId(id)) return bad();
   return run('deleteUom', () => {
     const db = getDb();
@@ -81,9 +87,11 @@ export async function deleteUomAction(id: number): Promise<ActionResult> {
 
 // ---------- conversions ----------
 
-export async function saveConversionAction(input: unknown, actor: unknown): Promise<ActionResult> {
+export async function saveConversionAction(input: unknown): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isRecord(input)) return bad();
-  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const { ctx } = auth;
   const id = idOf(input.id);
   if (id !== undefined) {
     if (!isId(id)) return bad();
@@ -96,6 +104,8 @@ export async function saveConversionAction(input: unknown, actor: unknown): Prom
 }
 
 export async function deleteConversionAction(id: number): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isId(id)) return bad();
   return run('deleteConversion', () => inventory.deleteConversion(getDb(), { id }), 'Conversion deleted');
 }
@@ -104,9 +114,11 @@ export async function deleteConversionAction(id: number): Promise<ActionResult> 
 
 const KINDS = ['MATERIAL', 'MACHINE', 'LABOUR'] as const;
 
-export async function saveResourceAction(input: unknown, actor: unknown): Promise<ActionResult> {
+export async function saveResourceAction(input: unknown): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isRecord(input)) return bad();
-  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const { ctx } = auth;
   const common = {
     name: text(input.name), uomId: num(input.uomId) as number, description: text(input.description),
     lowStockThreshold: num(input.lowStockThreshold) ?? null,
@@ -125,6 +137,8 @@ export async function saveResourceAction(input: unknown, actor: unknown): Promis
 }
 
 export async function setResourceActiveAction(id: number, active: boolean): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isId(id)) return bad();
   return run('setResourceActive', () => inventory.setResourceActive(getDb(), { id, active }), active ? 'Restored' : 'Archived');
 }
@@ -135,6 +149,8 @@ const resourceUsedElsewhere = (db: ReturnType<typeof getDb>, resourceId: number)
   || purchasing.isResourceUsed(db, resourceId);
 
 export async function deleteResourceAction(id: number): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isId(id)) return bad();
   return run('deleteResource', () => {
     const db = getDb();
@@ -144,9 +160,11 @@ export async function deleteResourceAction(id: number): Promise<ActionResult> {
 
 // ---------- stations ----------
 
-export async function saveStationAction(input: unknown, actor: unknown): Promise<ActionResult> {
+export async function saveStationAction(input: unknown): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isRecord(input)) return bad();
-  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const { ctx } = auth;
   const common = {
     name: text(input.name), capacity: num(input.capacity) as number,
     isInspection: input.isInspection === true || input.isInspection === 'on', description: text(input.description),
@@ -165,11 +183,15 @@ export async function saveStationAction(input: unknown, actor: unknown): Promise
 }
 
 export async function setStationActiveAction(id: number, active: boolean): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isId(id)) return bad();
   return run('setStationActive', () => catalog.setStationActive(getDb(), { id, active }), active ? 'Station restored' : 'Station archived');
 }
 
 export async function deleteStationAction(id: number): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isId(id)) return bad();
   return run('deleteStation', () => {
     const db = getDb();
@@ -179,6 +201,8 @@ export async function deleteStationAction(id: number): Promise<ActionResult> {
 
 /** Swap a station with its neighbour in board order, renumbering so ties can't stall a move. */
 export async function moveStationAction(id: number, direction: 'up' | 'down'): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isId(id) || (direction !== 'up' && direction !== 'down')) return bad();
   return run('moveStation', () => {
     const db = getDb();

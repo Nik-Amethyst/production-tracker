@@ -1,21 +1,22 @@
 'use server';
 
 /**
- * Server actions: the only write path from the UI. Each one normalises the browser-supplied
- * operator name, calls a module command with { actor, now }, revalidates every page on success
+ * Server actions: the only write path from the UI. Each one checks the signed-in user's role
+ * (ADR-30), calls a module command with { actor: user.name, now }, revalidates every page on success
  * and returns a plain ActionResult — rule violations and unexpected errors alike come back as
  * data, never as a thrown error, so the client can always show a specific message.
  */
 import { revalidatePath } from 'next/cache';
-import { normaliseActor } from '@/shared/actor';
 import { getDb } from '@/shared/db/client';
 import type { Result, RuleViolation } from '@/shared/result';
 import type { Line } from '@/modules/inventory';
 import {
-  cancelOrder, checkOrderMaterials, completeStep, createOrder, createOrderSchema, failInspection, startStep,
+  cancelOrder, checkOrderMaterials, completeStep, createOrder, createOrderSchema, failInspection, isAtInspection, startStep,
   type Ctx, type Shortage,
 } from '@/modules/production';
 import { seedDemo } from '@/seed/seed';
+import { authorize } from '@/lib/session';
+import type { Permission, SessionUser } from '@/modules/identity';
 
 export type ActionResult =
   | { ok: true; message: string; code?: string }
@@ -30,9 +31,19 @@ const STALE_CODES = new Set(['STALE_VERSION', 'NOT_FOUND']);
 
 const UNEXPECTED = 'Something went wrong on the server. Try again.';
 
-function ctx(actor: unknown): Ctx {
-  return { actor: normaliseActor(actor), now: new Date() };
+function ctx(user: SessionUser): Ctx {
+  return { actor: user.name, now: new Date() };
 }
+
+/** Run `then` as the signed-in user if their role has the permission; otherwise say why not. */
+async function as(permission: Permission, then: (user: SessionUser) => ActionResult): Promise<ActionResult> {
+  const a = await authorize(permission);
+  return a.ok ? then(a.user) : { ok: false, error: a.error };
+}
+
+/** Inspection steps belong to QA, the others to operators; admin may run both. */
+const stepPermission = (orderId: number): Permission =>
+  isAtInspection(getDb(), orderId) ? 'inspection.decide' : 'steps.run';
 
 const isId = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
 
@@ -63,48 +74,50 @@ function badIds(...ids: unknown[]): ActionResult | null {
   return ids.every(isId) ? null : { ok: false, error: 'Invalid order reference. Reload the page.' };
 }
 
-export async function createOrderAction(input: unknown, actor: unknown): Promise<ActionResult> {
-  return run('createOrder', () => createOrder(getDb(), input, ctx(actor)),
+export async function createOrderAction(input: unknown): Promise<ActionResult> {
+  return as('orders.manage', (user) => run('createOrder', () => createOrder(getDb(), input, ctx(user)),
     ({ code }) => ({ message: `${code} created`, code }),
     // MATERIAL_SHORT: list each material so the form can ask whether to create it anyway.
     (v) => {
       if (v.code !== 'MATERIAL_SHORT') return {};
       const parsed = createOrderSchema.safeParse(input);
       return parsed.success ? { shortages: checkOrderMaterials(getDb(), parsed.data.productId, parsed.data.quantity) } : {};
-    });
+    }));
 }
 
-export async function startStepAction(orderId: number, version: number, actor: unknown): Promise<ActionResult> {
-  return badIds(orderId, version) ?? run('startStep',
-    () => startStep(getDb(), { orderId, version }, ctx(actor)),
-    ({ code }) => ({ message: `${code} started`, code }));
+export async function startStepAction(orderId: number, version: number): Promise<ActionResult> {
+  return badIds(orderId, version) ?? as(stepPermission(orderId), (user) => run('startStep',
+    () => startStep(getDb(), { orderId, version }, ctx(user)),
+    ({ code }) => ({ message: `${code} started`, code })));
 }
 
 export async function completeStepAction(
-  orderId: number, version: number, actuals: Line[], actor: unknown,
+  orderId: number, version: number, actuals: Line[],
 ): Promise<ActionResult> {
-  return badIds(orderId, version) ?? run('completeStep',
-    () => completeStep(getDb(), { orderId, version, actuals }, ctx(actor)),
-    ({ code, finished }) => ({ message: finished ? `${code} finished` : `${code} step completed`, code }));
+  return badIds(orderId, version) ?? as(stepPermission(orderId), (user) => run('completeStep',
+    () => completeStep(getDb(), { orderId, version, actuals }, ctx(user)),
+    ({ code, finished }) => ({ message: finished ? `${code} finished` : `${code} step completed`, code })));
 }
 
 export async function failInspectionAction(
-  orderId: number, version: number, actuals: Line[], reworkOperationId: number, reason: string, actor: unknown,
+  orderId: number, version: number, actuals: Line[], reworkOperationId: number, reason: string,
 ): Promise<ActionResult> {
-  return badIds(orderId, version, reworkOperationId) ?? run('failInspection',
-    () => failInspection(getDb(), { orderId, version, actuals, reworkOperationId, reason }, ctx(actor)),
-    ({ code }) => ({ message: `${code} sent to rework`, code }));
+  return badIds(orderId, version, reworkOperationId) ?? as('inspection.decide', (user) => run('failInspection',
+    () => failInspection(getDb(), { orderId, version, actuals, reworkOperationId, reason }, ctx(user)),
+    ({ code }) => ({ message: `${code} sent to rework`, code })));
 }
 
 export async function cancelOrderAction(
-  orderId: number, version: number, reason: string, actor: unknown,
+  orderId: number, version: number, reason: string,
 ): Promise<ActionResult> {
-  return badIds(orderId, version) ?? run('cancelOrder',
-    () => cancelOrder(getDb(), { orderId, version, reason }, ctx(actor)),
-    ({ code }) => ({ message: `${code} cancelled`, code }));
+  return badIds(orderId, version) ?? as('orders.manage', (user) => run('cancelOrder',
+    () => cancelOrder(getDb(), { orderId, version, reason }, ctx(user)),
+    ({ code }) => ({ message: `${code} cancelled`, code })));
 }
 
 export async function resetDemoAction(): Promise<ActionResult> {
+  const a = await authorize('demo.reset');
+  if (!a.ok) return { ok: false, error: a.error };
   try {
     seedDemo(getDb(), new Date());
     revalidatePath('/', 'layout');

@@ -17,7 +17,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { useOperatorName } from './operator-name';
 
 type Mode = 'complete' | 'fail';
 
@@ -118,7 +117,6 @@ function lotPreview(lots: FreeLot[], raw: string, unit: string): string {
 function CompleteForm({
   order, step, resources, steps, mode, submitLabel, onDone,
 }: Snapshot & { mode: Mode; submitLabel: string; onDone: () => void }) {
-  const operator = useOperatorName();
   const router = useRouter();
   const uid = useId();
   const [pending, startTransition] = useTransition();
@@ -156,8 +154,8 @@ function CompleteForm({
     });
     startTransition(async () => {
       const res = mode === 'fail'
-        ? await failInspectionAction(order.id, order.version, lineInput, Number(reworkOperationId), reason, operator)
-        : await completeStepAction(order.id, order.version, lineInput, operator);
+        ? await failInspectionAction(order.id, order.version, lineInput, Number(reworkOperationId), reason)
+        : await completeStepAction(order.id, order.version, lineInput);
       if (res.ok) {
         toast.success(res.message);
         onDone();

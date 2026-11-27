@@ -5,12 +5,12 @@
  * throw; STALE_VERSION and NOT_FOUND carry `stale` so the editor refreshes itself.
  */
 import { revalidatePath } from 'next/cache';
-import { normaliseActor } from '@/shared/actor';
 import { getDb } from '@/shared/db/client';
 import { err, type Result } from '@/shared/result';
 import * as inventory from '@/modules/inventory';
 import * as purchasing from '@/modules/purchasing';
 import type { ActionResult } from '@/app/actions';
+import { authCtx } from '@/lib/session';
 
 const UNEXPECTED = 'Something went wrong on the server. Try again.';
 const STALE_CODES = new Set(['STALE_VERSION', 'NOT_FOUND']);
@@ -64,9 +64,11 @@ function toInput(input: Raw): Partial<purchasing.ReceiptInput> {
 }
 
 /** A new draft: supplier and date plus one line for the chosen material (1 in its stock unit). */
-export async function createReceiptAction(input: unknown, actor: unknown): Promise<ActionResult> {
+export async function createReceiptAction(input: unknown): Promise<ActionResult> {
   if (!isRecord(input)) return bad();
-  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const auth = await authCtx('receipts.manage');
+  if ('refused' in auth) return auth.refused;
+  const { ctx } = auth;
   const resourceId = num(input.resourceId);
   return run('createReceipt', () => {
     const db = getDb();
@@ -79,17 +81,21 @@ export async function createReceiptAction(input: unknown, actor: unknown): Promi
   }, (v) => ({ message: `${v.code} created`, code: v.code }));
 }
 
-export async function saveReceiptAction(id: unknown, version: unknown, input: unknown, actor: unknown): Promise<ActionResult> {
+export async function saveReceiptAction(id: unknown, version: unknown, input: unknown): Promise<ActionResult> {
   if (!isId(id) || !isId(version) || !isRecord(input)) return bad();
-  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const auth = await authCtx('receipts.manage');
+  if ('refused' in auth) return auth.refused;
+  const { ctx } = auth;
   return run('updateReceipt', () => purchasing.updateReceipt(getDb(), { id, version, ...toInput(input) }, ctx),
     () => ({ message: 'Receipt saved' }));
 }
 
 /** Save the edits, then post. Two commands: a failed post leaves the saved draft for the user to fix. */
-export async function postReceiptAction(id: unknown, version: unknown, input: unknown, actor: unknown): Promise<ActionResult> {
+export async function postReceiptAction(id: unknown, version: unknown, input: unknown): Promise<ActionResult> {
   if (!isId(id) || !isId(version) || !isRecord(input)) return bad();
-  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const auth = await authCtx('receipts.manage');
+  if ('refused' in auth) return auth.refused;
+  const { ctx } = auth;
   // No revalidation after the save: the page would remount the editor (key = version) and wipe the
   // error shown if the post then fails. The post's own success revalidates.
   const saved = run('updateReceipt', () => purchasing.updateReceipt(getDb(), { id, version, ...toInput(input) }, ctx),
@@ -103,9 +109,11 @@ export async function postReceiptAction(id: unknown, version: unknown, input: un
   return posted.ok ? posted : { ...posted, saved: true };
 }
 
-export async function cancelReceiptAction(id: unknown, version: unknown, actor: unknown): Promise<ActionResult> {
+export async function cancelReceiptAction(id: unknown, version: unknown): Promise<ActionResult> {
   if (!isId(id) || !isId(version)) return bad();
-  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const auth = await authCtx('receipts.manage');
+  if ('refused' in auth) return auth.refused;
+  const { ctx } = auth;
   return run('cancelReceipt', () => purchasing.cancelReceipt(getDb(), { id, version }, ctx),
     () => ({ message: 'Receipt cancelled' }));
 }

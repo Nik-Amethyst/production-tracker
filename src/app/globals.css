@@ -19,7 +19,7 @@
  * a 16px rem so controls keep their touch size. Scale 12 / 13 / 14 / 16 / 20 / 24; weights
  * 400 / 500 / 600 only. Sentence case everywhere, no all-caps labels.
  *
- * Layout — fixed 232px left rail (brand, New order, nav, operator, demo footer) on a white
+ * Layout — fixed 232px left rail (brand, New order, nav, signed-in user, demo footer) on a white
  * surface; content on the grey page, left-aligned, max 1280px. Under 768px the rail becomes a
  * top bar with a horizontally scrolling nav. Radius 6px for controls, slightly more for dialogs.
  *

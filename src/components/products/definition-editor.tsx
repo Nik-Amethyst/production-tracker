@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { saveDefinitionAction } from '@/app/(app)/setup/products/actions';
-import { useOperatorName } from '@/components/operator-name';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
@@ -47,7 +46,6 @@ export function DefinitionEditor({
   stations: EditorOption[]; equipment: EditorOption[]; materials: EditorOption[];
 }) {
   const router = useRouter();
-  const operator = useOperatorName();
   const uid = useId();
   const counter = useRef(0);
   const nextKey = () => ++counter.current;
@@ -98,7 +96,7 @@ export function DefinitionEditor({
       })),
     };
     startTransition(async () => {
-      const res = await saveDefinitionAction(productId, revision, definition, operator);
+      const res = await saveDefinitionAction(productId, revision, definition);
       if (res.ok) {
         toast.success('Definition saved');
         router.push(`/setup/products/${encodeURIComponent(code)}`);

@@ -2,11 +2,11 @@
 
 /** Lot hold actions (ADR-27). Same contract as `src/app/actions.ts`: a plain ActionResult, never a throw. */
 import { revalidatePath } from 'next/cache';
-import { normaliseActor } from '@/shared/actor';
 import { getDb } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import { holdLot, releaseLot } from '@/modules/inventory';
 import type { ActionResult } from '@/app/actions';
+import { authorize } from '@/lib/session';
 
 const isId = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
 const bad = (): ActionResult => ({ ok: false, error: 'Invalid request. Reload the page.' });
@@ -23,14 +23,18 @@ function run(label: string, command: () => Result<unknown>, message: string): Ac
   }
 }
 
-export async function holdLotAction(resourceId: unknown, lot: unknown, reason: unknown, actor: unknown): Promise<ActionResult> {
+export async function holdLotAction(resourceId: unknown, lot: unknown, reason: unknown): Promise<ActionResult> {
   if (!isId(resourceId) || typeof lot !== 'string') return bad();
-  return run('holdLot', () => holdLot(getDb(), { resourceId, lot, reason }, { actor: normaliseActor(actor), now: new Date() }),
+  const a = await authorize('lots.hold');
+  if (!a.ok) return { ok: false, error: a.error };
+  return run('holdLot', () => holdLot(getDb(), { resourceId, lot, reason }, { actor: a.user.name, now: new Date() }),
     `Lot ${lot} is on hold`);
 }
 
-export async function releaseLotAction(resourceId: unknown, lot: unknown, actor: unknown): Promise<ActionResult> {
+export async function releaseLotAction(resourceId: unknown, lot: unknown): Promise<ActionResult> {
   if (!isId(resourceId) || typeof lot !== 'string') return bad();
-  return run('releaseLot', () => releaseLot(getDb(), { resourceId, lot }, { actor: normaliseActor(actor), now: new Date() }),
+  const a = await authorize('lots.hold');
+  if (!a.ok) return { ok: false, error: a.error };
+  return run('releaseLot', () => releaseLot(getDb(), { resourceId, lot }, { actor: a.user.name, now: new Date() }),
     `Lot ${lot} released`);
 }

@@ -2,7 +2,7 @@
 
 /** Product server actions: header create/edit, archive, delete and saving a whole definition. */
 import { revalidatePath } from 'next/cache';
-import { normaliseActor } from '@/shared/actor';
+import { authCtx } from '@/lib/session';
 import { getDb } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import * as catalog from '@/modules/catalog';
@@ -34,9 +34,11 @@ function run<T>(label: string, command: () => Result<T>, message: string, code?:
 }
 
 /** Create (no id) or edit the header (id). Create returns the new code so the caller can open the editor. */
-export async function saveProductAction(input: unknown, actor: unknown): Promise<ActionResult> {
+export async function saveProductAction(input: unknown): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isRecord(input)) return bad();
-  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const { ctx } = auth;
   if (input.id !== undefined && input.id !== null && input.id !== '') {
     const id = Number(input.id);
     if (!isId(id)) return bad();
@@ -48,12 +50,16 @@ export async function saveProductAction(input: unknown, actor: unknown): Promise
 }
 
 export async function setProductActiveAction(id: number, active: boolean): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isId(id)) return bad();
-  return run('setProductActive', () => catalog.setProductActive(getDb(), { id, active }, { actor: null, now: new Date() }),
+  return run('setProductActive', () => catalog.setProductActive(getDb(), { id, active }, auth.ctx),
     active ? 'Product restored' : 'Product archived');
 }
 
 export async function deleteProductAction(id: number): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isId(id)) return bad();
   return run('deleteProduct', () => {
     const db = getDb();
@@ -63,10 +69,12 @@ export async function deleteProductAction(id: number): Promise<ActionResult> {
 
 /** Save the whole SOP + BOM against the revision the editor loaded. */
 export async function saveDefinitionAction(
-  id: number, revision: number, definition: unknown, actor: unknown,
+  id: number, revision: number, definition: unknown,
 ): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
   if (!isId(id) || !isId(revision) || !isRecord(definition)) return bad();
-  const ctx = { actor: normaliseActor(actor), now: new Date() };
+  const { ctx } = auth;
   return run('saveDefinition', () => catalog.saveDefinition(getDb(), {
     id, revision, definition: definition as catalog.ProductDefinition,
   }, ctx), 'Definition saved');
