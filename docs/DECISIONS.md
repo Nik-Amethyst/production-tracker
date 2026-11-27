@@ -564,3 +564,41 @@ accepted, so its orders are created exactly as before.
 
 **When we'd revisit.** Planning across orders is needed (then allocate available stock to
 waiting orders by priority and due date, and show each order's share).
+
+## ADR-26 Lot genealogy: consume oldest lot first, trace both ways
+
+**Context.** Receipts recorded a lot, but consumption did not say which lot it came from, so the
+question an implant maker must answer after a supplier recall ("which orders, which patients'
+cases, got powder lot X?") had no answer. ISO 13485:2016 §7.5.9.2 asks implant manufacturers to
+keep traceability records of the components and materials used, and the FDA's QMSR (in force
+since 2 Feb 2026) incorporates ISO 13485 by reference. MES products call this lot genealogy:
+forward ("where used") and backward ("what went in"). See `docs/RESEARCH.md`.
+
+**Decision.** Each material's lots are replayed from its own ledger: a receipt adds to its lot,
+consumption takes from its lot, oldest lot first (FIFO by first receipt). When a step completes,
+the consumed quantity is split across lots oldest first and written as one CONSUME row per lot,
+with the lot on the row. No new table: the lot balance is derived, like on-hand. Stock received
+without a lot is its own lot `''` ("No lot"); consumption booked before this change has lot
+`null` ("Not recorded") and is spread oldest first when replaying. New pages and sections:
+**Lots** (every lot, what is left, how many orders used it, with search), a lot's trace page
+(its receipts, and every order that used it with product, case and status), **Material lots** on
+the order page, and **Lots on hand** plus the lot on every consume row on a material's page. The
+test helper that reconciles stock now also checks that the lots add up to on hand and that no
+lot goes below zero, so every existing test guards it.
+
+**Alternatives.** A `lots` table with stored balances (faster at scale, but a second source of
+truth that must be kept in step with the ledger; the replay is a few hundred rows here). Letting
+the operator pick the lot at Complete (that is how a real shop floor works when lots are
+physically separate, but it adds a choice to every completion and the brief does not ask for it;
+FIFO is the usual default). FEFO, first-expiry-first-out (needs expiry dates on receipts, which
+we do not record).
+
+**Consequences.** Recall queries are one click from any lot link. Reservation stays per
+material, not per lot: a reserved quantity is not tied to a lot until it is consumed, so the lot
+an order gets is decided at Complete. Replaying is O(ledger rows of that material) per
+consumption, which is fine for a prototype and would want a stored balance at volume.
+
+**When we'd revisit.** Lots must be quarantined or blocked (then consumption must skip blocked
+lots, which needs a lot status), operators must choose lots, materials expire (FEFO), or the
+ledger grows to where replaying is slow (then store balances per lot and reconcile them in
+the same test helper).

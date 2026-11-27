@@ -32,6 +32,8 @@ More screens: [production board](docs/screenshots/board.png) ·
 - **Master data CRUD** for units and conversions, materials, machines, labour, stations and
   products. Archive anything; delete only what history does not reference.
 - **Traceability.** Append-only order events and a stock ledger with receipt code and lot.
+- **Lot genealogy.** Each step takes material from the oldest lot first and records the lot. A
+  lot's page lists every order that used it (recall); an order's page lists the lots that went in.
 - **Production board, orders list, dashboard and stock pages** as before: capacity per station,
   rework loops, planned vs actual consumption, late and at-risk orders.
 
@@ -44,6 +46,7 @@ More screens: [production board](docs/screenshots/board.png) ·
 | Operations | Orders, order detail | `/orders`, `/orders/[code]` |
 | Operations | Receipts, receipt detail | `/receipts`, `/receipts/[code]` |
 | Operations | Stock, ledger per resource | `/resources`, `/resources/[code]` |
+| Operations | Lots, lot trace | `/lots`, `/lots?lot=<lot>` |
 | Setup | Products, product detail, definition editor | `/setup/products`, `/setup/products/[code]`, `/setup/products/[code]/edit` |
 | Setup | Materials, Machines, Labour | `/setup/materials`, `/setup/machines`, `/setup/labour` |
 | Setup | Stations | `/setup/stations` (`/workflow` redirects here) |
@@ -89,6 +92,9 @@ data includes a draft, PR-0003, ready to post.
    rework from.
 5. Open an order for its timeline, the product revision it was built to, and planned vs actual
    consumption. **Stock** shows on hand, reserved and available, with the ledger per resource.
+6. **Trace a lot.** **Lots** lists every lot received. Open one to see its receipt and every
+   order that used it, with the case and status (for a supplier recall). An order's page lists
+   the **Material lots** it used; material is taken from the oldest lot first.
 
 ## Run
 
@@ -156,7 +162,9 @@ tests/            unit, integration and e2e tests
 
 - [One-page summary](docs/SUMMARY.md) ([PDF](docs/SUMMARY.pdf)): requirements, functional
   specification, design, user manual. Regenerate the PDF with `npm run docs:summary`.
-- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-24.
+- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-26.
+- [Research note](docs/RESEARCH.md): how implant makers trace material, and what this app does
+  and does not cover.
 - [AI usage](docs/AI_USAGE.md): how AI tools were used, what the human decided, how output was
   checked, known limitations.
 - [Design spec](docs/superpowers/specs/2026-11-25-manufacturing-tracker-design.md) and

@@ -17,7 +17,7 @@ traceable, and the app must be runnable locally or hosted.
 | Manage the setup | FS-10 CRUD, archive/delete for units, materials, machines, labour, stations · FS-11 products with revisioned SOP route and BOM |
 | Stock comes in | FS-12 purchase receipts: draft → post, lots, unit conversion (only inflow) |
 | Overview of all orders | FS-13 dashboard: KPIs, WIP, late / at risk, low stock · FS-14 orders list |
-| Traceable, runnable | FS-15 append-only events and movements · FS-16 Docker image · FS-17 reset demo |
+| Traceable, runnable | FS-15 append-only events, ledger · FS-16 lot trace · FS-17 Docker · FS-18 reset demo |
 
 ## 3. Software design
 
@@ -29,8 +29,8 @@ public interface (boundaries enforced by lint). **Production** (orders, state ma
 changes work in progress. Order commands run in one SQLite transaction with an optimistic version check. Key rules: **R2** start needs a free station slot and enough *available* material,
 else it is refused with the shortfall; **R4** complete releases the reservation and consumes
 actuals, so reserved ≤ on hand always holds; **R6** an inspection fail needs a reason and sends the
-order back, which consumes resources again. Posting a receipt converts units (one hop) in one transaction. Records
-that history references can be archived, not deleted. Tests assert that cached stock equals the ledger sum. Rationale: `docs/DECISIONS.md`.
+order back, which consumes resources again. Records that history
+references can be archived, not deleted. Consumption records its lot, oldest first; tests check stock and lots against the ledger. Rationale: `docs/DECISIONS.md`.
 
 ## 4. Simplified user manual
 
@@ -41,7 +41,7 @@ that history references can be archived, not deleted. Tests assert that cached s
 4. **Production board**: **Start** a waiting card (a full station or short material refuses it
    and says why), then **Complete** with the actual quantities. At inspection choose **Pass**, or
    **Fail** with a reason and a rework operation.
-5. **Stock**: on hand, reserved, available, and the ledger per resource.
+5. **Stock**, **Lots**: on hand, reserved, available, ledger, orders per lot.
 6. **Dashboard** and **Orders**: KPIs, late and at-risk orders, and each order's timeline, product
    revision and planned vs actual consumption.
 
@@ -52,6 +52,6 @@ that history references can be archived, not deleted. Tests assert that cached s
 - **Run with Docker:** `docker compose up --build`, then open http://localhost:3000.
 - **Run with Node 20:** `npm ci && npm run dev`, then open http://localhost:3000 (it migrates and
   seeds itself; no environment variables needed).
-- **Tests:** 284 Vitest unit and integration tests and 73 Playwright end-to-end tests, all
+- **Tests:** 300 Vitest unit and integration tests and 78 Playwright end-to-end tests, all
   passing; ESLint and `tsc` type checks.
 - **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app _[to be added]_.
