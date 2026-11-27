@@ -68,7 +68,7 @@ function LotList({ q }: { q: string }) {
             <tbody>
               {lots.map((l) => (
                 <tr key={`${l.resourceId}|${l.lot}`} className="border-b border-border last:border-0">
-                  <td className="px-3 py-2.5"><LotLink lot={l.lot} /></td>
+                  <td className="px-3 py-2.5 whitespace-nowrap"><LotLink lot={l.lot} /></td>
                   <td className="px-3 py-2.5">
                     <Link href={`/resources/${encodeURIComponent(l.resourceCode)}`} className={textLink}>{l.resourceName}</Link>
                   </td>
@@ -141,11 +141,11 @@ function LotTrace({ lot }: { lot: string }) {
                       const o = orders.get(u.orderCode);
                       return (
                         <tr key={`${u.orderId}|${u.resourceId}`} className="border-b border-border last:border-0">
-                          <td className="px-3 py-2.5">
+                          <td className="px-3 py-2.5 whitespace-nowrap">
                             <Link href={`/orders/${encodeURIComponent(u.orderCode)}`} className={cn(textLink, 'font-medium')}>{u.orderCode}</Link>
                           </td>
                           <td className="px-3 py-2.5">{o?.product ?? '–'}</td>
-                          <td className="px-3 py-2.5">{o?.caseRef.trim() || <span className="text-muted-foreground">–</span>}</td>
+                          <td className="px-3 py-2.5 whitespace-nowrap">{o?.caseRef.trim() || <span className="text-muted-foreground">–</span>}</td>
                           <td className="px-3 py-2.5">{u.resourceName}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(u.quantity, u.unit)}</td>
                           <td className="px-3 py-2.5 whitespace-nowrap tabular-nums"><time dateTime={u.firstAt}>{formatDateTime(u.firstAt)}</time></td>
