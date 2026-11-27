@@ -41,6 +41,10 @@ More screens: [production board](docs/screenshots/board.png) ·
   recall list.
 - **Device history record.** One printable page per order: route, who did each step and when,
   inspections, material lots with their receipts, resources against plan, and sign-off lines.
+- **Sign-in and roles.** Users sign in; every change checks the user's role on the server and
+  records their name. **Admin** does everything and manages **Users**; **Planner** handles orders,
+  receipts and setup; **Operator** runs production steps; **QA** runs inspection steps and holds
+  lots. Controls a role cannot use are hidden. The sign-in page has one-click demo accounts.
 - **Production board, orders list, dashboard and stock pages** as before: capacity per station,
   rework loops, planned vs actual consumption, late and at-risk orders.
 
@@ -58,8 +62,29 @@ More screens: [production board](docs/screenshots/board.png) ·
 | Setup | Materials, Machines, Labour | `/setup/materials`, `/setup/machines`, `/setup/labour` |
 | Setup | Stations | `/setup/stations` (`/workflow` redirects here) |
 | Setup | Units and conversions | `/setup/units` |
+| Admin | Users | `/users` |
+| | Sign in | `/login` |
 
 ## User manual
+
+**Sign in.** Every page asks you to sign in first. The demo accounts are on the sign-in page; pick
+one to sign in with a click, or type it (password `demo` for each):
+
+| Username | Name | Role | Can change |
+|---|---|---|---|
+| `admin` | Ploy | Admin | Everything, including users and Reset demo |
+| `planner` | Arthit | Planner | Orders (create, cancel), receipts, setup and products |
+| `operator` | Nok | Operator | Start and complete steps that are not inspection |
+| `qa` | Somchai | QA | Start, pass and fail inspection steps; hold and release lots |
+
+Everyone can view every page. Your name is recorded on everything you change. **Sign out** is next
+to your name in the sidebar. A session lasts 12 hours.
+
+**Manage users** (admin). **Users** in the sidebar: **New user** with a username, name, role and
+password; **Edit** to change the name, role or password (blank keeps it). Changing someone's role
+or password, or **Deactivate**, signs them out at once. Only a user who has never signed in can be
+deleted. The last active admin cannot be demoted or deactivated, and you cannot change your own
+role or deactivate yourself.
 
 **Set up master data** (Setup group in the sidebar), in this order:
 
@@ -138,7 +163,10 @@ npm run dev
 Then open http://localhost:3000. The database (`./data/app.db`) is created and migrated on startup
 and seeded on the first start (it keeps your data after that; a database from an older schema is reseeded, see ADR-24). No environment variables are required. Optional: `DB_PATH`, `SEED_MODE`, `PORT`.
 
-Use **Reset demo data** in the sidebar any time to start over.
+Use **Reset demo data** in the sidebar (admin) any time to start over. It keeps users and
+sessions; starting with `SEED_MODE=always` (as Docker does) also restores the demo accounts.
+Behind HTTPS, the session cookie is marked `Secure` when the proxy sends `X-Forwarded-Proto:
+https`; set `COOKIE_SECURE=true` to force it.
 
 ## Test
 
@@ -165,6 +193,7 @@ src/
     inventory/    units and conversions, resources, stock levels, reservations
     purchasing/   purchase receipts (draft, post, cancel)
     traceability/ append-only order event log
+    identity/     users, sessions, roles and permissions
   shared/         DB client, formatting, common helpers
   seed/           demo data
 drizzle/          SQL migrations
@@ -175,7 +204,7 @@ tests/            unit, integration and e2e tests
 
 - [One-page summary](docs/SUMMARY.md) ([PDF](docs/SUMMARY.pdf)): requirements, functional
   specification, design, user manual. Regenerate the PDF with `npm run docs:summary`.
-- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-29.
+- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-30.
 - [Research note](docs/RESEARCH.md): how implant makers trace material, and what this app does
   and does not cover.
 - [AI usage](docs/AI_USAGE.md): how AI tools were used, what the human decided, how output was

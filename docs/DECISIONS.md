@@ -5,7 +5,10 @@ during design (see the [design spec](superpowers/specs/2026-11-25-manufacturing-
 §11). ADR-12 to ADR-18 were made during the build, several in response to code review. ADR-19 to
 ADR-24 come from the second round, which added master data, product routes and purchase receipts
 (see the [master data spec](superpowers/specs/2026-11-26-master-data-design.md)); they supersede
-parts of ADR-5, ADR-10 and ADR-18 as noted in those records.
+parts of ADR-5, ADR-10 and ADR-18 as noted in those records. ADR-25 to ADR-29 add material
+shortage and lot traceability (see `docs/RESEARCH.md`). ADR-30 adds sign-in and roles (see the
+[users and roles spec](superpowers/specs/2026-11-27-users-and-roles-design.md)) and supersedes
+ADR-7.
 
 Each record states the context, the decision, the alternatives considered, the consequences, and
 the condition under which we would revisit it.
@@ -18,7 +21,7 @@ the condition under which we would revisit it.
 | [4](#adr-4-reserve-on-start-consume-on-complete) | Reserve on start, consume on complete | Accepted |
 | [5](#adr-5-materials-block-work-machine-and-labour-do-not) | Materials block work; machine and labour do not | Accepted (recipes now come from the order's route, ADR-19) |
 | [6](#adr-6-server-actions-no-public-rest-api) | Server actions, no public REST API | Accepted |
-| [7](#adr-7-no-authentication) | No authentication | Accepted |
+| [7](#adr-7-no-authentication) | No authentication | Superseded by ADR-30 |
 | [8](#adr-8-polling-over-websockets) | Polling over websockets | Accepted |
 | [9](#adr-9-one-docker-image-for-local-and-hosted) | One Docker image for local and hosted | Accepted (hosting not yet deployed) |
 | [10](#adr-10-workflow-as-seeded-read-only-data) | Workflow as seeded, read-only data | Superseded by ADR-19 and ADR-20 |
@@ -37,6 +40,11 @@ the condition under which we would revisit it.
 | [23](#adr-23-unit-conversions-one-hop-material-specific-first) | Unit conversions: one hop, material-specific first | Accepted |
 | [24](#adr-24-last-write-wins-for-master-data-and-a-disposable-demo-database) | Last-write-wins for master data; disposable demo database | Accepted |
 | [25](#adr-25-material-shortage-warns-on-create-and-is-a-live-order-status) | Material shortage warns on create and is a live order status | Accepted |
+| [26](#adr-26-lot-genealogy-consume-oldest-lot-first-trace-both-ways) | Lot genealogy: consume oldest lot first, trace both ways | Accepted |
+| [27](#adr-27-lot-holds-held-stock-is-on-hand-but-not-available) | Lot holds: held stock is on hand but not available | Accepted |
+| [28](#adr-28-device-history-record-as-a-printable-page-with-paper-sign-off) | Device history record as a printable page with paper sign-off | Accepted |
+| [29](#adr-29-incoming-inspection-reuses-lot-holds) | Incoming inspection reuses lot holds | Accepted |
+| [30](#adr-30-sign-in-with-roles-checked-on-the-server) | Sign-in with roles checked on the server | Accepted |
 
 ---
 
@@ -165,6 +173,9 @@ return a `Result`, so an API can wrap them later without touching the rules.
 orders.
 
 ## ADR-7 No authentication
+
+> **Superseded by ADR-30.** Kept for the reasoning: the one-click demo accounts on the sign-in
+> page are how ADR-30 keeps the anti-goal below.
 
 **Context.** A login screen between a reviewer and the app is an anti-goal.
 
@@ -686,3 +697,44 @@ as the incoming inspection record.
 
 **When we'd revisit.** Inspections need results (measurements, pass/fail, documents), sampling
 plans, or a second-person release.
+
+## ADR-30 Sign-in with roles checked on the server
+
+**Context.** ADR-7 left the actor as a name typed into the browser and said real use needs
+server-side identity and roles. Traceability for implants needs to know who did each step
+(`docs/RESEARCH.md`, gap 6), and a QA release should not be something any operator can click.
+ADR-7's anti-goal still holds: a reviewer must not be stuck at a login screen.
+
+**Decision.** Users sign in with a username and password. Passwords are hashed with scrypt
+(Node's `crypto`, random salt per user). A session is a random 32-byte token in an httpOnly,
+SameSite=Lax cookie that lasts 12 hours; the database keeps only its SHA-256, so a copy of the
+database cannot be replayed as a cookie. Four roles: **Admin** (everything, including users and
+Reset demo), **Planner** (orders, receipts, setup and products), **Operator** (steps that are
+not inspection), **QA** (inspection steps, lot holds). Every server action and the CSV export
+resolve the user from the cookie and check the permission; the step actions decide by whether
+the order's current operation is an inspection. The name stamped on events and stock movements
+is the signed-in user's. Pages are in the `(app)` route group, whose layout requires a user; a
+middleware redirects requests without a cookie early. Pages hide controls the role cannot use,
+from a permission list the layout passes down; that is convenience, not the check.
+
+Admins manage users on **Users**. The last active admin cannot be demoted, deactivated or
+deleted, and an admin cannot change their own role or deactivate themselves. Deactivating a
+user, or changing their role or password, ends their sessions. A user who has signed in is
+deactivated, not deleted, as with setup records. The sign-in page lists the demo accounts
+(`admin`, `planner`, `operator`, `qa`; password `demo`), named after the people in the seeded
+history, and signs in with one click. Reset demo leaves users alone so it signs nobody out; a
+start with `SEED_MODE=always` restores the demo accounts.
+
+**Alternatives.** A user picker without passwords (quick to review, but anyone can pick Admin, so
+roles protect nothing). Auth.js or Lucia (more moving parts than one credentials form needs).
+Per-record permissions or a permissions editor (no need yet).
+
+**Consequences.** A reviewer is one click from any role. The actor on new records is evidence of
+who was signed in, not a typed claim. Seeded history keeps its names as text: events store the
+name, not a user id, so renaming a user does not rewrite history (it should not). There is no
+self-service password change, no lockout after failed attempts and no multi-factor sign-in.
+
+**When we'd revisit.** Real deployment: SSO through the company's identity provider, rate limits
+and lockout on sign-in, 21 CFR Part 11 electronic signatures (re-enter the password to sign a QA
+release, with the meaning of the signature recorded), and a user id on each event alongside the
+name.

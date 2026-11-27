@@ -62,8 +62,8 @@ the human delegated technical choices such as exact styling, seed data and folde
 
 ## How the output was checked
 
-- **Tests first** for domain rules and services. At the time of writing: 317 Vitest unit and
-  integration tests and 83 Playwright end-to-end tests, all passing locally.
+- **Tests first** for domain rules and services. At the time of writing: 335 Vitest unit and
+  integration tests and 96 Playwright end-to-end tests, all passing locally.
 - **The stock invariant.** Integration tests assert after each scenario that cached balances equal
   the sum of the ledger and that `reserved ≤ onHand`, including contention between two orders.
 - **Per-task review** by a reviewer that had not written the code.
@@ -106,7 +106,7 @@ ADR-19 to ADR-24 record them).
   opening stock, and moving one demo order's history by a day so a receipt precedes its use). The
   whole-branch review and one fix wave ran before this documentation task, so the docs describe
   the final code.
-- **Checked by.** 317 Vitest unit and integration tests and 83 Playwright end-to-end tests, all
+- **Checked by.** 335 Vitest unit and integration tests and 96 Playwright end-to-end tests, all
   passing locally, plus screenshots read by the orchestrator.
 
 ### What review caught this round
@@ -139,7 +139,8 @@ ADR-19 to ADR-24 record them).
   Dockerfile now installs the build tools in its deps stage. The GitHub Actions workflow builds the
   image on every push, starts it and checks `/api/health`; its first run passed.
 - **Not yet hosted.** The hosted deploy waits on the account owner's approval.
-- **No authentication.** The operator name is self-declared (ADR-7).
+- **Sign-in is basic.** Username and password with server-checked roles (ADR-30), but no SSO,
+  lockout after failed attempts, multi-factor sign-in or Part 11 electronic signatures.
 - **Single instance.** SQLite in one container; no horizontal scaling (ADR-2).
 - **Second-round design not approved line by line.** The master-data design was the orchestrator's
   call ("just dive in"). A parked minor finding is a cosmetic " (archived)" suffix in one

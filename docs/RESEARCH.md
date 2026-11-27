@@ -38,7 +38,7 @@ physically apart on the floor.
 | Lot recorded on consumption | Yes: each CONSUME row carries the lot, split oldest first (ADR-26) |
 | Forward trace (lot → orders, cases) | **Lots** page → a lot → *Used in orders* |
 | Backward trace (order → lots) | Order page → *Material lots* |
-| Steps, operators and times per order | Order timeline: append-only events with actor and time (ADR-3) |
+| Steps, operators and times per order | Order timeline: append-only events with the signed-in user and time (ADR-3, ADR-30) |
 | Machines and labour per step | Planned vs actual consumption per visit, on the order page |
 | Lots still on hand, next to be used | Material page → *Lots on hand* |
 | Stop a suspect lot being used | Lot page → *Put on hold*; held stock is not available (ADR-27) |
@@ -59,8 +59,9 @@ physically apart on the floor.
 4. **Expiry and FEFO.** Receipts do not record an expiry date.
 5. **Machine identity.** The app records machine hours by machine type. A DHR records the
    specific machine, and its calibration state, per step.
-6. **Electronic records.** 21 CFR Part 11 asks for signed, attributable records. The app takes
-   the operator's typed name and has no login (ADR-7).
+6. **Electronic records.** 21 CFR Part 11 asks for signed, attributable records. The app now has
+   sign-in and roles, and stamps the signed-in user on every change (ADR-30), but no electronic
+   signature: a QA release does not ask for the password again or record what the signature means.
 7. **Work environment.** §7.5.9.2 also covers the conditions of the work environment, for
    example the argon purity or the cleanroom class during printing. The app does not record them.
 
