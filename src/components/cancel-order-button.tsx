@@ -12,9 +12,10 @@ import {
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useCan } from '@/components/permissions';
 
 /** Cancel an active order after a confirmation; the reason is optional and goes on the timeline. */
-export function CancelOrderButton({
+function CancelOrderButtonInner({
   order, className,
 }: { order: Pick<OrderCard, 'id' | 'code' | 'version' | 'stage'>; className?: string }) {
   const router = useRouter();
@@ -80,4 +81,8 @@ export function CancelOrderButton({
       </AlertDialogContent>
     </AlertDialog>
   );
+}
+
+export function CancelOrderButton(props: React.ComponentProps<typeof CancelOrderButtonInner>) {
+  return useCan('orders.manage') ? <CancelOrderButtonInner {...props} /> : null;
 }

@@ -29,6 +29,11 @@ export function can(role: Role, permission: Permission): boolean {
   return role === 'ADMIN' || GRANTS[role].includes(permission);
 }
 
+/** Every permission the role has, for the client to hide what it cannot use. */
+export function permissionsOf(role: Role): Permission[] {
+  return (Object.keys(PERMISSIONS) as Permission[]).filter((p) => can(role, p));
+}
+
 export function refusal(role: Role, permission: Permission): string {
   return `Your role (${ROLE_LABEL[role]}) cannot ${PERMISSIONS[permission]}.`;
 }

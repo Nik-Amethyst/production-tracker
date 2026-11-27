@@ -6,6 +6,8 @@ import { getDb } from '@/shared/db/client';
 import { getProductByCode, listStations } from '@/modules/catalog';
 import { listResources } from '@/modules/inventory';
 import { safeDecode } from '@/lib/order-history';
+import { requireUser } from '@/lib/session';
+import { can, refusal } from '@/modules/identity';
 import { DefinitionEditor, type EditorOption } from '@/components/products/definition-editor';
 
 export const metadata = { title: 'Edit definition' };
@@ -16,6 +18,10 @@ export default async function EditDefinitionPage({ params }: { params: Promise<{
   const db = getDb();
   const p = decoded === null ? null : getProductByCode(db, decoded);
   if (!p) notFound();
+  const user = await requireUser();
+  if (!can(user.role, 'setup.manage')) {
+    return <PageHeader title="Edit definition" description={refusal(user.role, 'setup.manage')} />;
+  }
 
   // Pickers offer active records only; one the product already uses stays visible (marked archived)
   // so the editor can show it, and saving it will say why it is refused.

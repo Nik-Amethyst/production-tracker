@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { IfCan } from '@/components/permissions';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
@@ -55,7 +56,9 @@ export default function ResourcesPage() {
                         : <span className="text-muted-foreground">OK</span>}
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                      <Link href={`/receipts/new?material=${encodeURIComponent(r.code)}`} aria-label={`Receive stock: ${r.name}`} className={link}>Receive stock</Link>
+                      <IfCan permission="receipts.manage">
+                        <Link href={`/receipts/new?material=${encodeURIComponent(r.code)}`} aria-label={`Receive stock: ${r.name}`} className={link}>Receive stock</Link>
+                      </IfCan>
                     </td>
                   </tr>
                 ))}

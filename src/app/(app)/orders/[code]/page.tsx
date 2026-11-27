@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowUp, ChevronLeft, FileText, RotateCcw } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
+import { IfCan } from '@/components/permissions';
 import { PageHeader } from '@/components/page-header';
 import { OrderStepper } from '@/components/order-stepper';
 import { StatusBadge } from '@/components/status-badge';
@@ -74,9 +75,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ co
                 </li>
               ))}
             </ul>
-            <Link href="/receipts/new" className="w-fit font-medium text-primary underline-offset-3 hover:underline">
-              Receive stock
-            </Link>
+            <IfCan permission="receipts.manage">
+              <Link href="/receipts/new" className="w-fit font-medium text-primary underline-offset-3 hover:underline">
+                Receive stock
+              </Link>
+            </IfCan>
           </section>
         )}
         <section aria-labelledby="progress-h" className="grid gap-3">

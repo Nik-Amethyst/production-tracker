@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Plus } from 'lucide-react';
+import { IfCan } from '@/components/permissions';
 import { PageHeader } from '@/components/page-header';
 import { ReceiptStatusBadge } from '@/components/receipts/receipt-status-badge';
 import { buttonVariants } from '@/components/ui/button';
@@ -31,9 +32,11 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
         title="Receipts"
         description="Stock coming in from suppliers. Posting a draft adds it to stock."
         actions={
-          <Link href="/receipts/new" className={buttonVariants()}>
-            <Plus aria-hidden />New receipt
-          </Link>
+          <IfCan permission="receipts.manage">
+            <Link href="/receipts/new" className={buttonVariants()}>
+              <Plus aria-hidden />New receipt
+            </Link>
+          </IfCan>
         }
       />
       <nav aria-label="Filter receipts by status" className="mb-3 flex flex-wrap gap-1.5">

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
+import { IfCan } from '@/components/permissions';
 import { PageHeader } from '@/components/page-header';
 import { ConsumptionChart } from '@/components/consumption-chart';
 import { Badge } from '@/components/ui/badge';
@@ -59,9 +60,11 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
       </Link>
       <PageHeader
         actions={isMaterial && resource.active ? (
-          <Link href={`/receipts/new?material=${encodeURIComponent(resource.code)}`} className={buttonVariants()}>
-            Receive stock
-          </Link>
+          <IfCan permission="receipts.manage">
+            <Link href={`/receipts/new?material=${encodeURIComponent(resource.code)}`} className={buttonVariants()}>
+              Receive stock
+            </Link>
+          </IfCan>
         ) : undefined}
         title={resource.name}
         description={

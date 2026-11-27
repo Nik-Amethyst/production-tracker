@@ -9,9 +9,12 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { useCan } from '@/components/permissions';
+
+// Each control below renders only for a role with setup.manage (ADR-30); the actions check again.
 
 /** Archive or restore in one click; failures come back as a toast. */
-export function ArchiveButton({
+function ArchiveButtonInner({
   name, active, action,
 }: { name: string; active: boolean; action: (active: boolean) => Promise<ActionResult> }) {
   const [pending, startTransition] = useTransition();
@@ -28,7 +31,7 @@ export function ArchiveButton({
 }
 
 /** Delete after a confirmation. A refusal (IN_USE) stays in the dialog so the reason is read, not missed. */
-export function DeleteButton({
+function DeleteButtonInner({
   name, noun, action,
 }: { name: string; noun: string; action: () => Promise<ActionResult> }) {
   const [open, setOpen] = useState(false);
@@ -74,7 +77,7 @@ export function DeleteButton({
 }
 
 /** Up/down buttons for ordering a list. */
-export function MoveButtons({
+function MoveButtonsInner({
   name, action, first, last,
 }: { name: string; action: (direction: 'up' | 'down') => Promise<ActionResult>; first: boolean; last: boolean }) {
   const [pending, startTransition] = useTransition();
@@ -92,4 +95,16 @@ export function MoveButtons({
       </Button>
     </>
   );
+}
+
+export function ArchiveButton(props: React.ComponentProps<typeof ArchiveButtonInner>) {
+  return useCan('setup.manage') ? <ArchiveButtonInner {...props} /> : null;
+}
+
+export function DeleteButton(props: React.ComponentProps<typeof DeleteButtonInner>) {
+  return useCan('setup.manage') ? <DeleteButtonInner {...props} /> : null;
+}
+
+export function MoveButtons(props: React.ComponentProps<typeof MoveButtonsInner>) {
+  return useCan('setup.manage') ? <MoveButtonsInner {...props} /> : null;
 }

@@ -3,7 +3,7 @@ import { getDb } from '@/shared/db/client';
 import { formatDateTime } from '@/shared/format';
 import { getSeededAt } from '@/seed/seed';
 import { listProducts } from '@/modules/catalog';
-import { can } from '@/modules/identity';
+import { can, permissionsOf } from '@/modules/identity';
 import { requireUser } from '@/lib/session';
 import { AppNav } from '@/components/app-nav';
 import { AutoRefresh } from '@/components/auto-refresh';
@@ -11,6 +11,7 @@ import { BrandMark } from '@/components/brand-mark';
 import { NewOrderDialog } from '@/components/new-order-dialog';
 import { ResetDemoButton } from '@/components/reset-demo-button';
 import { UserMenu } from '@/components/user-menu';
+import { PermissionsProvider } from '@/components/permissions';
 
 /** The app shell. Every page in this group needs a signed-in user (ADR-30); /login sits outside it. */
 export default async function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -21,7 +22,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
     .filter((p) => p.orderable)
     .map(({ id, code, name }) => ({ id, code, name }));
   return (
-    <>
+    <PermissionsProvider allowed={permissionsOf(user.role)}>
       <div className="min-h-dvh md:grid md:grid-cols-[232px_minmax(0,1fr)] print:block">
         <aside className="print:hidden flex flex-col gap-3 border-b border-sidebar-border bg-sidebar p-3 md:sticky md:top-0 md:h-dvh md:gap-5 md:border-r md:border-b-0 md:p-4">
           <div className="flex items-center justify-between gap-3 md:flex-col md:items-stretch md:gap-5">
@@ -66,6 +67,6 @@ export default async function AppLayout({ children }: Readonly<{ children: React
         </main>
       </div>
       <AutoRefresh />
-    </>
+    </PermissionsProvider>
   );
 }

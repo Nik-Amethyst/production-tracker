@@ -13,6 +13,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
+import { useCan } from '@/components/permissions';
 
 /** Local calendar date `days` from today as YYYY-MM-DD (what <input type="date"> expects). */
 function localDatePlus(days: number): string {
@@ -46,7 +47,7 @@ function Field({
 /** An orderable product, for the picker. */
 export type ProductOption = { id: number; code: string; name: string };
 
-export function NewOrderDialog({ className, products }: { className?: string; products: ProductOption[] }) {
+function NewOrderDialogInner({ className, products }: { className?: string; products: ProductOption[] }) {
   const [open, setOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
   return (
@@ -232,4 +233,8 @@ function ShortageStep({
       </DialogFooter>
     </section>
   );
+}
+
+export function NewOrderDialog(props: React.ComponentProps<typeof NewOrderDialogInner>) {
+  return useCan('orders.manage') ? <NewOrderDialogInner {...props} /> : null;
 }

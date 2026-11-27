@@ -10,6 +10,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useCan } from '@/components/permissions';
 
 export type FormField = {
   name: string;
@@ -35,7 +36,7 @@ const selectClass = 'h-8 w-full rounded-lg border border-input bg-transparent px
  * Create/edit dialog driven by a field list. Values are submitted as raw strings (checkboxes as
  * booleans) to a server action, which does the parsing; `extra` carries the row id when editing.
  */
-export function EntityDialog({
+function EntityDialogInner({
   triggerLabel, triggerAriaLabel, primary, title, description, fields, action, extra, submitLabel = 'Save', successMessage, onSuccess,
 }: {
   triggerLabel: ReactNode; triggerAriaLabel?: string; primary?: boolean; title: string; description?: string; fields: FormField[];
@@ -146,4 +147,8 @@ function EntityForm({
       </DialogFooter>
     </form>
   );
+}
+
+export function EntityDialog(props: React.ComponentProps<typeof EntityDialogInner>) {
+  return useCan('setup.manage') ? <EntityDialogInner {...props} /> : null;
 }

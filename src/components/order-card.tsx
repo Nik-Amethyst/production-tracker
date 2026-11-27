@@ -15,6 +15,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { CompleteDialog, type ResourceRef } from './complete-dialog';
 import { MaterialShortBadge } from './material-short-badge';
+import { useCan } from './permissions';
 
 export type OrderCardProps = {
   /**
@@ -31,6 +32,7 @@ export type OrderCardProps = {
 /** One order on the board: who it is, how urgent, and the one thing to do next. */
 export function OrderCardView({ order, resources, atCapacity, inProgressCount }: OrderCardProps) {
   const step = order.operation;
+  const mayAct = useCan(step?.isInspection ? 'inspection.decide' : 'steps.run');
   if (!step) return null;
   const steps = order.route;
   const due = order.late ? 'late' : order.atRisk ? 'risk' : null;
@@ -84,7 +86,8 @@ export function OrderCardView({ order, resources, atCapacity, inProgressCount }:
         </div>
       )}
 
-      <div className="mt-1.5 flex gap-2 *:flex-1">
+      {/* Inspection steps belong to QA, the rest to operators (ADR-30). Others see the card only. */}
+      {mayAct && <div className="mt-1.5 flex gap-2 *:flex-1">
         {order.stage === 'WAITING' ? (
           <StartButton order={order} stepName={step.name} capacity={step.capacity}
             atCapacity={atCapacity} inProgressCount={inProgressCount} />
@@ -96,7 +99,7 @@ export function OrderCardView({ order, resources, atCapacity, inProgressCount }:
         ) : (
           <CompleteDialog order={order} step={step} steps={steps} resources={resources} />
         )}
-      </div>
+      </div>}
     </article>
   );
 }

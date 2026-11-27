@@ -11,11 +11,12 @@ import {
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { useCan } from '@/components/permissions';
 
 type Props = { resourceId: number; resourceName: string; lot: string; onHold: boolean };
 
 /** Put a lot on hold with a reason, or release it (ADR-27). */
-export function LotHoldButton({ resourceId, resourceName, lot, onHold }: Props) {
+function LotHoldButtonInner({ resourceId, resourceName, lot, onHold }: Props) {
   const router = useRouter();
   const reasonId = useId();
   const [open, setOpen] = useState(false);
@@ -75,4 +76,8 @@ export function LotHoldButton({ resourceId, resourceName, lot, onHold }: Props) 
       </AlertDialogContent>
     </AlertDialog>
   );
+}
+
+export function LotHoldButton(props: React.ComponentProps<typeof LotHoldButtonInner>) {
+  return useCan('lots.hold') ? <LotHoldButtonInner {...props} /> : null;
 }

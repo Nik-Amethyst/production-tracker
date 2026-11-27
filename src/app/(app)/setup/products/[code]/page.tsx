@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ChevronLeft, Pencil } from 'lucide-react';
+import { IfCan } from '@/components/permissions';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
@@ -44,7 +45,9 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
         actions={
           <>
             <EditProductDialog product={p} />
-            <Link href={`${href}/edit`} className={buttonVariants()}><Pencil aria-hidden />Edit definition</Link>
+            <IfCan permission="setup.manage">
+              <Link href={`${href}/edit`} className={buttonVariants()}><Pencil aria-hidden />Edit definition</Link>
+            </IfCan>
           </>
         } />
 
