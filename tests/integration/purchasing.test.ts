@@ -145,6 +145,22 @@ describe('posting', () => {
     expect(detail(r.code).version).toBe(0);
   });
 
+  it('refuses to post a draft whose unit was archived after it was saved, changing nothing', () => {
+    const r = draft([line('PACK', 2, 'box')]);
+    must(setUomActive(db, { id: uom.box, active: false }));
+    const out = postReceipt(db, { id: r.id, version: 0 }, ctx);
+    expect(!out.ok && out.error).toMatchObject({
+      code: 'INVALID_INPUT', field: 'uomId', message: 'Packaging kit cannot be received in box: that unit is archived',
+    });
+    expect(detail(r.code)).toMatchObject({ status: 'DRAFT', version: 0 });
+    expect(getResourceByCode(db, 'PACK')!.onHand).toBe(0);
+    // Restoring the unit lets the same draft post.
+    must(setUomActive(db, { id: uom.box, active: true }));
+    must(postReceipt(db, { id: r.id, version: 0 }, ctx));
+    expect(getResourceByCode(db, 'PACK')!.onHand).toBe(20);
+    assertStockReconciles(db);
+  });
+
   it('still allows receiving in the material\'s own stock unit after that unit is archived', () => {
     must(setUomActive(db, { id: uom.kg, active: false }));
     const r = draft([line('TI64', 2, 'kg')]);

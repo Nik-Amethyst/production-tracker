@@ -6,7 +6,7 @@ import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT } from '@/shared/limits';
 import { normaliseActor } from '@/shared/actor';
 import { runCommand } from '@/shared/db/command';
 import type { Db, Tx } from '@/shared/db/client';
-import { convert, convertibleUoms, getResourcesByIds, receive, type MasterCtx } from '@/modules/inventory';
+import { convert, convertibleUoms, getResourcesByIds, listUoms, receive, type MasterCtx } from '@/modules/inventory';
 import { purchaseReceipts, receiptLines } from './schema';
 
 export type Ctx = MasterCtx;
@@ -151,9 +151,16 @@ export function postReceipt(db: Db, input: { id: number; version: number }, ctx:
     if (lines.length === 0) return err('INVALID_INPUT', 'Add at least one line before posting', 'lines');
     const checked = checkLines(tx, lines);
     if (!checked.ok) return checked;
+    const units = new Map(listUoms(tx, { includeArchived: true }).map((u) => [u.id, u]));
     const converted: number[] = [];
     for (const l of lines) {
       const view = getResourcesByIds(tx, [l.resourceId])[0];
+      // A unit archived since the draft was saved is refused, as Save would; the material's own
+      // stock unit stays receivable. A removed conversion is reported by convert() below.
+      const unit = units.get(l.uomId);
+      if (unit && !unit.active && l.uomId !== view.uomId) {
+        return err('INVALID_INPUT', `${view.name} cannot be received in ${unit.code}: that unit is archived`, 'uomId');
+      }
       const c = convert(tx, l.quantity, l.uomId, view.uomId, l.resourceId);
       if (!c.ok) return c;
       converted.push(c.value);
