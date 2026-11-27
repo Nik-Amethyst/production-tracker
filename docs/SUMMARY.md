@@ -17,7 +17,7 @@ traceable, and the app must be runnable locally or hosted.
 | Manage the setup | FS-10 CRUD, archive/delete for units, materials, machines, labour, stations · FS-11 products with revisioned SOP route and BOM |
 | Stock comes in | FS-12 purchase receipts: draft → post, lots, unit conversion (only inflow) |
 | Overview of all orders | FS-13 dashboard: KPIs, WIP, late / at risk, low stock · FS-14 orders list |
-| Traceable, runnable | FS-15 append-only events, ledger · FS-16 lot trace and hold · FS-17 Docker · FS-18 reset demo |
+| Traceable, runnable | FS-15 event log, ledger · FS-16 lot trace, hold, device record · FS-17 Docker · FS-18 reset |
 
 ## 3. Software design
 
@@ -52,6 +52,6 @@ references can be archived, not deleted. Consumption records its lot, oldest fir
 - **Run with Docker:** `docker compose up --build`, then open http://localhost:3000.
 - **Run with Node 20:** `npm ci && npm run dev`, then open http://localhost:3000 (it migrates and
   seeds itself; no environment variables needed).
-- **Tests:** 307 Vitest unit and integration tests and 79 Playwright end-to-end tests, all
+- **Tests:** 311 Vitest unit and integration tests and 81 Playwright end-to-end tests, all
   passing; ESLint and `tsc` type checks.
 - **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app _[to be added]_.

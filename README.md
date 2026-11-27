@@ -35,7 +35,10 @@ More screens: [production board](docs/screenshots/board.png) ·
 - **Lot genealogy.** Each step takes material from the oldest lot first and records the lot. A
   lot's page lists every order that used it (recall); an order's page lists the lots that went in.
   **Put a lot on hold** with a reason: its stock stops being available, steps use other lots, and
-  the dashboard flags the active orders that already used it.
+  the dashboard flags the active orders that already used it. **Download CSV** gives a lot's
+  recall list.
+- **Device history record.** One printable page per order: route, who did each step and when,
+  inspections, material lots with their receipts, resources against plan, and sign-off lines.
 - **Production board, orders list, dashboard and stock pages** as before: capacity per station,
   rework loops, planned vs actual consumption, late and at-risk orders.
 
@@ -45,7 +48,7 @@ More screens: [production board](docs/screenshots/board.png) ·
 |---|---|---|
 | Operations | Dashboard | `/` |
 | Operations | Production board | `/board` |
-| Operations | Orders, order detail | `/orders`, `/orders/[code]` |
+| Operations | Orders, order detail, device history record | `/orders`, `/orders/[code]`, `/orders/[code]/record` |
 | Operations | Receipts, receipt detail | `/receipts`, `/receipts/[code]` |
 | Operations | Stock, ledger per resource | `/resources`, `/resources/[code]` |
 | Operations | Lots, lot trace | `/lots`, `/lots?lot=<lot>` |
@@ -98,6 +101,9 @@ data includes a draft, PR-0003, ready to post.
    order that used it, with the case and status (for a supplier recall). An order's page lists
    the **Material lots** it used; material is taken from the oldest lot first. On a lot's page,
    **Put on hold** (with a reason) stops it being used; **Release hold** makes it available again.
+   **Download CSV** exports the orders that used the lot.
+7. **Device history record.** On an order, **History record** opens a printable record of
+   everything that went into it; **Print or save as PDF** from there.
 
 ## Run
 
@@ -165,7 +171,7 @@ tests/            unit, integration and e2e tests
 
 - [One-page summary](docs/SUMMARY.md) ([PDF](docs/SUMMARY.pdf)): requirements, functional
   specification, design, user manual. Regenerate the PDF with `npm run docs:summary`.
-- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-27.
+- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-28.
 - [Research note](docs/RESEARCH.md): how implant makers trace material, and what this app does
   and does not cover.
 - [AI usage](docs/AI_USAGE.md): how AI tools were used, what the human decided, how output was

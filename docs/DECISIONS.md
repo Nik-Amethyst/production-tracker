@@ -634,3 +634,28 @@ lot went.
 **When we'd revisit.** Quality needs states beyond held and free (quarantine on receipt until
 inspection, rejected, scrapped), or holds need approval by a second person (Part 11-style
 signatures).
+
+## ADR-28 Device history record as a printable page with paper sign-off
+
+**Context.** For each device, a regulated maker keeps a record of how it was made: the product
+revision, every step with who did it and when, inspection results, and the material lots used.
+The order page has all of this but spread over an interactive screen, and the recall list for a
+lot (ADR-26) is needed outside the app.
+
+**Decision.** `/orders/[code]/record` puts it on one printable page: order facts, the route
+copied from the product revision, the production history, material lots with the receipt that
+brought each in, resources used against plan, and two blank sign-off lines (production and
+quality). **Print or save as PDF** uses the browser's print, and print CSS hides the app's
+sidebar. A lot's page has **Download CSV** with every order that used the lot. The CSV writer
+prefixes text that a spreadsheet would run as a formula with an apostrophe.
+
+**Alternatives.** Generating PDFs on the server (needs a headless browser or a PDF library in
+the image, for the same result). Electronic sign-off in the app (needs authentication and
+21 CFR Part 11 controls, out of scope: ADR-7).
+
+**Consequences.** No new dependencies, and the record is always current because it is rendered
+from the same data as the order page. The signatures are on paper, so the signed copy lives
+outside the app.
+
+**When we'd revisit.** Users log in (then sign in the app and store the signed record), or
+records must be archived automatically when an order completes.
