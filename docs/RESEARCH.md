@@ -39,7 +39,8 @@ physically apart on the floor.
 | Forward trace (lot → orders, cases) | **Lots** page → a lot → *Used in orders* |
 | Backward trace (order → lots) | Order page → *Material lots* |
 | Steps, operators and times per order | Order timeline: append-only events with the signed-in user and time (ADR-3, ADR-30) |
-| Machines and labour per step | Planned vs actual consumption per visit, on the order page |
+| Machines per step | Planned vs actual consumption per visit, on the order page |
+| Who did each step | The person chosen at Start, on the STARTED event and the timeline; a person is on one step at a time (ADR-32) |
 | Lots still on hand, next to be used | Material page → *Lots on hand* |
 | Stop a suspect lot being used | Lot page → *Put on hold*; held stock is not available (ADR-27) |
 | Verify purchased material before use (§7.4.3) | Post receipt → *Hold these lots until incoming inspection* (ADR-29) |
@@ -65,6 +66,39 @@ physically apart on the floor.
 7. **Work environment.** §7.5.9.2 also covers the conditions of the work environment, for
    example the argon purity or the cleanroom class during printing. The app does not record them.
 
+## Who does the step: competence (added 28 Nov)
+
+The labour work (ADR-32) records *who* did each step and checks their role may work at the
+station. The rules and the MES products go one step further.
+
+- **ISO 13485 §6.2.** The maker determines the competence needed for work that affects product
+  quality, trains or otherwise gets people there, checks that the training worked, and keeps
+  records of education, training, skills and experience. Auditors look for more than
+  completion logs: the competence decision and the evidence it worked.
+- **Per operator, per equipment.** Guidance for device makers describes qualification records
+  kept per operator and per piece of equipment, and qualified people for validated processes
+  (IQ/OQ/PQ). Printing a titanium implant on an SLM printer is such a validated process.
+- **What eDHR systems do.** Siemens describes its electronic device history record as guiding
+  the operator, checking at the step that the operator's training is current and the equipment
+  is qualified, and recording signatures. I found no vendor page that shows the exact blocking
+  behaviour, so this is the vendor's description, not a verified feature.
+
+| Need | In the app now | Gap |
+|---|---|---|
+| Who did the step | Person on STARTED, on the timeline and history record | None for a prototype |
+| May this person do this work | Their **role** works at the station | Competence is per **person**, per process or machine, with a date |
+| Training still valid | Not recorded | Qualification with an expiry; Start refuses a lapsed one, and says when it lapsed |
+| Equipment qualified | Machine type only | Specific machine and its calibration due date (gap 5 above) |
+| Signature | Signed-in user stamped on every change | Part 11 signature at QA release (gap 6 above) |
+| Time worked | Gap between STARTED and COMPLETED events | Reported per person and per station, if labour cost matters |
+
+**Recommended next step, if the client wants one:** a *qualification* per person (station or
+machine, valid until a date) that Start checks next to the role, shown in the Start dialog as
+"Suda — Machinist · qualified until 12 Mar 2027" and refused with the date when it has lapsed.
+It reuses the Start dialog and the person check that ADR-32 already put in the transaction, so it
+is a small change. A question for the client first: do they qualify people per machine, or is
+the role enough on their line?
+
 ## Sources
 
 - Advisera, ISO 13485 Academy, on traceability for implantable devices (§7.5.9.2):
@@ -80,3 +114,11 @@ physically apart on the floor.
   https://www.siemens.com/en-us/technology/lot-traceability/
 - GE Vernova, MES traceability and genealogy:
   https://gevernova.com/software/blog/mes-traceability-genealogy
+- Greenlight Guru, ISO 13485 training and competency requirements (§6.2):
+  https://www.greenlight.guru/blog/iso-13485-training
+- ISO 13485 Expert, training requirements, competence records and effectiveness:
+  https://iso13485expert.pages.dev/blog/iso-13485-training-requirements-competence-records-effectiveness-evaluation/
+- MedDevice Guide, training management (per-operator, per-equipment qualification):
+  https://meddeviceguide.com/blog/training-management-medical-devices-guide
+- Siemens, electronic device history records (training and equipment checks at the step):
+  https://www.siemens.com/en-us/technology/electronic-device-history-records-edhr/
