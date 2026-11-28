@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { resetDemo } from './helpers';
+import { confirmStart, resetDemo } from './helpers';
 
 const STATIONS = [
   'Design Review',
@@ -60,13 +60,15 @@ test('start then complete a Design Review order moves it to 3D Printing', async 
   const code = await firstCode(section(design, 'Waiting'));
 
   await section(design, 'Waiting').getByRole('button', { name: `Start ${code}` }).click();
-  await expect(page.getByText(`${code} started`)).toBeVisible();
+  const who = await confirmStart(page);
+  await expect(page.getByText(`${code} started — ${who}`)).toBeVisible();
   await expect(card(section(design, 'In progress'), code)).toBeVisible();
+  await expect(card(section(design, 'In progress'), code).getByTestId('labour')).toHaveText(`Worked on by ${who}`);
   await expect(card(section(design, 'Waiting'), code)).toHaveCount(0);
 
   await section(design, 'In progress').getByRole('button', { name: `Complete ${code}` }).click();
   const dialog = page.getByRole('dialog', { name: 'Complete Design Review' });
-  await expect(dialog.getByLabel('Actual Design engineer')).toHaveValue('1.5');
+  await expect(dialog.getByText('Nothing to record: this step uses no materials or machines.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Complete step' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText(`${code} step completed`)).toBeVisible();
@@ -74,20 +76,21 @@ test('start then complete a Design Review order moves it to 3D Printing', async 
 });
 
 test('archiving a recipe resource mid-flight keeps its name and unit in the Complete dialog', async ({ page }) => {
-  const design = column(page, 'Design Review');
-  const code = await firstCode(section(design, 'Waiting'));
-  await section(design, 'Waiting').getByRole('button', { name: `Start ${code}` }).click();
-  await expect(card(section(design, 'In progress'), code)).toBeVisible();
+  const post = column(page, 'Post-processing');
+  const code = await firstCode(section(post, 'Waiting'));
+  await section(post, 'Waiting').getByRole('button', { name: `Start ${code}` }).click();
+  await confirmStart(page);
+  await expect(card(section(post, 'In progress'), code)).toBeVisible();
 
-  await page.goto('/setup/labour');
-  await page.getByRole('button', { name: 'Archive Design engineer' }).click();
-  await expect(page.getByRole('button', { name: 'Restore Design engineer' })).toBeHidden();
+  await page.goto('/setup/machines');
+  await page.getByRole('button', { name: 'Archive Heat-treatment furnace' }).click();
+  await expect(page.getByRole('button', { name: 'Archive Heat-treatment furnace' })).toBeHidden();
 
   for (const url of ['/board', `/orders/${code}`]) {
     await page.goto(url);
     await page.getByRole('button', { name: `Complete ${code}` }).click();
-    const dialog = page.getByRole('dialog', { name: 'Complete Design Review' });
-    await expect(dialog.getByLabel('Actual Design engineer')).toHaveValue('1.5');
+    const dialog = page.getByRole('dialog', { name: 'Complete Post-processing' });
+    await expect(dialog.getByLabel('Actual Heat-treatment furnace')).toHaveValue(/^\d+(\.\d+)?$/);
     await expect(dialog).not.toContainText(/Resource \d/);
     await expect(dialog.getByText('h', { exact: true }).first()).toBeVisible();
     await page.keyboard.press('Escape');
@@ -99,6 +102,7 @@ test('fail a QC order back to an earlier operation on its own route', async ({ p
   if ((await section(qc, 'In progress').getByRole('listitem').count()) === 0) {
     const waitingCode = await firstCode(section(qc, 'Waiting'));
     await section(qc, 'Waiting').getByRole('button', { name: `Start ${waitingCode}` }).click();
+    await confirmStart(page);
     await expect(card(section(qc, 'In progress'), waitingCode)).toBeVisible();
   }
   const code = await firstCode(section(qc, 'In progress'));
@@ -139,20 +143,22 @@ test('a stale card shows the refresh message and updates', async ({ page, contex
   await expect(section(designB, 'Waiting').getByRole('button', { name: `Start ${code}` })).toBeEnabled();
 
   await section(designA, 'Waiting').getByRole('button', { name: `Start ${code}` }).click();
+  await confirmStart(page);
   await expect(card(section(designA, 'In progress'), code)).toBeVisible();
 
   await section(designB, 'Waiting').getByRole('button', { name: `Start ${code}` }).click();
+  await confirmStart(pageB);
   await expect(pageB.getByText('This order changed — refreshed.')).toBeVisible();
   await expect(card(section(designB, 'In progress'), code)).toBeVisible();
   await pageB.close();
 });
 
 test('a negative actual quantity is refused and the order stays in progress', async ({ page }) => {
-  const design = column(page, 'Design Review');
+  const design = column(page, '3D Printing (SLM)');
   const code = await firstCode(section(design, 'In progress'));
   await section(design, 'In progress').getByRole('button', { name: `Complete ${code}` }).click();
-  const dialog = page.getByRole('dialog', { name: 'Complete Design Review' });
-  await dialog.getByLabel('Actual Design engineer').fill('-1');
+  const dialog = page.getByRole('dialog', { name: 'Complete 3D Printing (SLM)' });
+  await dialog.getByLabel('Actual SLM printer').fill('-1');
   await dialog.getByRole('button', { name: 'Complete step' }).click();
   await expect(dialog.getByText(/0 or more/)).toBeVisible();
   await expect(dialog).toBeVisible();

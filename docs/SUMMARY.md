@@ -33,12 +33,12 @@ Consumption records its lot, oldest first. Rationale: `docs/DECISIONS.md`.
 
 ## 4. Simplified user manual
 
-1. **Sign in** (demo account), then **Setup**: units, materials, machines, labour, stations, products.
+1. **Sign in** (demo account), then **Setup**: units, materials, machines, stations, labour (roles and people), products.
    In a product, **Edit definition** to build its route and BOM, then Save definition.
 2. **Receipts**: **New receipt**, add lines (material, quantity, unit, lot), Save, **Post receipt**.
 3. **New order**: pick a product, enter case ref, quantity, priority and due date.
-4. **Production board**: **Start** a waiting card (a full station or short material refuses it
-   and says why), then **Complete** with the actual quantities. At inspection choose **Pass**, or
+4. **Production board**: **Start** a waiting card and pick who does it (free people whose role works
+   there; a full station or short material refuses it), then **Complete** with the actual quantities. At inspection choose **Pass**, or
    **Fail** with a reason and a rework operation.
 5. **Stock**, **Lots**: on hand, reserved, available, ledger, orders per lot.
 6. **Dashboard** and **Orders**: KPIs, late and at-risk orders, and each order's timeline, product
@@ -51,6 +51,6 @@ Consumption records its lot, oldest first. Rationale: `docs/DECISIONS.md`.
 - **Run with Docker:** `docker compose up --build`, then open http://localhost:3000.
 - **Run with Node 20:** `npm ci && npm run dev`, then open http://localhost:3000 (it migrates and
   seeds itself; no environment variables needed).
-- **Tests:** 396 Vitest unit and integration tests and 103 Playwright end-to-end tests, all
+- **Tests:** 418 Vitest unit and integration tests and 107 Playwright end-to-end tests, all
   passing; ESLint and `tsc`. OWASP Top 10 review: `docs/SECURITY.md`.
 - **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app _[to be added]_.

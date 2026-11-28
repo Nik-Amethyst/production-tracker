@@ -26,3 +26,17 @@ export async function resetDemoAsAdmin(browser: Browser): Promise<void> {
   await resetDemo(await ctx.newPage());
   await ctx.close();
 }
+
+/**
+ * Confirm the Start dialog that the card's Start button opened (ADR-32): optionally pick who
+ * does the step (otherwise the preselected first free person), then press the dialog's Start.
+ * Returns the name of the person it started with.
+ */
+export async function confirmStart(page: Page, person?: string): Promise<string> {
+  const dialog = page.getByRole('dialog', { name: /^Start / });
+  const who = dialog.getByLabel('Who does it');
+  if (person) await who.selectOption((await who.locator('option', { hasText: new RegExp(`^${person} — `) }).getAttribute('value'))!);
+  const chosen = (await who.locator('option:checked').innerText()).split(' — ')[0];
+  await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+  return chosen;
+}

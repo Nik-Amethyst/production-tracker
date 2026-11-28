@@ -8,7 +8,9 @@ ADR-24 come from the second round, which added master data, product routes and p
 parts of ADR-5, ADR-10 and ADR-18 as noted in those records. ADR-25 to ADR-29 add material
 shortage and lot traceability (see `docs/RESEARCH.md`). ADR-30 adds sign-in and roles (see the
 [users and roles spec](superpowers/specs/2026-11-27-users-and-roles-design.md)) and supersedes
-ADR-7. ADR-31 records the OWASP Top 10:2025 review (see `docs/SECURITY.md`).
+ADR-7. ADR-31 records the OWASP Top 10:2025 review (see `docs/SECURITY.md`). ADR-32 turns labour
+into people with roles (see the [labour spec](superpowers/specs/2026-11-28-labour-design.md)) and
+supersedes the labour half of ADR-5.
 
 Each record states the context, the decision, the alternatives considered, the consequences, and
 the condition under which we would revisit it.
@@ -19,7 +21,7 @@ the condition under which we would revisit it.
 | [2](#adr-2-sqlite-over-postgresql) | SQLite over PostgreSQL | Accepted |
 | [3](#adr-3-append-only-event-log-and-stock-ledger) | Append-only event log and stock ledger | Accepted |
 | [4](#adr-4-reserve-on-start-consume-on-complete) | Reserve on start, consume on complete | Accepted |
-| [5](#adr-5-materials-block-work-machine-and-labour-do-not) | Materials block work; machine and labour do not | Accepted (recipes now come from the order's route, ADR-19) |
+| [5](#adr-5-materials-block-work-machine-and-labour-do-not) | Materials block work; machine and labour do not | Accepted (recipes now come from the order's route, ADR-19; labour is no longer a resource, ADR-32) |
 | [6](#adr-6-server-actions-no-public-rest-api) | Server actions, no public REST API | Accepted |
 | [7](#adr-7-no-authentication) | No authentication | Superseded by ADR-30 |
 | [8](#adr-8-polling-over-websockets) | Polling over websockets | Accepted |
@@ -46,6 +48,7 @@ the condition under which we would revisit it.
 | [29](#adr-29-incoming-inspection-reuses-lot-holds) | Incoming inspection reuses lot holds | Accepted |
 | [30](#adr-30-sign-in-with-roles-checked-on-the-server) | Sign-in with roles checked on the server | Accepted |
 | [31](#adr-31-owasp-top-10-hardening-csp-throttle-security-log) | OWASP Top 10 hardening: CSP, throttle, security log | Accepted |
+| [32](#adr-32-labour-is-people-with-a-role-start-names-who-does-the-step) | Labour is people with a role; Start names who does the step | Accepted |
 
 ---
 
@@ -782,3 +785,51 @@ without limit, which is fine for demo data and needs retention in production.
 
 **When we'd revisit.** SSO (most of A07 moves to the identity provider), more than one instance (a
 shared throttle store), or a penetration test.
+
+## ADR-32 Labour is people with a role; Start names who does the step
+
+**Context.** Labour was a resource kind (Design engineer, Technician, QA inspector) booked in hours
+on SOP operations next to machines and consumed as hour movements with no balance. Nobody in
+particular did a step, so the board could not say who was busy, and a person could be "on" any
+number of steps. The request: people with a name and a role, roles tied to stations (a station can
+take several roles), Start shows the free people who may do that step with one preselected, and
+one person works one station and one machine at a time.
+
+**Decision.**
+- **A `workforce` module** holds labour roles, the stations each role may work at
+  (many-to-many) and the people (unique name, one role). It may import only `catalog`;
+  `production` asks it who may work where. Labour is no longer a resource kind, so SOP operations
+  carry machine lines only and the BOM materials only.
+- **Start takes a person.** `startStep` checks, in its transaction, that the person is active,
+  their role is active and works at the step's station, and they are not on another step. The
+  order holds who is on it (`orders.labour_id`), cleared whenever the stage leaves IN_PROGRESS
+  (complete, fail, cancel). The STARTED event records the person's id, name and role (ADR-18).
+- **One person, one step, twice over.** Besides the check, a partial unique index on
+  `orders.labour_id` makes a second assignment impossible at the database. If the index ever
+  fires, Start reports it as an ordinary refusal, not a server error.
+- **The dialog.** Start opens a dialog with what the step uses and *Who does it*: the free,
+  qualified people, first by name preselected, and the busy ones listed with their order. A
+  refusal because the person was just taken keeps the dialog open, refreshes the list and
+  preselects someone free.
+- **Migration 0008** turns each LABOUR resource into a role linked to every station whose SOP
+  used it, then removes labour lines from SOPs and order routes and deletes labour hour
+  movements and conversions. Orders in progress keep going with nobody named.
+- **Rules for setup.** A person on a step cannot be archived; someone who ever worked on an order
+  is archived, not deleted; a role with people cannot be deleted; a station a role works at counts
+  as in use.
+
+**Alternatives.** Keep labour as a resource and add a person picker beside it (two sources of
+truth for the same work). A person ↔ station link without roles (every new station means editing
+every person). Several roles per person (not asked for; a role per person keeps the pick list
+honest). Modelling individual machines so that "one machine at a time" is a separate check: a
+machine resource is a type (for example the SLM printer), and the station's capacity already
+stands for how many can run at once.
+
+**Consequences.** The planned-vs-actual labour hours on the Complete dialog are gone; time worked
+is the gap between the STARTED and COMPLETED events. Who did each step is now on the order's
+timeline and in the dashboard feed ("Started CNC Finishing — Anan"). The signed-in user who pressed
+Start is still the event's actor, so the record shows both who did the work and who recorded it.
+Old labour hour movements are deleted by the migration.
+
+**When we'd revisit.** Shifts or rosters (free also depends on who is on shift), skill levels,
+labour cost, or machines tracked as individual units.

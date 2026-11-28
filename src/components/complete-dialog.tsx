@@ -186,7 +186,9 @@ function CompleteForm({
     >
       <fieldset className="grid gap-2" aria-describedby={actualsError ? id('actuals-error') : undefined}>
         <legend className="mb-2 text-sm font-medium">Resource usage</legend>
-        <table className="w-full text-sm">
+        {/* A step with no materials or machines (Design Review since labour left the recipe, ADR-32). */}
+        {lines.length === 0 && <p className="text-muted-foreground">Nothing to record: this step uses no materials or machines.</p>}
+        {lines.length > 0 && <table className="w-full text-sm">
           <thead className="text-xs text-muted-foreground">
             <tr className="text-left">
               <th scope="col" className="pb-1.5 font-normal">Resource</th>
@@ -229,7 +231,7 @@ function CompleteForm({
               </tr>
             ))}
           </tbody>
-        </table>
+        </table>}
         {actualsError && (
           <p id={id('actuals-error')} className="text-[0.8125rem] text-destructive">{actualsError}</p>
         )}

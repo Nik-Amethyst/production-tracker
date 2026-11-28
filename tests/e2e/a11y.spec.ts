@@ -64,6 +64,12 @@ test('no serious accessibility violations in the main dialogs', async ({ page })
   await expect(page.getByRole('region', { name: 'Not enough material' })).toBeVisible();
   expect(await violations(page), 'not enough material').toEqual([]);
 
+  // ORD-0007 waits at Quality Inspection: the Start dialog asks who does it (ADR-32).
+  await page.goto('/orders/ORD-0007');
+  await page.getByRole('button', { name: 'Start ORD-0007' }).click();
+  await expect(page.getByRole('dialog', { name: 'Start Quality Inspection' })).toBeVisible();
+  expect(await violations(page), 'start step').toEqual([]);
+
   await page.goto('/receipts/PR-0003');
   await page.getByRole('button', { name: 'Post receipt PR-0003' }).click();
   await expect(page.getByRole('alertdialog')).toBeVisible();

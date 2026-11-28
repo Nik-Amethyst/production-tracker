@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { resetDemoAsAdmin, signedOut, signInAs } from './helpers';
+import { confirmStart, resetDemoAsAdmin, signedOut, signInAs } from './helpers';
 
 test.beforeEach(async ({ browser }) => {
   await resetDemoAsAdmin(browser);
@@ -85,9 +85,13 @@ test.describe('roles', () => {
     const start = cncColumn(page).getByRole('list', { name: 'Waiting' }).getByRole('button', { name: /^Start ORD-/ }).first();
     const code = (await start.getAttribute('aria-label'))!.replace('Start ', '');
     await start.click();
-    await expect(page.getByText(`${code} started`)).toBeVisible();
+    const who = await confirmStart(page);
+    await expect(page.getByText(`${code} started — ${who}`)).toBeVisible();
     await page.goto(`/orders/${code}`);
-    await expect(page.getByRole('region', { name: 'Timeline' }).getByText('Nok').first()).toBeVisible();
+    // Nok (the signed-in operator) recorded it; the person chosen is who does the step (ADR-32).
+    const timeline = page.getByRole('region', { name: 'Timeline' });
+    await expect(timeline.getByText('Nok').first()).toBeVisible();
+    await expect(timeline.getByText(`Started CNC Finishing — ${who}`)).toBeVisible();
   });
 
   test('QA runs inspection and holds lots, but cannot create orders', async ({ page }) => {

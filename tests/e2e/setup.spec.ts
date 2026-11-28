@@ -55,8 +55,8 @@ test('materials: create one, see it in Stock with 0 on hand, delete it', async (
   await expect(row(page, 'Materials', 'CoCr powder')).toHaveCount(0);
 });
 
-test('machines and labour have no low-stock threshold', async ({ page }) => {
-  for (const [path, button] of [['/setup/machines', 'New machine'], ['/setup/labour', 'New labour type']] as const) {
+test('machines have no low-stock threshold', async ({ page }) => {
+  for (const [path, button] of [['/setup/machines', 'New machine']] as const) {
     await page.goto(path);
     await page.getByRole('button', { name: button }).click();
     const dialog = page.getByRole('dialog', { name: button });

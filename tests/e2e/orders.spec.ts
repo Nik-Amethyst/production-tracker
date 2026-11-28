@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { resetDemo } from './helpers';
+import { confirmStart, resetDemo } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await resetDemo(page);
@@ -90,6 +90,7 @@ test('a dialog left open across a refresh still submits what it showed and is re
   await pageB.getByRole('dialog').getByRole('button', { name: 'Complete step' }).click();
   await expect(pageB.getByText(`${code} step completed`)).toBeVisible();
   await pageB.getByRole('button', { name: `Start ${code}` }).click();
+  await confirmStart(pageB);
   await expect(pageB.getByText(`${code} started`)).toBeVisible();
   await pageB.close();
 

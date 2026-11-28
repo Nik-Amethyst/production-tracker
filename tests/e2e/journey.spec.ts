@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { resetDemo } from './helpers';
+import { confirmStart, resetDemo } from './helpers';
 
 /**
  * The reviewer journey from the user manual, end to end:
@@ -43,6 +43,7 @@ async function runStep(page: Page, stepName: string, code: string, inspection = 
     await expect(start).toBeEnabled();
   }
   await start.click();
+  await confirmStart(page);
   await expect(card(section(col, 'In progress'), code)).toBeVisible();
 
   if (inspection) return;

@@ -1,8 +1,8 @@
 # Production Tracker
 
 A small manufacturing execution system for an implant production line. Master data (units,
-materials, machines, labour, stations and products with a BOM and an SOP route) is managed in the
-app. Each order follows the route of its product, copied onto the order when it is created;
+materials, machines, stations, labour roles and people, and products with a BOM and an SOP route)
+is managed in the app. Each order follows the route of its product, copied onto the order when it is created;
 material is reserved when a step starts and actual consumption is recorded when it completes.
 Stock comes in only through posted purchase receipts. Every order change and stock movement is an
 append-only record (who, what, when). A dashboard shows KPIs, work in progress per station, late
@@ -22,7 +22,7 @@ More screens: [production board](docs/screenshots/board.png) ·
 ## Features
 
 - **Products with an SOP and a BOM.** Each product has an ordered route of operations at stations
-  (instructions, machine and labour time per unit) and the materials each operation consumes.
+  (instructions, machine time per unit) and the materials each operation consumes.
   Definitions are revisioned.
 - **Orders on a product route.** The route, quantities and product revision are copied onto the
   order, so editing a product later never changes an order in progress.
@@ -31,6 +31,10 @@ More screens: [production board](docs/screenshots/board.png) ·
   order then shows **Material out of stock** until a receipt covers it.
 - **Purchase receipts.** Draft, then post. Lots and unit conversion (for example 3 argon
   cylinders become 30 m³). This is the only way stock comes in.
+- **Labour: people, roles and stations.** Each person has a name and one role; each role lists the
+  stations it may work at, and a station can take several roles. **Start** asks who does the step,
+  offering only free people whose role works there (the first one preselected). A person is on one
+  step at a time; completing, failing or cancelling the step frees them.
 - **Master data CRUD** for units and conversions, materials, machines, labour, stations and
   products. Archive anything; delete only what history does not reference.
 - **Traceability.** Append-only order events and a stock ledger with receipt code and lot.
@@ -96,13 +100,17 @@ failed sign-ins, refused actions and user changes.
 
 1. **Units.** Add units of measure and, if needed, conversions: a global one such as
    `kg → g = 1000`, or a pack size for one material such as `cyl → m³ = 10` for argon.
-2. **Materials** (and **Machines**, **Labour**). Give each a code, a name and a stock unit.
+2. **Materials** (and **Machines**). Give each a code, a name and a stock unit.
    Materials also take a low-stock threshold. The stock unit cannot change once the resource has
    movements or is used by a product.
 3. **Stations.** The work centres, which are the board's columns: name, capacity (1 to 20),
    whether it is an inspection step, and the column order.
+   **Labour.** Add **roles** (code, name, and a **Works at** tick for each station) and **people**
+   (name and role). The People table shows who is free and who is on which order. A person on a
+   step cannot be archived until it is done; anyone who ever worked on an order can only be
+   archived, not deleted.
 4. **Products.** Create a product, open it and choose **Edit definition**. Add operations (pick a
-   station, write instructions, add machine and labour hours per unit), attach BOM materials to
+   station, write instructions, add machine hours per unit), attach BOM materials to
    the operation that consumes them, and **Save definition**. Each save raises the product's revision.
    A definition needs at least one BOM material.
 
@@ -124,8 +132,12 @@ data includes a draft, PR-0003, ready to post.
    material, the dialog lists what is missing: **Go back**, or **Create anyway** to take it. It
    then shows **Material out of stock** on the board, the orders list and the dashboard until a
    posted receipt covers it.
-2. On the **Production board**, press **Start** on a waiting card. A full station disables Start
-   and says why; short material refuses it with the exact shortfall.
+2. On the **Production board**, press **Start** on a waiting card. The dialog shows what the step
+   uses and asks **Who does it**: the free people whose role works at that station, the first one
+   preselected. Change the choice if you like, then press **Start** again. A full station disables
+   Start and says why; short material refuses it with the exact shortfall. If someone else took
+   that person a moment earlier, the dialog says so and offers the others. The card then shows who
+   is on the step.
 3. Press **Complete**, check the actual quantities (pre-filled with plan) and confirm. Under each
    material the dialog says which lot it will come from, so the operator can check the container.
 4. At an inspection step choose **Pass**, or **Fail** with a reason and an earlier operation to
@@ -200,6 +212,7 @@ src/
     purchasing/   purchase receipts (draft, post, cancel)
     traceability/ append-only order event log
     identity/     users, sessions, roles and permissions
+    workforce/    labour roles, the stations each works at, and the people
   shared/         DB client, formatting, common helpers
   seed/           demo data
 drizzle/          SQL migrations
@@ -210,7 +223,7 @@ tests/            unit, integration and e2e tests
 
 - [One-page summary](docs/SUMMARY.md) ([PDF](docs/SUMMARY.pdf)): requirements, functional
   specification, design, user manual. Regenerate the PDF with `npm run docs:summary`.
-- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-31.
+- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-32.
 - [Security review](docs/SECURITY.md): the app against the OWASP Top 10:2025.
 - [Research note](docs/RESEARCH.md): how implant makers trace material, and what this app does
   and does not cover.

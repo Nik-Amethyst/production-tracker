@@ -5,15 +5,15 @@ test.beforeEach(async ({ page }) => {
   await resetDemo(page);
 });
 
-test('lists materials with Argon flagged Low, and machines and labour with consumption', async ({ page }) => {
+test('lists materials with Argon flagged Low, and machines with consumption', async ({ page }) => {
   await page.goto('/resources');
   const materials = page.getByRole('table', { name: 'Materials' });
   await expect(materials.getByRole('row')).toHaveCount(5); // header + 4
   const argon = materials.getByRole('row').filter({ hasText: 'Argon gas' });
   await expect(argon.getByText('Low', { exact: true })).toBeVisible();
   await expect(materials.getByRole('row').filter({ hasText: 'Ti-6Al-4V' }).getByText('OK', { exact: true })).toBeVisible();
-  const other = page.getByRole('table', { name: 'Machines and labour' });
-  await expect(other.getByRole('row')).toHaveCount(10); // header + 6 machines + 3 labour
+  const other = page.getByRole('table', { name: 'Machines' });
+  await expect(other.getByRole('row')).toHaveCount(7); // header + 6 machines
   await expect(other.getByRole('columnheader', { name: 'Last 14 days' })).toBeVisible();
 });
 
@@ -27,7 +27,7 @@ test('a material detail page shows its ledger with the opening stock and the arg
 
 test('a machine detail page shows totals and its ledger', async ({ page }) => {
   await page.goto('/resources');
-  await page.getByRole('table', { name: 'Machines and labour' }).getByRole('link', { name: /SLM|Selective/ }).first().click();
+  await page.getByRole('table', { name: 'Machines' }).getByRole('link', { name: /SLM|Selective/ }).first().click();
   await expect(page.getByText('Total consumed')).toBeVisible();
   await expect(page.getByRole('table', { name: 'Ledger' })).toBeVisible();
 });
@@ -50,6 +50,6 @@ test('resource detail charts the last 14 days above the ledger, for materials an
   expect(await y('Consumption last 14 days')).toBeLessThan(await y('Ledger'));
 
   await page.goto('/resources');
-  await page.getByRole('table', { name: 'Machines and labour' }).getByRole('link', { name: /SLM|Selective/ }).first().click();
+  await page.getByRole('table', { name: 'Machines' }).getByRole('link', { name: /SLM|Selective/ }).first().click();
   await expect(page.getByRole('region', { name: 'Consumption last 14 days' })).toBeVisible();
 });
