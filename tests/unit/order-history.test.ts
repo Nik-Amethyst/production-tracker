@@ -1,5 +1,5 @@
 import { describe as suite, expect, it } from 'vitest';
-import { activityRows, asLines, consumptionVisits, describe, safeDecode } from '@/lib/order-history';
+import { activityRows, asLines, consumptionVisits, describe, historyRows, safeDecode } from '@/lib/order-history';
 import type { OrderEvent } from '@/modules/traceability';
 
 const ev = (o: Partial<OrderEvent> & { type: string }): OrderEvent => ({
@@ -109,5 +109,53 @@ suite('activityRows', () => {
 
   it('keeps a lone rework row when its inspection is outside the window', () => {
     expect(activityRows([rework], 10).map((r) => r.text)).toEqual(['Sent back to CNC Finishing']);
+  });
+});
+
+suite('historyRows', () => {
+  // The account that pressed the button is not the person who did the work (ADR-32).
+  const started = (id: number, op: number, step: string, who: string, actor = 'Ploy') =>
+    ev({ id, type: 'STARTED', stepName: step, actor, payload: { operationId: op, labourId: id, labourName: who, labourRole: 'Technician' } });
+  const done = (id: number, op: number, step: string, actor = 'Ploy') =>
+    ev({ id, type: 'COMPLETED_STEP', stepName: step, actor, payload: { operationId: op, lines: [] } });
+
+  it('shows the person picked at Start as who did the step, and the account as who recorded it', () => {
+    const rows = historyRows([
+      ev({ id: 1, type: 'CREATED', actor: 'Arthit' }),
+      started(2, 10, 'Cleaning', 'Somsak'),
+      done(3, 10, 'Cleaning'),
+      started(4, 11, 'Packaging', 'Daranee'),
+      done(5, 11, 'Packaging'),
+      ev({ id: 6, type: 'FINISHED', stepName: 'Packaging', actor: 'Ploy', payload: { operationId: 11 } }),
+    ]);
+    expect(rows.map((r) => [r.text, r.doneBy, r.recordedBy])).toEqual([
+      ['Created', null, 'Arthit'],
+      ['Started Cleaning', 'Somsak', 'Ploy'],
+      ['Completed Cleaning', 'Somsak', 'Ploy'],
+      ['Started Packaging', 'Daranee', 'Ploy'],
+      ['Completed Packaging', 'Daranee', 'Ploy'],
+      ['Finished', null, 'Ploy'],
+    ]);
+  });
+
+  it('a rework visit is credited to whoever started that visit, and a failed inspection keeps its rework line', () => {
+    const rows = historyRows([
+      started(1, 20, 'QC', 'Daranee'),
+      ev({ id: 2, type: 'INSPECTION_FAILED', stepName: 'QC', actor: 'Somchai', payload: { operationId: 20, reason: 'Burr', lines: [] } }),
+      ev({ id: 3, type: 'REWORK_SENT', payload: { toStepName: 'CNC' } }),
+      started(4, 20, 'QC', 'Preecha'),
+      done(5, 20, 'QC'),
+    ]);
+    expect(rows.map((r) => [r.text, r.doneBy])).toEqual([
+      ['Started QC', 'Daranee'],
+      ['Failed inspection — Burr → sent back to CNC', 'Daranee'],
+      ['Started QC', 'Preecha'],
+      ['Completed QC', 'Preecha'],
+    ]);
+  });
+
+  it('events from before people were recorded have no worker and fall back to Unknown for a blank account', () => {
+    const rows = historyRows([ev({ id: 1, type: 'STARTED', stepName: 'CNC', actor: ' ', payload: {} }), ev({ id: 2, type: 'COMPLETED_STEP', stepName: 'CNC', payload: {} })]);
+    expect(rows.map((r) => [r.text, r.doneBy, r.recordedBy])).toEqual([['Started CNC', null, 'Unknown'], ['Completed CNC', null, 'Unknown']]);
   });
 });

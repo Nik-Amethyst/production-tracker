@@ -42,6 +42,16 @@ test('Start offers the free people whose role works at the station, first one pr
 
   await page.goto('/setup/labour');
   await expect(page.getByRole('table', { name: 'People' }).getByRole('row', { name: new RegExp(`^${pick}\\b`) })).toContainText(`On ${code}`);
+
+  // The history credits the person picked, not the account that pressed Start.
+  await page.goto(`/orders/${code}`);
+  const started = page.getByRole('list', { name: 'Timeline' }).getByRole('listitem').filter({ hasText: 'Started CNC Finishing' }).last();
+  await expect(started).toContainText(`Started CNC Finishing — ${pick}`);
+  await expect(started).toContainText(/recorded by \S+/);
+  await page.goto(`/orders/${code}/record`);
+  const row = page.getByRole('table', { name: 'Production history' }).getByRole('row').filter({ hasText: 'Started CNC Finishing' }).last();
+  await expect(row.getByRole('cell').nth(2)).toHaveText(pick);
+  await expect(row.getByRole('cell').nth(3)).not.toHaveText(pick);
 });
 
 test('Cancel in the Start dialog starts nothing', async ({ page }) => {

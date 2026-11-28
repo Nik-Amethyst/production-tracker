@@ -16,7 +16,7 @@ import {
   getBoard, getLabourOptions, getOrderByCode, getOrderProgress, type OrderCard, type StepInfo,
 } from '@/modules/production';
 import { timeline, type OrderEvent } from '@/modules/traceability';
-import { consumptionVisits, describe, safeDecode, type Visit } from '@/lib/order-history';
+import { consumptionVisits, historyRows, safeDecode, type Visit } from '@/lib/order-history';
 import { getFreeLots, getOrderLots, listResources, type LotUse } from '@/modules/inventory';
 import { LotLink } from '@/components/lot-link';
 import { formatDate, formatDateTime, formatQty } from '@/shared/format';
@@ -332,19 +332,14 @@ function Lots({ lots }: { lots: LotUse[] }) {
 }
 
 function Timeline({ events }: { events: OrderEvent[] }) {
-  const rows: { id: number; text: string; actor: string | null; at: string }[] = [];
-  for (let i = 0; i < events.length; i++) {
-    const d = describe(events[i], events[i + 1]);
-    rows.push({ id: events[i].id, text: d.text, actor: events[i].actor, at: events[i].at });
-    if (d.merged) i++;
-  }
+  const rows = historyRows(events);
   return (
     <ol aria-label="Timeline" className="grid rounded-lg border border-border bg-card">
       {rows.map((r) => (
         <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-border px-3 py-2.5 last:border-0">
-          <span>{r.text}</span>
+          <span>{r.text}{r.doneBy && <> — <span className="font-medium">{r.doneBy}</span></>}</span>
           <span className="text-[0.8125rem] text-muted-foreground tabular-nums">
-            {r.actor?.trim() || 'Unknown'} · <time dateTime={r.at}>{formatDateTime(r.at)}</time>
+            {r.doneBy ? `recorded by ${r.recordedBy}` : r.recordedBy} · <time dateTime={r.at}>{formatDateTime(r.at)}</time>
           </span>
         </li>
       ))}

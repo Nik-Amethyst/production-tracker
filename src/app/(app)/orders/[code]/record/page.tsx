@@ -7,7 +7,7 @@ import { getDb } from '@/shared/db/client';
 import { getOrderByCode, getOrderProgress } from '@/modules/production';
 import { timeline } from '@/modules/traceability';
 import { getOrderLots, listLots } from '@/modules/inventory';
-import { consumptionVisits, describe, safeDecode } from '@/lib/order-history';
+import { consumptionVisits, historyRows, safeDecode } from '@/lib/order-history';
 import { formatDate, formatDateTime, formatQty } from '@/shared/format';
 import { roundQty } from '@/shared/qty';
 import { cn } from '@/lib/utils';
@@ -35,12 +35,7 @@ export default async function DeviceHistoryRecordPage({ params }: { params: Prom
   if (!order) notFound();
 
   const events = timeline(db, order.id);
-  const history: { id: number; text: string; actor: string | null; at: string }[] = [];
-  for (let i = 0; i < events.length; i++) {
-    const d = describe(events[i], events[i + 1]);
-    history.push({ id: events[i].id, text: d.text, actor: events[i].actor, at: events[i].at });
-    if (d.merged) i++;
-  }
+  const history = historyRows(events);
   const route = getOrderProgress(db, order.id).map((p) => p.step);
   const lots = getOrderLots(db, order.id);
   const receipts = new Map(listLots(db).map((l) => [`${l.resourceId}|${l.lot}`, l.receiptCodes]));
@@ -103,14 +98,16 @@ export default async function DeviceHistoryRecordPage({ params }: { params: Prom
       <Section id="history" title="Production history">
         <table aria-label="Production history" className="w-full text-sm">
           <thead className="border-b border-border text-xs text-muted-foreground">
-            <tr><th scope="col" className={th}>When</th><th scope="col" className={th}>What</th><th scope="col" className={th}>By</th></tr>
+            <tr><th scope="col" className={th}>When</th><th scope="col" className={th}>What</th>
+              <th scope="col" className={th}>Done by</th><th scope="col" className={th}>Recorded by</th></tr>
           </thead>
           <tbody>
             {history.map((h) => (
               <tr key={h.id} className="border-b border-border last:border-0">
                 <td className={cn(td, 'whitespace-nowrap tabular-nums')}><time dateTime={h.at}>{formatDateTime(h.at)}</time></td>
                 <td className={td}>{h.text}</td>
-                <td className={cn(td, 'whitespace-nowrap')}>{h.actor?.trim() || 'Unknown'}</td>
+                <td className={cn(td, 'whitespace-nowrap')}>{h.doneBy ?? '–'}</td>
+                <td className={cn(td, 'whitespace-nowrap text-muted-foreground')}>{h.recordedBy}</td>
               </tr>
             ))}
           </tbody>

@@ -48,13 +48,15 @@ function readable(type: string): string {
 }
 
 /** Plain-words timeline entry; INSPECTION_FAILED merges with the REWORK_SENT right after it. */
-export function describe(e: OrderEvent, next: OrderEvent | undefined): { text: string; merged: boolean } {
+export function describe(
+  e: OrderEvent, next: OrderEvent | undefined, opts: { omitWorker?: boolean } = {},
+): { text: string; merged: boolean } {
   const p: Record<string, unknown> = isObj(e.payload) ? e.payload : {};
   switch (e.type) {
     case 'CREATED': return { text: p.materialShort === true ? 'Created while short of material' : 'Created', merged: false };
     case 'STARTED': {
       // Since ADR-32 the person who does the step is on the event; older events have no name.
-      const who = str(p.labourName);
+      const who = opts.omitWorker ? '' : str(p.labourName);
       return { text: `Started ${e.stepName ?? 'step'}${who ? ` — ${who}` : ''}`, merged: false };
     }
     case 'COMPLETED_STEP': return { text: `Completed ${e.stepName ?? 'step'}`, merged: false };
@@ -78,6 +80,36 @@ export function describe(e: OrderEvent, next: OrderEvent | undefined): { text: s
     }
     default: return { text: readable(e.type), merged: false };
   }
+}
+
+export type HistoryRow = { id: number; text: string; doneBy: string | null; recordedBy: string; at: string };
+
+/**
+ * Order timeline rows, oldest first. Two different "who"s: `doneBy` is the person picked in the
+ * Start dialog (ADR-32), carried on the STARTED event and credited to that visit's completion or
+ * failed inspection; `recordedBy` is the account that pressed the button. They differ whenever an
+ * admin or a shared tablet records work for someone else, so a record must not show one as the other.
+ */
+export function historyRows(events: OrderEvent[]): HistoryRow[] {
+  const worker = new Map<string, string>();
+  const rows: HistoryRow[] = [];
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    const p: Record<string, unknown> = isObj(e.payload) ? e.payload : {};
+    const key = isNum(p.operationId) ? `op:${p.operationId}` : `step:${e.stepId}`;
+    let doneBy: string | null = null;
+    if (e.type === 'STARTED') {
+      doneBy = str(p.labourName) || null;
+      if (doneBy) worker.set(key, doneBy); else worker.delete(key);
+    } else if (e.type === 'COMPLETED_STEP' || e.type === 'INSPECTION_FAILED') {
+      doneBy = worker.get(key) ?? null;
+      worker.delete(key);
+    }
+    const d = describe(e, events[i + 1], { omitWorker: true });
+    rows.push({ id: e.id, text: d.text, doneBy, recordedBy: e.actor?.trim() || 'Unknown', at: e.at });
+    if (d.merged) i++;
+  }
+  return rows;
 }
 
 export type ActivityRow = { id: number; orderCode: string; text: string; actor: string; at: string };
