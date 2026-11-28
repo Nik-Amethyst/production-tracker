@@ -15,7 +15,13 @@ const bad = (): ActionResult => ({ ok: false, error: 'Invalid request. Reload th
 function run(label: string, command: () => Result<unknown>, message: string): ActionResult {
   try {
     const r = command();
-    if (!r.ok) return { ok: false, error: r.error.message, ...(r.error.field === undefined ? {} : { field: r.error.field }) };
+    if (!r.ok) {
+      return {
+        ok: false, error: r.error.message, ...(r.error.field === undefined ? {} : { field: r.error.field }),
+        // Another admin saved this user since the form opened (ADR-33).
+        ...(r.error.code === 'STALE_VERSION' || r.error.code === 'NOT_FOUND' ? { stale: true as const } : {}),
+      };
+    }
     revalidatePath('/', 'layout');
     return { ok: true, message };
   } catch (e) {
@@ -36,8 +42,9 @@ export async function saveUserAction(input: unknown): Promise<ActionResult> {
       `User ${text(i.username).trim().toLowerCase()} created`);
   }
   const id = Number(i.id);
-  if (!isId(id)) return bad();
-  return run('updateUser', () => updateUser(getDb(), { id, ...fields }, a.user), 'User saved');
+  if (!isId(id) || !isId(i.version)) return bad();
+  const version = i.version;
+  return run('updateUser', () => updateUser(getDb(), { id, ...fields, version }, a.user), 'User saved');
 }
 
 export async function setUserActiveAction(id: number, active: boolean): Promise<ActionResult> {

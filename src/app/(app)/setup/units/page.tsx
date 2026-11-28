@@ -44,7 +44,7 @@ export default function UnitsPage() {
     actions: (
       <>
         <EntityDialog triggerLabel="Edit" triggerAriaLabel={`Edit unit ${u.code}`} title={`Edit unit ${u.code}`}
-          fields={unitFields(u)} action={saveUomAction} extra={{ id: u.id }} successMessage={`Unit ${u.code} saved`} />
+          fields={unitFields(u)} action={saveUomAction} extra={{ id: u.id, version: u.version }} successMessage={`Unit ${u.code} saved`} />
         <ArchiveButton name={`unit ${u.code}`} active={u.active} action={setUomActiveAction.bind(null, u.id)} />
         <DeleteButton name={u.code} noun="unit" action={deleteUomAction.bind(null, u.id)} />
       </>
@@ -82,7 +82,7 @@ export default function UnitsPage() {
           <EntityDialog triggerLabel="Edit" triggerAriaLabel={`Edit conversion ${label}`} title={`Edit ${label}`}
             description={material ? `Only for ${material}.` : 'Applies to every material.'}
             fields={[{ name: 'factor', label: `Factor (1 ${from} = ? ${to})`, type: 'number', min: 0, step: 'any', value: String(c.factor) }]}
-            action={saveConversionAction} extra={{ id: c.id }} successMessage="Conversion saved" />
+            action={saveConversionAction} extra={{ id: c.id, version: c.version }} successMessage="Conversion saved" />
           <DeleteButton name={`conversion ${label}`} noun="conversion" action={deleteConversionAction.bind(null, c.id)} />
         </>
       ),

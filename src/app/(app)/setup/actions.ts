@@ -9,6 +9,7 @@ import { revalidatePath } from 'next/cache';
 import { authCtx } from '@/lib/session';
 import { getDb } from '@/shared/db/client';
 import { err, ok, type Result } from '@/shared/result';
+import { runCommand } from '@/shared/db/command';
 import * as catalog from '@/modules/catalog';
 import * as inventory from '@/modules/inventory';
 import * as production from '@/modules/production';
@@ -28,6 +29,8 @@ function run<T>(label: string, command: () => Result<T>, message: string): Actio
       return {
         ok: false, error: r.error.message,
         ...(r.error.field === undefined ? {} : { field: r.error.field }),
+        // Someone else saved (or deleted) the record since the form opened (ADR-33).
+        ...(r.error.code === 'STALE_VERSION' || r.error.code === 'NOT_FOUND' ? { stale: true as const } : {}),
       };
     }
     revalidatePath('/', 'layout');
@@ -49,6 +52,8 @@ function num(v: unknown): number | undefined {
 }
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const idOf = (v: unknown): number | undefined => (v === undefined || v === null || v === '' ? undefined : Number(v));
+/** The version the edit form was opened on (ADR-33); an edit without one is refused as malformed. */
+const versionOf = (input: Raw): number | null => (isId(input.version) ? input.version : null);
 
 // ---------- units ----------
 
@@ -59,9 +64,10 @@ export async function saveUomAction(input: unknown): Promise<ActionResult> {
   const { ctx } = auth;
   const id = idOf(input.id);
   if (id !== undefined) {
-    if (!isId(id)) return bad();
+    const version = versionOf(input);
+    if (!isId(id) || version === null) return bad();
     return run('updateUom', () => inventory.updateUom(getDb(), {
-      id, name: text(input.name), dimension: text(input.dimension),
+      id, name: text(input.name), dimension: text(input.dimension), version,
     }, ctx), 'Unit saved');
   }
   return run('createUom', () => inventory.createUom(getDb(), {
@@ -95,8 +101,9 @@ export async function saveConversionAction(input: unknown): Promise<ActionResult
   const { ctx } = auth;
   const id = idOf(input.id);
   if (id !== undefined) {
-    if (!isId(id)) return bad();
-    return run('updateConversion', () => inventory.updateConversion(getDb(), { id, factor: num(input.factor) as number }, ctx), 'Conversion saved');
+    const version = versionOf(input);
+    if (!isId(id) || version === null) return bad();
+    return run('updateConversion', () => inventory.updateConversion(getDb(), { id, factor: num(input.factor) as number, version }, ctx), 'Conversion saved');
   }
   return run('createConversion', () => inventory.createConversion(getDb(), {
     fromUomId: num(input.fromUomId), toUomId: num(input.toUomId), factor: num(input.factor),
@@ -126,10 +133,11 @@ export async function saveResourceAction(input: unknown): Promise<ActionResult> 
   };
   const id = idOf(input.id);
   if (id !== undefined) {
-    if (!isId(id)) return bad();
+    const version = versionOf(input);
+    if (!isId(id) || version === null) return bad();
     return run('updateResource', () => {
       const db = getDb();
-      return inventory.updateResource(db, { id, ...common }, (rid) => resourceUsedElsewhere(db, rid), ctx);
+      return inventory.updateResource(db, { id, ...common, version }, (rid) => resourceUsedElsewhere(db, rid), ctx);
     }, 'Saved');
   }
   const kind = KINDS.find((k) => k === input.kind);
@@ -172,12 +180,13 @@ export async function saveStationAction(input: unknown): Promise<ActionResult> {
   };
   const id = idOf(input.id);
   if (id !== undefined) {
-    if (!isId(id)) return bad();
+    const version = versionOf(input);
+    if (!isId(id) || version === null) return bad();
     return run('updateStation', () => {
       const db = getDb();
       const current = catalog.listStations(db, { includeArchived: true }).find((s) => s.id === id);
       if (!current) return err('NOT_FOUND', 'That station no longer exists. Reload the page.');
-      return catalog.updateStation(db, { id, ...common, sortOrder: current.sortOrder }, ctx);
+      return catalog.updateStation(db, { id, ...common, sortOrder: current.sortOrder, version }, ctx);
     }, 'Station saved');
   }
   return run('createStation', () => catalog.createStation(getDb(), { code: text(input.code), ...common }, ctx), 'Station created');
@@ -206,7 +215,9 @@ export async function moveStationAction(id: number, direction: 'up' | 'down'): P
   const auth = await authCtx('setup.manage');
   if ('refused' in auth) return auth.refused;
   if (!isId(id) || (direction !== 'up' && direction !== 'down')) return bad();
-  return run('moveStation', () => {
+  // One transaction for the whole renumbering (ADR-33): two people reordering at once never leave
+  // a half-applied order or two stations on one position.
+  return run('moveStation', () => runCommand(getDb(), () => {
     const db = getDb();
     const all = catalog.listStations(db, { includeArchived: true });
     const from = all.findIndex((s) => s.id === id);
@@ -227,7 +238,7 @@ export async function moveStationAction(id: number, direction: 'up' | 'down'): P
       if (!r.ok) return r;
     }
     return ok(undefined);
-  }, 'Station moved');
+  }), 'Station moved');
 }
 
 // ---------- labour (ADR-32) ----------
@@ -247,8 +258,9 @@ export async function saveRoleAction(input: unknown): Promise<ActionResult> {
   const common = { name: text(input.name), description: text(input.description), stationIds: stationIdsOf(input) };
   const id = idOf(input.id);
   if (id !== undefined) {
-    if (!isId(id)) return bad();
-    return run('updateRole', () => workforce.updateRole(getDb(), { id, ...common }), 'Role saved');
+    const version = versionOf(input);
+    if (!isId(id) || version === null) return bad();
+    return run('updateRole', () => workforce.updateRole(getDb(), { id, ...common, version }), 'Role saved');
   }
   return run('createRole', () => workforce.createRole(getDb(), { code: text(input.code), ...common }), 'Role created');
 }
@@ -274,8 +286,9 @@ export async function saveLabourerAction(input: unknown): Promise<ActionResult> 
   const common = { name: text(input.name), roleId: num(input.roleId) as number };
   const id = idOf(input.id);
   if (id !== undefined) {
-    if (!isId(id)) return bad();
-    return run('updateLabourer', () => workforce.updateLabourer(getDb(), { id, ...common }), 'Saved');
+    const version = versionOf(input);
+    if (!isId(id) || version === null) return bad();
+    return run('updateLabourer', () => workforce.updateLabourer(getDb(), { id, ...common, version }), 'Saved');
   }
   return run('createLabourer', () => workforce.createLabourer(getDb(), common), 'Added');
 }

@@ -7,6 +7,8 @@ import { getResourcesByIds, type ResourceView } from '@/modules/inventory';
 export type Station = {
   id: number; code: string; name: string; sortOrder: number; capacity: number;
   isInspection: boolean; description: string; active: boolean;
+  /** Edit lock (ADR-33). */
+  version: number;
 };
 
 export function listStations(db: Db | Tx, opts: { includeArchived?: boolean } = {}): Station[] {
@@ -17,6 +19,8 @@ export function listStations(db: Db | Tx, opts: { includeArchived?: boolean } = 
 type ProductRow = typeof products.$inferSelect;
 export type ProductHeader = {
   id: number; code: string; name: string; description: string; active: boolean; revision: number; updatedAt: string;
+  /** Edit lock for the header (ADR-33); the definition has `revision`. */
+  version: number;
 };
 
 export type OperationView = {
@@ -78,7 +82,7 @@ function loadBom(db: Reader, productId: number): BomLineView[] {
 
 const header = (p: ProductRow): ProductHeader => ({
   id: p.id, code: p.code, name: p.name, description: p.description, active: p.active,
-  revision: p.revision, updatedAt: p.updatedAt,
+  revision: p.revision, updatedAt: p.updatedAt, version: p.version,
 });
 
 export function getProductByCode(db: Reader, code: string): ProductDetail | null {

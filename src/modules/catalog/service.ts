@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { bomLines, products, sopOperationResources, sopOperations, stations } from './schema';
 import { err, ok, type Result } from '@/shared/result';
 import { runCommand } from '@/shared/db/command';
+import { checkVersion, versionField } from '@/shared/versioned';
 import { codeSchema, nameSchema } from '@/shared/codes';
 import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT } from '@/shared/limits';
 import type { Db, Tx } from '@/shared/db/client';
@@ -36,6 +37,7 @@ const createStationSchema = z.object({
 });
 const updateStationSchema = z.object({
   id: z.number().int(), ...stationFields, sortOrder: z.number('Order must be a whole number').int('Order must be a whole number'),
+  ...versionField,
 });
 
 export function createStation(db: Db, input: unknown, _ctx?: Ctx): Result<{ id: number }> {
@@ -53,15 +55,18 @@ export function createStation(db: Db, input: unknown, _ctx?: Ctx): Result<{ id: 
 
 export function updateStation(
   db: Db,
-  input: { id: number; name: string; capacity: number; isInspection: boolean; description: string; sortOrder: number },
+  input: { id: number; name: string; capacity: number; isInspection: boolean; description: string; sortOrder: number; version?: number },
   _ctx?: Ctx,
 ): Result<void> {
   const bad = invalid(input, updateStationSchema);
   if (bad) return bad;
-  const { id, ...v } = updateStationSchema.parse(input);
+  const { id, version, ...v } = updateStationSchema.parse(input);
   return runCommand(db, (tx) => {
-    if (!tx.select().from(stations).where(eq(stations.id, id)).get()) return err('NOT_FOUND', `Station ${id} not found`);
-    tx.update(stations).set(v).where(eq(stations.id, id)).run();
+    const s = tx.select().from(stations).where(eq(stations.id, id)).get();
+    if (!s) return err('NOT_FOUND', `Station ${id} not found`);
+    const fresh = checkVersion(s.name, s.version, version);
+    if (!fresh.ok) return fresh;
+    tx.update(stations).set({ ...v, version: s.version + 1 }).where(eq(stations.id, id)).run();
     return ok(undefined);
   });
 }
@@ -103,7 +108,7 @@ export function deleteStation(
 
 const productFields = { name: nameSchema, description: description.default('') };
 const createProductSchema = z.object({ code: codeSchema, ...productFields });
-const updateProductSchema = z.object({ id: z.number().int(), ...productFields });
+const updateProductSchema = z.object({ id: z.number().int(), ...productFields, ...versionField });
 
 export function createProduct(
   db: Db, input: { code: string; name: string; description: string }, ctx: Ctx,
@@ -123,14 +128,17 @@ export function createProduct(
 }
 
 export function updateProduct(
-  db: Db, input: { id: number; name: string; description: string }, ctx?: Ctx,
+  db: Db, input: { id: number; name: string; description: string; version?: number }, ctx?: Ctx,
 ): Result<void> {
   const bad = invalid(input, updateProductSchema);
   if (bad) return bad;
-  const { id, ...v } = updateProductSchema.parse(input);
+  const { id, version, ...v } = updateProductSchema.parse(input);
   return runCommand(db, (tx) => {
-    if (!tx.select().from(products).where(eq(products.id, id)).get()) return err('NOT_FOUND', `Product ${id} not found`);
-    tx.update(products).set({ ...v, updatedAt: (ctx?.now ?? new Date()).toISOString() }).where(eq(products.id, id)).run();
+    const p = tx.select().from(products).where(eq(products.id, id)).get();
+    if (!p) return err('NOT_FOUND', `Product ${id} not found`);
+    const fresh = checkVersion(p.name, p.version, version);
+    if (!fresh.ok) return fresh;
+    tx.update(products).set({ ...v, version: p.version + 1, updatedAt: (ctx?.now ?? new Date()).toISOString() }).where(eq(products.id, id)).run();
     return ok(undefined);
   });
 }

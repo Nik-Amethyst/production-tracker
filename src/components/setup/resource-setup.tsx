@@ -57,7 +57,7 @@ export function ResourceSetupPage({ kind }: { kind: ResourceView['kind'] }) {
     actions: (
       <>
         <EntityDialog triggerLabel="Edit" triggerAriaLabel={`Edit ${r.name}`} title={`Edit ${r.name}`}
-          fields={fields(r)} action={saveResourceAction} extra={{ id: r.id }} successMessage={`${r.name} saved`} />
+          fields={fields(r)} action={saveResourceAction} extra={{ id: r.id, version: r.version }} successMessage={`${r.name} saved`} />
         <ArchiveButton name={r.name} active={r.active} action={setResourceActiveAction.bind(null, r.id)} />
         <DeleteButton name={r.name} noun={copy.noun} action={deleteResourceAction.bind(null, r.id)} />
       </>

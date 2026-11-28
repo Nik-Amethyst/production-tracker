@@ -26,6 +26,7 @@ export function toView({ r, unit }: ResourceRow, held = 0): ResourceView {
     uomId: r.uomId, description: r.description, active: r.active,
     onHand, reserved, held: heldQty, available, lowStockThreshold: r.lowStockThreshold,
     isLow: material && r.lowStockThreshold != null && available < r.lowStockThreshold,
+    version: r.version,
   };
 }
 

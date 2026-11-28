@@ -61,7 +61,7 @@ export default function LabourPage() {
     actions: (
       <>
         <EntityDialog triggerLabel="Edit" triggerAriaLabel={`Edit ${r.name}`} title={`Edit ${r.name}`}
-          fields={roleFields(stations, r)} action={saveRoleAction} extra={{ id: r.id }} successMessage={`${r.name} saved`} />
+          fields={roleFields(stations, r)} action={saveRoleAction} extra={{ id: r.id, version: r.version }} successMessage={`${r.name} saved`} />
         <ArchiveButton name={r.name} active={r.active} action={setRoleActiveAction.bind(null, r.id)} />
         <DeleteButton name={r.name} noun="role" action={deleteRoleAction.bind(null, r.id)}
           description={`This permanently deletes the ${r.name} role. It only works while nobody has it; otherwise archive it instead.`} />
@@ -83,7 +83,7 @@ export default function LabourPage() {
       actions: (
         <>
           <EntityDialog triggerLabel="Edit" triggerAriaLabel={`Edit ${p.name}`} title={`Edit ${p.name}`}
-            fields={personFields(roles, p)} action={saveLabourerAction} extra={{ id: p.id }} successMessage={`${p.name} saved`} />
+            fields={personFields(roles, p)} action={saveLabourerAction} extra={{ id: p.id, version: p.version }} successMessage={`${p.name} saved`} />
           <ArchiveButton name={p.name} active={p.active} action={setLabourerActiveAction.bind(null, p.id)} />
           <DeleteButton name={p.name} noun="person" action={deleteLabourerAction.bind(null, p.id)}
             description={`This permanently removes ${p.name}. It only works if they never worked on an order; otherwise archive them instead.`} />

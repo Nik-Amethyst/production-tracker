@@ -65,7 +65,7 @@ export default async function UsersPage() {
     actions: (
       <>
         <EntityDialog permission="users.manage" triggerLabel="Edit" triggerAriaLabel={`Edit ${u.username}`}
-          title={`Edit ${u.username}`} fields={fields(u)} action={saveUserAction} extra={{ id: u.id }}
+          title={`Edit ${u.username}`} fields={fields(u)} action={saveUserAction} extra={{ id: u.id, version: u.version }}
           successMessage={`${u.username} saved`} />
         {u.id !== me.id && (
           <ArchiveButton permission="users.manage" name={u.username} active={u.active}

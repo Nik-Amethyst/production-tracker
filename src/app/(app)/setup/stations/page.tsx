@@ -65,7 +65,7 @@ export default function StationsPage() {
         <>
           <MoveButtons name={s.name} action={moveStationAction.bind(null, s.id)} first={i === 0} last={i === stations.length - 1} />
           <EntityDialog triggerLabel="Edit" triggerAriaLabel={`Edit ${s.name}`} title={`Edit ${s.name}`}
-            fields={fields(s)} action={saveStationAction} extra={{ id: s.id }} successMessage={`${s.name} saved`} />
+            fields={fields(s)} action={saveStationAction} extra={{ id: s.id, version: s.version }} successMessage={`${s.name} saved`} />
           <ArchiveButton name={s.name} active={s.active} action={setStationActiveAction.bind(null, s.id)} />
           <DeleteButton name={s.name} noun="station" action={deleteStationAction.bind(null, s.id)} />
         </>

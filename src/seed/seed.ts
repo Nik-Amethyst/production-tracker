@@ -203,7 +203,7 @@ function wipe(db: Db): void {
  * command still rolls back only itself.
  */
 export function seedDemo(db: Db, now: Date): void {
-  db.transaction(() => seedInTransaction(db, now));
+  db.transaction(() => seedInTransaction(db, now), { behavior: 'immediate' });
 }
 
 function seedInTransaction(db: Db, now: Date): void {

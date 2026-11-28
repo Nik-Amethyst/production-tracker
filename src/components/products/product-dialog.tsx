@@ -21,9 +21,9 @@ export function NewProductDialog() {
   );
 }
 
-export function EditProductDialog({ product }: { product: { id: number; code: string; name: string; description: string } }) {
+export function EditProductDialog({ product }: { product: { id: number; code: string; name: string; description: string; version: number } }) {
   return (
     <EntityDialog triggerLabel="Edit details" triggerAriaLabel={`Edit details of ${product.name}`} title={`Edit details of ${product.name}`}
-      fields={fields(product)} action={saveProductAction} extra={{ id: product.id }} successMessage={`${product.name} saved`} />
+      fields={fields(product)} action={saveProductAction} extra={{ id: product.id, version: product.version }} successMessage={`${product.name} saved`} />
   );
 }

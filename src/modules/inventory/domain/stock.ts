@@ -31,6 +31,8 @@ export type ResourceView = {
   available: number;
   lowStockThreshold: number | null;
   isLow: boolean;
+  /** Edit lock (ADR-33). Optional so tests can build views by hand. */
+  version?: number;
 };
 
 function sumByResource(lines: Line[]): Map<number, number> {

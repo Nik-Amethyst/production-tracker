@@ -1,4 +1,5 @@
-import { integer, real, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { integer, real, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export const uoms = sqliteTable('uoms', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -6,6 +7,8 @@ export const uoms = sqliteTable('uoms', {
   name: text('name').notNull(),
   dimension: text('dimension').notNull(),
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  /** Optimistic lock for edits (ADR-33): an edit names the version it saw; each write bumps it. */
+  version: integer('version').notNull().default(0),
 });
 
 export const uomConversions = sqliteTable('uom_conversions', {
@@ -14,6 +17,8 @@ export const uomConversions = sqliteTable('uom_conversions', {
   toUomId: integer('to_uom_id').notNull().references(() => uoms.id),
   factor: real('factor').notNull(),
   resourceId: integer('resource_id').references(() => resources.id),
+  /** Optimistic lock for edits (ADR-33): an edit names the version it saw; each write bumps it. */
+  version: integer('version').notNull().default(0),
 }, (t) => [unique('uom_conversions_from_to_resource').on(t.fromUomId, t.toUomId, t.resourceId)]);
 
 export const resources = sqliteTable('resources', {
@@ -27,6 +32,8 @@ export const resources = sqliteTable('resources', {
   reserved: real('reserved').notNull().default(0),
   lowStockThreshold: real('low_stock_threshold'),
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  /** Optimistic lock for edits (ADR-33): an edit names the version it saw; each write bumps it. */
+  version: integer('version').notNull().default(0),
 });
 
 export const stockMovements = sqliteTable('stock_movements', {
@@ -58,4 +65,7 @@ export const lotHolds = sqliteTable('lot_holds', {
   heldAt: text('held_at').notNull(),
   releasedBy: text('released_by'),
   releasedAt: text('released_at'),
-});
+}, (t) => [
+  // One current hold per lot, enforced by the database too (ADR-33).
+  uniqueIndex('lot_holds_current_idx').on(t.resourceId, t.lot).where(sql`released_at is null`),
+]);

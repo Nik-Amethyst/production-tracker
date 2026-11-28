@@ -7,6 +7,8 @@ export const labourRoles = sqliteTable('labour_roles', {
   name: text('name').notNull(),
   description: text('description').notNull().default(''),
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  /** Optimistic lock for edits (ADR-33): an edit names the version it saw; each write bumps it. */
+  version: integer('version').notNull().default(0),
 });
 
 /** Role ↔ station, many-to-many: a station can take several roles, a role several stations. */
@@ -28,6 +30,8 @@ export const labourers = sqliteTable(
     name: text('name').notNull(),
     roleId: integer('role_id').notNull().references(() => labourRoles.id),
     active: integer('active', { mode: 'boolean' }).notNull().default(true),
+    /** Optimistic lock for edits (ADR-33). */
+    version: integer('version').notNull().default(0),
   },
   (t) => [index('labourers_role_idx').on(t.roleId)],
 );

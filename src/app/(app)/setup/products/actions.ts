@@ -22,7 +22,7 @@ function run<T>(label: string, command: () => Result<T>, message: string, code?:
       return {
         ok: false, error: r.error.message,
         ...(r.error.field === undefined ? {} : { field: r.error.field }),
-        ...(r.error.code === 'STALE_VERSION' ? { stale: true as const } : {}),
+        ...(r.error.code === 'STALE_VERSION' || r.error.code === 'NOT_FOUND' ? { stale: true as const } : {}),
       };
     }
     revalidatePath('/', 'layout');
@@ -41,8 +41,9 @@ export async function saveProductAction(input: unknown): Promise<ActionResult> {
   const { ctx } = auth;
   if (input.id !== undefined && input.id !== null && input.id !== '') {
     const id = Number(input.id);
-    if (!isId(id)) return bad();
-    return run('updateProduct', () => catalog.updateProduct(getDb(), { id, name: text(input.name), description: text(input.description) }, ctx), 'Product saved');
+    if (!isId(id) || !isId(input.version)) return bad();
+    const version = input.version;
+    return run('updateProduct', () => catalog.updateProduct(getDb(), { id, name: text(input.name), description: text(input.description), version }, ctx), 'Product saved');
   }
   const code = text(input.code).trim().toUpperCase();
   return run('createProduct', () => catalog.createProduct(getDb(), { code: text(input.code), name: text(input.name), description: text(input.description) }, ctx),

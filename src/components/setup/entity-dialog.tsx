@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState, useTransition, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { ActionResult } from '@/app/actions';
 import { Button } from '@/components/ui/button';
@@ -75,6 +76,7 @@ function EntityForm({
   onSuccess?: (res: Extract<ActionResult, { ok: true }>) => void;
 }) {
   const uid = useId();
+  const router = useRouter();
   const id = (name: string) => `${uid}-${name}`;
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -92,6 +94,14 @@ function EntityForm({
         toast.success(successMessage ?? res.message);
         onDone();
         onSuccess?.(res);
+        return;
+      }
+      if (res.stale) {
+        // Someone else saved or deleted this record since the form opened (ADR-33): the form shows
+        // old values, so close it, say why, and re-read the page; reopening shows the latest.
+        toast.error(res.error);
+        onDone();
+        router.refresh();
         return;
       }
       setError({ field: res.field, message: res.error });

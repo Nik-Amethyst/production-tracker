@@ -4,6 +4,7 @@ import { resources, stockMovements, uomConversions, uoms } from './schema';
 import { toUom, type Conversion, type Uom } from './convert';
 import { err, ok, type Result } from '@/shared/result';
 import { runCommand } from '@/shared/db/command';
+import { checkVersion, versionField } from '@/shared/versioned';
 import { codeSchema, nameSchema, uomCodeSchema } from '@/shared/codes';
 import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT } from '@/shared/limits';
 import type { Db, Tx } from '@/shared/db/client';
@@ -46,18 +47,20 @@ export function createUom(db: Db, input: unknown, _ctx?: MasterCtx): Result<{ id
 }
 
 export function updateUom(
-  db: Db, input: { id: number; name: string; dimension: string }, _ctx?: MasterCtx,
+  db: Db, input: { id: number; name: string; dimension: string; version?: number }, _ctx?: MasterCtx,
 ): Result<void> {
-  const bad = invalid(input, uomSchema.omit({ code: true }).extend({ id: z.number() }));
+  const bad = invalid(input, uomSchema.omit({ code: true }).extend({ id: z.number(), ...versionField }));
   if (bad) return bad;
-  const v = z.object({ id: z.number(), name: nameSchema, dimension: z.enum(DIMENSIONS) }).parse(input);
+  const v = z.object({ id: z.number(), name: nameSchema, dimension: z.enum(DIMENSIONS), ...versionField }).parse(input);
   return runCommand(db, (tx) => {
     const u = tx.select().from(uoms).where(eq(uoms.id, v.id)).get();
     if (!u) return err('NOT_FOUND', `Unit ${v.id} not found`);
+    const fresh = checkVersion(`Unit ${u.code}`, u.version, v.version);
+    if (!fresh.ok) return fresh;
     if (u.dimension !== v.dimension && uomUsed(tx, v.id)) {
       return err('INVALID_INPUT', `${u.code} is in use — its dimension cannot change`, 'dimension');
     }
-    tx.update(uoms).set({ name: v.name, dimension: v.dimension }).where(eq(uoms.id, v.id)).run();
+    tx.update(uoms).set({ name: v.name, dimension: v.dimension, version: u.version + 1 }).where(eq(uoms.id, v.id)).run();
     return ok(undefined);
   });
 }
@@ -132,14 +135,17 @@ export function createConversion(db: Db, input: unknown, _ctx?: MasterCtx): Resu
   });
 }
 
-export function updateConversion(db: Db, input: { id: number; factor: number }, _ctx?: MasterCtx): Result<void> {
-  const bad = invalid(input, conversionSchema.pick({ factor: true }).extend({ id: z.number() }));
+export function updateConversion(
+  db: Db, input: { id: number; factor: number; version?: number }, _ctx?: MasterCtx,
+): Result<void> {
+  const bad = invalid(input, conversionSchema.pick({ factor: true }).extend({ id: z.number(), ...versionField }));
   if (bad) return bad;
   return runCommand(db, (tx) => {
-    if (!tx.select().from(uomConversions).where(eq(uomConversions.id, input.id)).get()) {
-      return err('NOT_FOUND', `Conversion ${input.id} not found`);
-    }
-    tx.update(uomConversions).set({ factor: input.factor }).where(eq(uomConversions.id, input.id)).run();
+    const c = tx.select().from(uomConversions).where(eq(uomConversions.id, input.id)).get();
+    if (!c) return err('NOT_FOUND', `Conversion ${input.id} not found`);
+    const fresh = checkVersion('This conversion', c.version, input.version);
+    if (!fresh.ok) return fresh;
+    tx.update(uomConversions).set({ factor: input.factor, version: c.version + 1 }).where(eq(uomConversions.id, input.id)).run();
     return ok(undefined);
   });
 }
@@ -166,7 +172,7 @@ const resourceFields = {
 const createResourceSchema = z.object({
   code: codeSchema, kind: z.enum(['MATERIAL', 'MACHINE'], 'Choose a kind'), ...resourceFields,
 });
-const updateResourceSchema = z.object({ id: z.number().int(), ...resourceFields });
+const updateResourceSchema = z.object({ id: z.number().int(), ...resourceFields, ...versionField });
 
 function checkUom(tx: Tx, uomId: number, current?: number): Result<void> {
   const u = tx.select().from(uoms).where(eq(uoms.id, uomId)).get();
@@ -198,7 +204,7 @@ export function createResource(db: Db, input: unknown, _ctx?: MasterCtx): Result
 
 export function updateResource(
   db: Db,
-  input: { id: number; name: string; uomId: number; description: string; lowStockThreshold: number | null },
+  input: { id: number; name: string; uomId: number; description: string; lowStockThreshold: number | null; version?: number },
   isReferencedElsewhere: (resourceId: number) => boolean,
   _ctx?: MasterCtx,
 ): Result<void> {
@@ -208,6 +214,8 @@ export function updateResource(
   return runCommand(db, (tx) => {
     const r = tx.select().from(resources).where(eq(resources.id, v.id)).get();
     if (!r) return err('NOT_FOUND', `Resource ${v.id} not found`);
+    const fresh = checkVersion(r.name, r.version, v.version);
+    if (!fresh.ok) return fresh;
     const t = thresholdOk(r.kind, v.lowStockThreshold);
     if (!t.ok) return t;
     if (v.uomId !== r.uomId) {
@@ -223,6 +231,7 @@ export function updateResource(
     }
     tx.update(resources).set({
       name: v.name, uomId: v.uomId, description: v.description, lowStockThreshold: v.lowStockThreshold,
+      version: r.version + 1,
     }).where(eq(resources.id, v.id)).run();
     return ok(undefined);
   });

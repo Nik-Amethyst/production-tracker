@@ -13,6 +13,9 @@ export function openDb(dbPath: string): Db {
   const sqlite = new Database(dbPath);
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('foreign_keys = ON');
+  // Another connection writing (a second instance, a script): wait for it instead of failing
+  // at once with SQLITE_BUSY (ADR-33).
+  sqlite.pragma('busy_timeout = 5000');
   return drizzle(sqlite, { schema });
 }
 

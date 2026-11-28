@@ -2,6 +2,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { err, ok, type Result } from '@/shared/result';
 import { runCommand } from '@/shared/db/command';
+import { checkVersion, versionField } from '@/shared/versioned';
 import { codeSchema, nameSchema } from '@/shared/codes';
 import { MAX_TEXT } from '@/shared/limits';
 import type { Db, Tx } from '@/shared/db/client';
@@ -11,7 +12,7 @@ import { labourers, labourRoles, labourRoleStations } from './schema';
 type Reader = Db | Tx;
 
 export type RoleView = {
-  id: number; code: string; name: string; description: string; active: boolean;
+  id: number; code: string; name: string; description: string; active: boolean; version: number;
   /** Stations this role may work at, in board order. */
   stationIds: number[];
   /** People with this role (archived people included). */
@@ -19,7 +20,7 @@ export type RoleView = {
 };
 
 export type LabourView = {
-  id: number; name: string; active: boolean;
+  id: number; name: string; active: boolean; version: number;
   roleId: number; roleCode: string; roleName: string; roleActive: boolean;
   /** Stations the person's role may work at (empty while the role is archived). */
   stationIds: number[];
@@ -61,7 +62,7 @@ export function listLabour(db: Reader, opts: { includeArchived?: boolean } = {})
     .orderBy(asc(labourers.name)).all()
     .filter(({ p }) => opts.includeArchived || p.active)
     .map(({ p, r }) => ({
-      id: p.id, name: p.name, active: p.active, roleId: r.id, roleCode: r.code, roleName: r.name, roleActive: r.active,
+      id: p.id, name: p.name, active: p.active, version: p.version, roleId: r.id, roleCode: r.code, roleName: r.name, roleActive: r.active,
       stationIds: r.active ? links.get(r.id) ?? [] : [],
     }));
 }
@@ -90,7 +91,7 @@ const roleFields = {
   stationIds: stationIdsSchema,
 };
 const createRoleSchema = z.object({ code: codeSchema, ...roleFields });
-const updateRoleSchema = z.object({ id: z.number().int(), ...roleFields });
+const updateRoleSchema = z.object({ id: z.number().int(), ...roleFields, ...versionField });
 
 function checkStations(tx: Tx, ids: number[]): Result<number[]> {
   const known = new Set(listStations(tx, { includeArchived: true }).map((s) => s.id));
@@ -125,16 +126,19 @@ export function createRole(
 }
 
 export function updateRole(
-  db: Db, input: { id: number; name: string; description?: string; stationIds?: number[] },
+  db: Db, input: { id: number; name: string; description?: string; stationIds?: number[]; version?: number },
 ): Result<void> {
   const bad = invalid(input, updateRoleSchema);
   if (bad) return bad;
   const { id, ...v } = updateRoleSchema.parse(input);
   return runCommand(db, (tx) => {
-    if (!tx.select().from(labourRoles).where(eq(labourRoles.id, id)).get()) return err('NOT_FOUND', 'Role not found — it may have been deleted.');
+    const r = tx.select().from(labourRoles).where(eq(labourRoles.id, id)).get();
+    if (!r) return err('NOT_FOUND', 'Role not found — it may have been deleted.');
+    const fresh = checkVersion(r.name, r.version, v.version);
+    if (!fresh.ok) return fresh;
     const stations = checkStations(tx, v.stationIds);
     if (!stations.ok) return stations;
-    tx.update(labourRoles).set({ name: v.name, description: v.description }).where(eq(labourRoles.id, id)).run();
+    tx.update(labourRoles).set({ name: v.name, description: v.description, version: r.version + 1 }).where(eq(labourRoles.id, id)).run();
     setLinks(tx, id, stations.value);
     return ok(undefined);
   });
@@ -164,7 +168,7 @@ export function deleteRole(db: Db, input: { id: number }): Result<void> {
 
 const roleIdSchema = z.number('Choose a role').int('Choose a role').min(1, 'Choose a role');
 const createLabourerSchema = z.object({ name: nameSchema, roleId: roleIdSchema });
-const updateLabourerSchema = z.object({ id: z.number().int(), name: nameSchema, roleId: roleIdSchema });
+const updateLabourerSchema = z.object({ id: z.number().int(), name: nameSchema, roleId: roleIdSchema, ...versionField });
 
 function checkPerson(tx: Tx, name: string, roleId: number, self: number | null, currentRoleId: number | null): Result<void> {
   const clash = tx.select({ id: labourers.id }).from(labourers)
@@ -189,16 +193,18 @@ export function createLabourer(db: Db, input: { name: string; roleId: number }):
 }
 
 /** A change of role applies from the next Start; a step in progress keeps the person on it. */
-export function updateLabourer(db: Db, input: { id: number; name: string; roleId: number }): Result<void> {
+export function updateLabourer(db: Db, input: { id: number; name: string; roleId: number; version?: number }): Result<void> {
   const bad = invalid(input, updateLabourerSchema);
   if (bad) return bad;
-  const { id, ...v } = updateLabourerSchema.parse(input);
+  const { id, version, ...v } = updateLabourerSchema.parse(input);
   return runCommand(db, (tx) => {
     const p = tx.select().from(labourers).where(eq(labourers.id, id)).get();
     if (!p) return err('NOT_FOUND', 'Person not found — they may have been deleted.');
+    const fresh = checkVersion(p.name, p.version, version);
+    if (!fresh.ok) return fresh;
     const c = checkPerson(tx, v.name, v.roleId, id, p.roleId);
     if (!c.ok) return c;
-    tx.update(labourers).set(v).where(eq(labourers.id, id)).run();
+    tx.update(labourers).set({ ...v, version: p.version + 1 }).where(eq(labourers.id, id)).run();
     return ok(undefined);
   });
 }

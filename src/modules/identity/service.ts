@@ -9,11 +9,12 @@ import { logSecurityEvent, type By } from './audit';
 import { err, ok, type Result } from '@/shared/result';
 import { runCommand } from '@/shared/db/command';
 import type { Db, Tx } from '@/shared/db/client';
+import { checkVersion, versionField } from '@/shared/versioned';
 
 export const SESSION_HOURS = 12;
 
 export type SessionUser = { id: number; username: string; name: string; role: Role };
-export type UserView = SessionUser & { active: boolean; createdAt: string; lastSignInAt: string | null };
+export type UserView = SessionUser & { active: boolean; createdAt: string; lastSignInAt: string | null; version: number };
 
 const WRONG = 'Wrong username or password.';
 
@@ -36,6 +37,7 @@ const createSchema = z.object({
 const updateSchema = z.object({
   id: z.number().int(), name: displayNameSchema, role: roleSchema,
   password: z.union([z.literal(''), passwordSchema]).optional(),
+  ...versionField,
 });
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): Result<T> {
@@ -48,7 +50,7 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): Result<T> {
 function toView(u: typeof users.$inferSelect): UserView {
   return {
     id: u.id, username: u.username, name: u.name, role: u.role as Role, active: u.active,
-    createdAt: u.createdAt, lastSignInAt: u.lastSignInAt,
+    createdAt: u.createdAt, lastSignInAt: u.lastSignInAt, version: u.version,
   };
 }
 
@@ -87,7 +89,11 @@ export function signIn(
   clearFailures(username);
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(now.getTime() + SESSION_HOURS * 3_600_000);
-  db.transaction((tx) => {
+  const opened = db.transaction((tx) => {
+    // The password was checked before the write lock: if an admin changed it or deactivated the
+    // user in between (another process), the old password must not open a session (ADR-33).
+    const still = tx.select().from(users).where(eq(users.id, u.id)).get();
+    if (!still || !still.active || still.passwordHash !== u.passwordHash) return false;
     // Housekeeping: expired sessions are useless; drop them rather than keep them forever.
     tx.delete(sessions).where(lte(sessions.expiresAt, now.toISOString())).run();
     tx.insert(sessions).values({
@@ -95,7 +101,12 @@ export function signIn(
     }).run();
     tx.update(users).set({ lastSignInAt: now.toISOString() }).where(eq(users.id, u.id)).run();
     logSecurityEvent(tx, { type: 'SIGN_IN', actor: u.username }, now);
-  });
+    return true;
+  }, { behavior: 'immediate' });
+  if (!opened) {
+    logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: typed, detail: 'changed during sign-in' }, now);
+    return err('INVALID_INPUT', WRONG);
+  }
   const { id, name, role } = toView(u);
   return ok({ token, expiresAt, user: { id, username: u.username, name, role } });
 }
@@ -165,10 +176,12 @@ export function updateUser(db: Db, input: unknown, by?: By, now = new Date()): R
   return runCommand(db, (tx) => {
     const u = tx.select().from(users).where(eq(users.id, v.id)).get();
     if (!u) return err('NOT_FOUND', 'User not found');
+    const fresh = checkVersion(u.username, u.version, v.version);
+    if (!fresh.ok) return fresh;
     if (by?.id === u.id && v.role !== u.role) return err('INVALID_INPUT', SELF, 'role');
     if (v.role !== 'ADMIN' && isLastAdmin(tx, u)) return err('INVALID_INPUT', LAST_ADMIN, 'role');
     const newPassword = v.password ? hashPassword(v.password) : null;
-    tx.update(users).set({ name: v.name, role: v.role, ...(newPassword ? { passwordHash: newPassword } : {}) })
+    tx.update(users).set({ name: v.name, role: v.role, version: u.version + 1, ...(newPassword ? { passwordHash: newPassword } : {}) })
       .where(eq(users.id, v.id)).run();
     if (newPassword || v.role !== u.role) endSessions(tx, v.id);
     const changes = [
@@ -260,5 +273,5 @@ export function ensureDemoUsers(db: Db, now: Date, reset = false): void {
     for (const u of DEMO_USERS) {
       tx.insert(users).values({ ...u, passwordHash: hashPassword(DEMO_PASSWORD), createdAt: now.toISOString() }).run();
     }
-  });
+  }, { behavior: 'immediate' });
 }

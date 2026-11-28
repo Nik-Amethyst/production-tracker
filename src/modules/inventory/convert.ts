@@ -6,6 +6,8 @@ import type { Db, Tx } from '@/shared/db/client';
 
 export type Conversion = {
   id: number; fromUomId: number; toUomId: number; factor: number; resourceId: number | null;
+  /** Edit lock (ADR-33). */
+  version?: number;
 };
 type Reader = Pick<Db, 'select'>;
 
@@ -61,5 +63,7 @@ export function convertibleUoms(db: Db | Tx, resourceId: number) {
 type UomRow = typeof uoms.$inferSelect;
 export type Uom = {
   id: number; code: string; name: string; dimension: 'MASS' | 'VOLUME' | 'COUNT' | 'TIME'; active: boolean;
+  /** Edit lock (ADR-33). */
+  version?: number;
 };
 export const toUom = (u: UomRow): Uom => ({ ...u, dimension: u.dimension as Uom['dimension'] });
