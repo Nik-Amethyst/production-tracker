@@ -114,7 +114,9 @@ failed sign-ins, refused actions and user changes.
    the operation that consumes them, and **Save definition**. Each save raises the product's revision.
    A definition needs at least one BOM material.
 
-Every list has a search box and a **Show archived** toggle. **Archive** hides a record from new
+If someone else saved the record while your edit dialog was open, Save is refused with
+`<name> was changed by someone else since you opened it`, and the page shows their change; open
+it again to edit the latest. Every list has a search box and a **Show archived** toggle. **Archive** hides a record from new
 data and keeps history intact. **Delete** works only if nothing references the record; otherwise
 it says `<name> is in use — archive it instead.`
 
@@ -223,8 +225,10 @@ tests/            unit, integration and e2e tests
 
 - [One-page summary](docs/SUMMARY.md) ([PDF](docs/SUMMARY.pdf)): requirements, functional
   specification, design, user manual. Regenerate the PDF with `npm run docs:summary`.
-- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-32.
+- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-33.
 - [Security review](docs/SECURITY.md): the app against the OWASP Top 10:2025.
+- [Concurrency review](docs/CONCURRENCY.md): what happens when two users act on the same thing,
+  every write path and its guard, and the multi-process race test.
 - [Research note](docs/RESEARCH.md): how implant makers trace material, and what this app does
   and does not cover.
 - [AI usage](docs/AI_USAGE.md): how AI tools were used, what the human decided, how output was

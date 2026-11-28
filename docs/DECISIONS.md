@@ -10,7 +10,8 @@ shortage and lot traceability (see `docs/RESEARCH.md`). ADR-30 adds sign-in and 
 [users and roles spec](superpowers/specs/2026-11-27-users-and-roles-design.md)) and supersedes
 ADR-7. ADR-31 records the OWASP Top 10:2025 review (see `docs/SECURITY.md`). ADR-32 turns labour
 into people with roles (see the [labour spec](superpowers/specs/2026-11-28-labour-design.md)) and
-supersedes the labour half of ADR-5.
+supersedes the labour half of ADR-5. ADR-33 records the two-users concurrency review (see
+`docs/CONCURRENCY.md`) and supersedes the last-write-wins half of ADR-24.
 
 Each record states the context, the decision, the alternatives considered, the consequences, and
 the condition under which we would revisit it.
@@ -40,7 +41,7 @@ the condition under which we would revisit it.
 | [21](#adr-21-receipts-are-the-only-stock-inflow) | Receipts are the only stock inflow | Accepted |
 | [22](#adr-22-archive-vs-delete-for-master-data) | Archive vs delete for master data | Accepted |
 | [23](#adr-23-unit-conversions-one-hop-material-specific-first) | Unit conversions: one hop, material-specific first | Accepted |
-| [24](#adr-24-last-write-wins-for-master-data-and-a-disposable-demo-database) | Last-write-wins for master data; disposable demo database | Accepted |
+| [24](#adr-24-last-write-wins-for-master-data-and-a-disposable-demo-database) | Last-write-wins for master data; disposable demo database | Last-write-wins superseded by ADR-33 |
 | [25](#adr-25-material-shortage-warns-on-create-and-is-a-live-order-status) | Material shortage warns on create and is a live order status | Accepted |
 | [26](#adr-26-lot-genealogy-consume-oldest-lot-first-trace-both-ways) | Lot genealogy: consume oldest lot first, trace both ways | Accepted |
 | [27](#adr-27-lot-holds-held-stock-is-on-hand-but-not-available) | Lot holds: held stock is on hand but not available | Accepted |
@@ -49,6 +50,7 @@ the condition under which we would revisit it.
 | [30](#adr-30-sign-in-with-roles-checked-on-the-server) | Sign-in with roles checked on the server | Accepted |
 | [31](#adr-31-owasp-top-10-hardening-csp-throttle-security-log) | OWASP Top 10 hardening: CSP, throttle, security log | Accepted |
 | [32](#adr-32-labour-is-people-with-a-role-start-names-who-does-the-step) | Labour is people with a role; Start names who does the step | Accepted |
+| [33](#adr-33-two-users-at-once-immediate-transactions-and-versioned-master-data) | Two users at once: immediate transactions and versioned master data | Accepted |
 
 ---
 
@@ -833,3 +835,38 @@ Old labour hour movements are deleted by the migration.
 
 **When we'd revisit.** Shifts or rosters (free also depends on who is on shift), skill levels,
 labour cost, or machines tracked as individual units.
+
+## ADR-33 Two users at once: immediate transactions and versioned master data
+
+**Context.** Orders, product definitions and receipts already refused a stale write (a version or
+revision). Master data did not: two people editing the same station, material or user both saw
+"Saved", and the second silently undid the first (ADR-24 accepted this before there were users).
+A test with four processes on one database file showed a second problem: 356 of 600 commands
+failed with `SQLITE_BUSY` or `SQLITE_BUSY_SNAPSHOT`, because transactions began deferred and the
+connection did not wait for a lock. Full review: `docs/CONCURRENCY.md`.
+
+**Decision.**
+- **Commands begin `IMMEDIATE`** and connections wait up to 5 s for the lock (`busy_timeout`).
+  What a command checks (version, capacity, stock, who is free) is still true when it writes.
+- **Master data carries a version** (units, conversions, materials and machines, stations, product
+  header, labour roles, people, users). Edit dialogs send the version they were opened on; a stale
+  or deleted record is refused, the dialog closes with "… was changed by someone else since you
+  opened it — refreshed. Open it again to see the latest." and the page re-reads. Server actions
+  refuse an edit without a version; internal callers (reordering, the seed) may omit it.
+- **Station reorder** is one transaction. **One current hold per lot** is also a partial unique
+  index. **Sign-in** re-reads the user inside its transaction, so a password reset or
+  deactivation that commits while the password is being checked wins.
+- **A multi-process race test** (`tests/integration/races.test.ts`) stays in the suite: it fails
+  if any collision throws or breaks an invariant.
+
+**Alternatives.** Last-write-wins with an audit log (the overwrite still happens; the log only
+explains it). Merging non-overlapping field changes (more code, and surprising when it guesses
+wrong). Pessimistic locks while a dialog is open (stale locks when a tab is closed). `EXCLUSIVE`
+transactions (also blocks readers in rollback mode; in WAL `IMMEDIATE` is enough).
+
+**Consequences.** The second editor has to reopen and redo their change; for master data this is
+rare and better than a silent loss. Reordering stations bumps their versions, so an edit dialog
+open during a reorder is refused once. Writers queue behind each other, which SQLite did anyway.
+
+**When we'd revisit.** Several instances under real load (Postgres, row locks), or users who need
+to see who changed a record and when (an audit log of master-data edits).

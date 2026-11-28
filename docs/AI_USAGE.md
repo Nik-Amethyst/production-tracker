@@ -62,8 +62,8 @@ the human delegated technical choices such as exact styling, seed data and folde
 
 ## How the output was checked
 
-- **Tests first** for domain rules and services. At the time of writing: 418 Vitest unit and
-  integration tests and 107 Playwright end-to-end tests, all passing locally.
+- **Tests first** for domain rules and services. At the time of writing: 431 Vitest unit and
+  integration tests and 110 Playwright end-to-end tests, all passing locally.
 - **The stock invariant.** Integration tests assert after each scenario that cached balances equal
   the sum of the ledger and that `reserved ≤ onHand`, including contention between two orders.
 - **Per-task review** by a reviewer that had not written the code.
@@ -106,7 +106,7 @@ ADR-19 to ADR-24 record them).
   opening stock, and moving one demo order's history by a day so a receipt precedes its use). The
   whole-branch review and one fix wave ran before this documentation task, so the docs describe
   the final code.
-- **Checked by.** 418 Vitest unit and integration tests and 107 Playwright end-to-end tests, all
+- **Checked by.** 431 Vitest unit and integration tests and 110 Playwright end-to-end tests, all
   passing locally, plus screenshots read by the orchestrator.
 
 ### What review caught this round
@@ -148,6 +148,9 @@ ADR-19 to ADR-24 record them).
   Start dialog that asks who (ADR-32), and asked not to be consulted for 8 hours. The calls the AI
   made (a new module, one role per person, machines not modelled as units, deleting old labour hour
   movements in the migration) are listed in the labour spec for review.
+- **Concurrency checked by one machine.** The race test runs 4 processes on one laptop; it proves
+  the design refuses collisions cleanly, not how the app behaves under real multi-site load
+  (`docs/CONCURRENCY.md`).
 - **Second-round design not approved line by line.** The master-data design was the orchestrator's
   call ("just dive in"). A parked minor finding is a cosmetic " (archived)" suffix in one
   editor message.
