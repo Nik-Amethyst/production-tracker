@@ -1,7 +1,7 @@
 import { err, ok, type Result } from '@/shared/result';
 import { roundQty } from '@/shared/qty';
 
-export type ResourceKind = 'MATERIAL' | 'MACHINE' | 'LABOUR';
+export type ResourceKind = 'MATERIAL' | 'MACHINE';
 export type Line = { resourceId: number; quantity: number };
 export type MovementRef = {
   orderId: number;

@@ -30,7 +30,7 @@ export default async function EditDefinitionPage({ params }: { params: Promise<{
   const stations: EditorOption[] = listStations(db, { includeArchived: true })
     .filter((s) => s.active || usedStations.has(s.id))
     .map((s) => ({ id: s.id, label: s.active ? s.name : `${s.name} (archived)`, name: s.name }));
-  const pick = (kinds: ('MATERIAL' | 'MACHINE' | 'LABOUR')[]): EditorOption[] => listResources(db, { includeArchived: true })
+  const pick = (kinds: ('MATERIAL' | 'MACHINE')[]): EditorOption[] => listResources(db, { includeArchived: true })
     .filter((r) => kinds.includes(r.kind) && (r.active || usedResources.has(r.id)))
     .map((r) => ({ id: r.id, label: `${r.name}${r.active ? '' : ' (archived)'}`, name: r.name, unit: r.unit }));
 
@@ -43,7 +43,7 @@ export default async function EditDefinitionPage({ params }: { params: Promise<{
       </Link>
       <PageHeader title="Edit definition" description={p.revision === 0 ? `${p.name} · no definition yet. Add its operations and materials, then save.` : `${p.name} · revision ${p.revision}. Changes apply to new orders only.`} />
       <DefinitionEditor key={p.revision} productId={p.id} code={p.code} revision={p.revision}
-        stations={stations} equipment={pick(['MACHINE', 'LABOUR'])} materials={pick(['MATERIAL'])}
+        stations={stations} equipment={pick(['MACHINE'])} materials={pick(['MATERIAL'])}
         initial={{
           operations: p.operations.map((o) => ({
             stationId: o.stationId, instructions: o.instructions,

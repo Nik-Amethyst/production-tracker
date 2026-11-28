@@ -1,12 +1,9 @@
 'use client';
 
-import { useId, useTransition } from 'react';
+import { useId } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { ArrowUp, RotateCcw } from 'lucide-react';
-import { toast } from 'sonner';
-import { startStepAction } from '@/app/actions';
-import type { OrderCard } from '@/modules/production';
+import { ArrowUp, RotateCcw, UserRound } from 'lucide-react';
+import type { LabourOption, OrderCard, StepDef } from '@/modules/production';
 
 import { formatDate } from '@/shared/format';
 import { Badge } from '@/components/ui/badge';
@@ -15,6 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { CompleteDialog, type ResourceRef } from './complete-dialog';
 import { MaterialShortBadge } from './material-short-badge';
+import { StartDialog } from './start-dialog';
 import { useCan } from './permissions';
 
 export type OrderCardProps = {
@@ -24,13 +22,15 @@ export type OrderCardProps = {
    */
   order: OrderCard;
   resources: ResourceRef[];
+  /** Every active person, for the Start dialog (ADR-32). */
+  labour: LabourOption[];
   /** Column state, for the Start button. */
   atCapacity: boolean;
   inProgressCount: number;
 };
 
 /** One order on the board: who it is, how urgent, and the one thing to do next. */
-export function OrderCardView({ order, resources, atCapacity, inProgressCount }: OrderCardProps) {
+export function OrderCardView({ order, resources, labour, atCapacity, inProgressCount }: OrderCardProps) {
   const step = order.operation;
   const mayAct = useCan(step?.isInspection ? 'inspection.decide' : 'steps.run');
   if (!step) return null;
@@ -74,6 +74,13 @@ export function OrderCardView({ order, resources, atCapacity, inProgressCount }:
         )}
       </p>
 
+      {order.labour && (
+        <p className="flex items-center gap-1.5 text-[0.8125rem]" data-testid="labour">
+          <UserRound aria-hidden className="size-3.5 text-muted-foreground" />
+          <span className="sr-only">Worked on by </span>{order.labour.name}
+        </p>
+      )}
+
       {(order.reworkCount > 0 || order.shortages.length > 0) && (
         <div className="flex flex-wrap gap-1.5">
           {order.shortages.length > 0 && <MaterialShortBadge />}
@@ -89,7 +96,7 @@ export function OrderCardView({ order, resources, atCapacity, inProgressCount }:
       {/* Inspection steps belong to QA, the rest to operators (ADR-30). Others see the card only. */}
       {mayAct && <div className="mt-1.5 flex gap-2 *:flex-1">
         {order.stage === 'WAITING' ? (
-          <StartButton order={order} stepName={step.name} capacity={step.capacity}
+          <StartButton order={order} step={step} resources={resources} labour={labour}
             atCapacity={atCapacity} inProgressCount={inProgressCount} />
         ) : step.isInspection ? (
           <>
@@ -104,28 +111,16 @@ export function OrderCardView({ order, resources, atCapacity, inProgressCount }:
   );
 }
 
+/** Start, or why not: a full station disables it; otherwise the dialog asks who does the step. */
 export function StartButton({
-  order, stepName, capacity, atCapacity, inProgressCount,
-}: { order: OrderCard; stepName: string; capacity: number; atCapacity: boolean; inProgressCount: number }) {
-  const router = useRouter();
+  order, step, resources, labour, atCapacity, inProgressCount,
+}: {
+  order: OrderCard; step: StepDef; resources: ResourceRef[]; labour: LabourOption[];
+  atCapacity: boolean; inProgressCount: number;
+}) {
   const reasonId = useId();
-  const [pending, startTransition] = useTransition();
-
-  function start() {
-    startTransition(async () => {
-      const res = await startStepAction(order.id, order.version);
-      if (res.ok) {
-        toast.success(res.message);
-        return;
-      }
-      // Usually someone else got there first ("This order changed — refreshed."): re-read the board.
-      toast.error(res.error);
-      router.refresh();
-    });
-  }
-
   if (atCapacity) {
-    const reason = `${stepName} is at capacity (${inProgressCount}/${capacity})`;
+    const reason = `${step.name} is at capacity (${inProgressCount}/${step.capacity})`;
     // A disabled button gets no pointer or focus events, so the tooltip hangs off a focusable wrapper.
     return (
       <Tooltip>
@@ -141,10 +136,5 @@ export function StartButton({
       </Tooltip>
     );
   }
-
-  return (
-    <Button size="sm" onClick={start} disabled={pending} aria-label={`Start ${order.code}`}>
-      {pending ? 'Starting…' : 'Start'}
-    </Button>
-  );
+  return <StartDialog order={order} step={step} resources={resources} labour={labour} />;
 }

@@ -22,7 +22,7 @@ beforeEach(() => {
   const u = seedUoms(db);
   db.insert(resources).values([
     { code: 'POWDER', name: 'Powder', kind: 'MATERIAL', uomId: u.kg, lowStockThreshold: 2 },
-    { code: 'TECH', name: 'Technician', kind: 'LABOUR', uomId: u.h },
+    { code: 'CNC', name: 'CNC machine', kind: 'MACHINE', uomId: u.h },
   ]).run();
 });
 
@@ -97,7 +97,7 @@ describe('reserve / consume', () => {
     expect(powder().reserved).toBe(0);
     assertStockReconciles(db);
   });
-  it('consume writes labour CONSUME without touching stock', () => {
+  it('consume writes machine CONSUME without touching stock', () => {
     runCommand(db, (tx) => { consume(tx, [], [{ resourceId: 2, quantity: 3 }], ref); return ok(undefined); });
     expect(moves().map((m) => [m.type, m.quantity])).toEqual([['CONSUME', 3]]);
     expect(db.select().from(resources).where(eq(resources.id, 2)).get()!.onHand).toBe(0);
@@ -181,7 +181,7 @@ describe('queries', () => {
   it('lists, flags low stock, and shows ledger newest first', () => {
     recv(P, 1);
     recv(P, 0.5, '2026-03-11T10:00:00.000Z', 'L1');
-    expect(listResources(db).map((r) => r.code)).toEqual(['POWDER', 'TECH']);
+    expect(listResources(db).map((r) => r.code)).toEqual(['POWDER', 'CNC']);
     expect(getLowStock(db).map((r) => r.code)).toEqual(['POWDER']);
     const l = getResourceLedger(db, P);
     expect(l.map((m) => m.quantity)).toEqual([0.5, 1]);
@@ -298,7 +298,7 @@ describe('lots (ADR-26)', () => {
     expect(getOrderLots(db, 1).map((u) => [u.resourceCode, u.lot, u.quantity])).toEqual([['POWDER', 'A', 1], ['POWDER', 'B', 0.5]]);
   });
 
-  it('ignores machines and labour', () => {
+  it('ignores machines', () => {
     recv(P, 1, day(1), 'A');
     runCommand(db, (tx) => consume(tx, [], [{ resourceId: 2, quantity: 3 }], ref));
     expect(getOrderLots(db, 1)).toEqual([]);
@@ -377,8 +377,8 @@ describe('lot holds (ADR-27)', () => {
     expect(!noReason.ok && noReason.error.field).toBe('reason');
     const noLot = holdLot(db, { resourceId: P, lot: 'Z', reason: 'x' }, hctx);
     expect(!noLot.ok && noLot.error.message).toBe('Powder has no lot Z');
-    const labour = holdLot(db, { resourceId: 2, lot: 'A', reason: 'x' }, hctx);
-    expect(!labour.ok && labour.error.message).toBe('Technician has no lots');
+    const machine = holdLot(db, { resourceId: 2, lot: 'A', reason: 'x' }, hctx);
+    expect(!machine.ok && machine.error.message).toBe('CNC machine has no lots');
     holdLot(db, { resourceId: P, lot: 'A', reason: 'x' }, hctx);
     const twice = holdLot(db, { resourceId: P, lot: 'A', reason: 'x' }, hctx);
     expect(!twice.ok && twice.error.message).toBe('Lot A of Powder is already on hold');

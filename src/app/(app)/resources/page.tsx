@@ -11,7 +11,7 @@ export const metadata = { title: 'Stock' };
 
 const th = 'px-3 py-2 font-normal';
 const link = 'rounded-sm font-medium underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30';
-const KIND: Record<string, string> = { MACHINE: 'Machine', LABOUR: 'Labour', MATERIAL: 'Material' };
+const KIND: Record<string, string> = { MACHINE: 'Machine', MATERIAL: 'Material' };
 
 export default function ResourcesPage() {
   const db = getDb();
@@ -68,9 +68,9 @@ export default function ResourcesPage() {
         </section>
 
         <section aria-labelledby="other-h" className="grid gap-3">
-          <h2 id="other-h" className="text-base font-semibold">Machines &amp; labour</h2>
+          <h2 id="other-h" className="text-base font-semibold">Machines</h2>
           <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
-            <table aria-label="Machines and labour" className="w-full min-w-[40rem] text-sm tabular-nums">
+            <table aria-label="Machines" className="w-full min-w-[40rem] text-sm tabular-nums">
               <thead className="border-b border-border text-xs text-muted-foreground">
                 <tr>
                   <th scope="col" className={cn(th, 'text-left')}>Name</th>

@@ -13,10 +13,9 @@ import { SetupTable, type SetupColumn, type SetupRow } from './setup-table';
 const COPY = {
   MATERIAL: { title: 'Materials', noun: 'material', one: 'material', description: 'What the steps consume from stock. Each has a unit and an optional minimum level.' },
   MACHINE: { title: 'Machines', noun: 'machine', one: 'machine', description: 'Equipment the steps book time on.' },
-  LABOUR: { title: 'Labour', noun: 'labour type', one: 'labour type', description: 'Kinds of work the steps book time for.' },
 } as const;
 
-/** The Materials, Machines and Labour setup pages are one page with a different kind. */
+/** The Materials and Machines setup pages are one page with a different kind. */
 export function ResourceSetupPage({ kind }: { kind: ResourceView['kind'] }) {
   const db = getDb();
   const copy = COPY[kind];

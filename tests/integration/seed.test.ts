@@ -5,8 +5,9 @@ import { assertStockReconciles, createTestDb } from '../helpers/db';
 import { bootstrap, getSeededAt, insertDefinitions, isEmpty, seedDemo } from '@/seed/seed';
 import { sql } from 'drizzle-orm';
 import {
-  cancelOrder, createOrder, getBoard, getKpis, getOrderProgress, listOrders, startStep,
+  cancelOrder, createOrder, getBoard, getKpis, getLabourOptions, getOrderProgress, listOrders, startStep,
 } from '@/modules/production';
+import { listLabour, listRoles } from '@/modules/workforce';
 import { eventsOfType, timeline } from '@/modules/traceability';
 import { getResourceByCode, getLowStock, listResources } from '@/modules/inventory';
 import { getReceiptByCode, listReceipts } from '@/modules/purchasing';
@@ -54,6 +55,20 @@ describe('seedDemo end state', () => {
     const releases = db.select().from(stockMovements).all()
       .filter((m) => m.orderId === c.id && m.type === 'RELEASE');
     expect(releases.length).toBeGreaterThan(0);
+  });
+
+  it('puts a different named person on every step in progress, and someone free for each waiting order (ADR-32)', () => {
+    const active = listOrders(db, { status: 'ACTIVE' }, now);
+    const working = active.filter((o) => o.stage === 'IN_PROGRESS');
+    expect(working.every((o) => o.labour !== null)).toBe(true);
+    expect(new Set(working.map((o) => o.labour!.id)).size).toBe(working.length);
+    const free = getLabourOptions(db).filter((l) => l.busyOn === null);
+    for (const o of active.filter((x) => x.stage === 'WAITING')) {
+      expect(free.some((l) => l.stationIds.includes(o.stepId!)), `someone free for ${o.code}`).toBe(true);
+    }
+    expect(listRoles(db).map((r) => r.code).sort()).toEqual(['ENG', 'MACH', 'QA', 'TECH']);
+    expect(listLabour(db)).toHaveLength(12);
+    expect(eventsOfType(db, working[0].id, 'STARTED').at(-1)!.payload.labourName).toBe(working[0].labour!.name);
   });
 
   it('fills 3D Printing to 2/2 with at least one waiting', () => {
@@ -184,7 +199,7 @@ describe('seedDemo idempotence and bootstrap', () => {
     seedDemo(db, now);
     const newIds = db.select({ id: orders.id }).from(orders).all().map((r) => r.id);
     expect(Math.min(...newIds)).toBeGreaterThan(Math.max(...oldIds));
-    const stale = startStep(db, { orderId: oldIds[oldIds.length - 1], version: 0 }, { actor: 'x', now });
+    const stale = startStep(db, { orderId: oldIds[oldIds.length - 1], version: 0, labourId: 1 }, { actor: 'x', now });
     expect(!stale.ok && stale.error.code).toBe('NOT_FOUND');
   });
 
@@ -223,7 +238,7 @@ describe('seedDemo idempotence and bootstrap', () => {
     const ord = listOrders(db, {}, now).find((o) => o.status === 'ACTIVE')!;
     const before = counts(db);
     db.transaction(() => {
-      const r = startStep(db, { orderId: ord.id, version: ord.version + 99 }, { actor: 'x', now });
+      const r = startStep(db, { orderId: ord.id, version: ord.version + 99, labourId: 1 }, { actor: 'x', now });
       expect(!r.ok && r.error.code).toBe('STALE_VERSION');
       const c = createOrder(db, {
         productId: getProductByCode(db, 'SPINE')!.id, caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-31',

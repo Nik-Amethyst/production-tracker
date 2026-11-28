@@ -247,7 +247,7 @@ describe('validation', () => {
   it('rejects unknown and non-material resources', () => {
     expect(code(make({ lines: [{ resourceId: 999, quantity: 1, uomId: uom.kg, lot: '' }] }))).toBe('NOT_FOUND');
     const tech = must(createResource(db, {
-      code: 'TECH', name: 'Tech', kind: 'LABOUR', uomId: uom.pcs, description: '', lowStockThreshold: null,
+      code: 'CNC', name: 'CNC', kind: 'MACHINE', uomId: uom.pcs, description: '', lowStockThreshold: null,
     }, ctx)).id;
     expect(code(make({ lines: [{ resourceId: tech, quantity: 1, uomId: uom.pcs, lot: '' }] }))).toBe('INVALID_INPUT');
   });

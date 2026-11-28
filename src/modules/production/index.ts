@@ -6,9 +6,9 @@ export {
 export { isLate, isAtRisk, compareForColumn } from './domain/status';
 export type { RouteStep } from './route';
 export type { Shortage } from './domain/shortage';
-export type { StepInfo, StationInfo, RouteRef, OrderCard, BoardColumn, OrderFilter } from './queries';
+export type { StepInfo, StationInfo, RouteRef, OrderCard, BoardColumn, OrderFilter, LabourOption } from './queries';
 export {
   getBoard, getOrderByCode, getOrderProgress, getOrderRoute, listOrders, getKpis, getWip, checkOrderMaterials,
-  isAtInspection,
+  isAtInspection, getLabourOptions,
 } from './queries';
-export { isStationUsed, isResourceUsed, isProductUsed } from './service';
+export { isStationUsed, isResourceUsed, isProductUsed, busyOn, isLabourerUsed } from './service';

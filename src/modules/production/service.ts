@@ -10,8 +10,9 @@ import {
   consume, getResourcesByIds, hasMovementsForStep, release, reserve,
   type Line, type MovementRef, type ResourceView,
 } from '@/modules/inventory';
-import { hasEventsForStep, record, type EventType, type NewEvent } from '@/modules/traceability';
+import { hasEventsForLabourer, hasEventsForStep, record, type EventType, type NewEvent } from '@/modules/traceability';
 import { listStations, orderability } from '@/modules/catalog';
+import { getLabourer } from '@/modules/workforce';
 import { orderOperationLines, orderOperations, orders } from './schema';
 import { loadRoute } from './route';
 import { findShortages, formatShortages, type Shortage } from './domain/shortage';
@@ -91,7 +92,7 @@ const at = (step: StepDef) => ({ currentOperationId: step.id, currentStepId: ste
 /** Optimistic-locked update; 0 rows changed → STALE_VERSION (rolls back the command). */
 function saveOrder(
   tx: Tx, order: OrderState, ctx: Ctx,
-  patch: Partial<Pick<OrderRow, 'status' | 'currentStepId' | 'currentOperationId' | 'stage' | 'reworkCount'>>,
+  patch: Partial<Pick<OrderRow, 'status' | 'currentStepId' | 'currentOperationId' | 'stage' | 'reworkCount' | 'labourId'>>,
 ): Result<void> {
   const res = tx.update(orders)
     .set({ ...patch, version: order.version + 1, updatedAt: ctx.now.toISOString() })
@@ -241,7 +242,43 @@ export function createOrder(db: Db, input: unknown, ctx: Ctx): Result<{ id: numb
   });
 }
 
-export function startStep(db: Db, input: { orderId: number; version: number }, ctx: Ctx): Result<{ code: string }> {
+/** The order a person is working on now (ACTIVE, IN_PROGRESS), or null when they are free. */
+export function busyOn(db: Db | Tx, labourerId: number): string | null {
+  return db.select({ code: orders.code }).from(orders).where(and(
+    eq(orders.labourId, labourerId), eq(orders.status, 'ACTIVE'), eq(orders.stage, 'IN_PROGRESS'),
+  )).get()?.code ?? null;
+}
+
+/** Has this person ever been put on a step (now or in history)? Then they are archived, not deleted. */
+export function isLabourerUsed(db: Db | Tx, labourerId: number): boolean {
+  return !!db.select({ id: orders.id }).from(orders).where(eq(orders.labourId, labourerId)).get()
+    || hasEventsForLabourer(db, labourerId);
+}
+
+const CHOOSE_LABOUR = 'Choose who does this step';
+
+/**
+ * Who may take this step (ADR-32): an active person, whose active role works at the step's
+ * station, who is not on another step. Checked inside the Start transaction.
+ */
+function checkLabour(tx: Tx, labourId: unknown, step: StepDef): Result<{ id: number; name: string; role: string }> {
+  if (!Number.isSafeInteger(labourId) || (labourId as number) < 1) return err('INVALID_INPUT', CHOOSE_LABOUR, 'labourId');
+  const p = getLabourer(tx, labourId as number);
+  const gone = (why: string) => err('LABOUR_UNAVAILABLE', why, 'labourId');
+  if (!p) return gone('That person is no longer on the list — choose someone else.');
+  if (!p.active) return gone(`${p.name} is archived — choose someone else.`);
+  if (!p.stationIds.includes(step.stationId)) return gone(`${p.name} (${p.roleName}) cannot work at ${step.name} — choose someone else.`);
+  const on = busyOn(tx, p.id);
+  if (on) return gone(`${p.name} is already working on ${on} — choose someone else.`);
+  return ok({ id: p.id, name: p.name, role: p.roleName });
+}
+
+const isUniqueViolation = (e: unknown) =>
+  typeof e === 'object' && e !== null && (e as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE';
+
+export function startStep(
+  db: Db, input: { orderId: number; version: number; labourId: number }, ctx: Ctx,
+): Result<{ code: string; labour: string }> {
   return runCommand(db, (tx) => {
     const l = load(tx, input.orderId, input.version);
     if (!l.ok) return l;
@@ -253,12 +290,21 @@ export function startStep(db: Db, input: { orderId: number; version: number }, c
     )).all();
     const d = decideStart(order, step, n);
     if (!d.ok) return d;
+    const who = checkLabour(tx, input.labourId, step);
+    if (!who.ok) return who;
     const reserved = reserve(tx, materialReservation(tx, step, order.quantity), refOf(order, step, ctx));
     if (!reserved.ok) return reserved;
-    record(tx, [event(order, 'STARTED', step, ctx)]);
-    const saved = saveOrder(tx, order, ctx, { stage: 'IN_PROGRESS' });
+    record(tx, [event(order, 'STARTED', step, ctx, { labourId: who.value.id, labourName: who.value.name, labourRole: who.value.role })]);
+    let saved: Result<void>;
+    try {
+      saved = saveOrder(tx, order, ctx, { stage: 'IN_PROGRESS', labourId: who.value.id });
+    } catch (e) {
+      // The partial unique index (one person, one step) caught what the check above could not see.
+      if (isUniqueViolation(e)) return err('LABOUR_UNAVAILABLE', `${who.value.name} is already working on another order — choose someone else.`, 'labourId');
+      throw e;
+    }
     if (!saved.ok) return saved;
-    return ok({ code: order.code });
+    return ok({ code: order.code, labour: who.value.name });
   });
 }
 
@@ -279,8 +325,8 @@ export function completeStep(
     record(tx, events);
     const next = 'nextStepId' in d.value ? all.find((s) => s.id === (d.value as { nextStepId: number }).nextStepId)! : null;
     const saved = saveOrder(tx, order, ctx, next
-      ? { ...at(next), stage: 'WAITING' }
-      : { status: 'COMPLETED', currentStepId: null, currentOperationId: null, stage: null });
+      ? { ...at(next), stage: 'WAITING', labourId: null }
+      : { status: 'COMPLETED', currentStepId: null, currentOperationId: null, stage: null, labourId: null });
     if (!saved.ok) return saved;
     return ok({ code: order.code, finished });
   });
@@ -309,7 +355,7 @@ export function failInspection(
       }),
     ]);
     const saved = saveOrder(tx, order, ctx, {
-      ...at(target), stage: 'WAITING', reworkCount: order.reworkCount + 1,
+      ...at(target), stage: 'WAITING', reworkCount: order.reworkCount + 1, labourId: null,
     });
     if (!saved.ok) return saved;
     return ok({ code: order.code });
@@ -333,7 +379,7 @@ export function cancelOrder(
       release(tx, released, refOf(order, step, ctx));
     }
     record(tx, [event(order, 'CANCELLED', step ?? null, ctx, { reason, releasedReservation: released })]);
-    const saved = saveOrder(tx, order, ctx, { status: 'CANCELLED', stage: null });
+    const saved = saveOrder(tx, order, ctx, { status: 'CANCELLED', stage: null, labourId: null });
     if (!saved.ok) return saved;
     return ok({ code: order.code });
   });

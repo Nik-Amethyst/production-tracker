@@ -164,7 +164,7 @@ const resourceFields = {
   lowStockThreshold: threshold,
 };
 const createResourceSchema = z.object({
-  code: codeSchema, kind: z.enum(['MATERIAL', 'MACHINE', 'LABOUR'], 'Choose a kind'), ...resourceFields,
+  code: codeSchema, kind: z.enum(['MATERIAL', 'MACHINE'], 'Choose a kind'), ...resourceFields,
 });
 const updateResourceSchema = z.object({ id: z.number().int(), ...resourceFields });
 

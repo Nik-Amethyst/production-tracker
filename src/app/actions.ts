@@ -85,10 +85,11 @@ export async function createOrderAction(input: unknown): Promise<ActionResult> {
     }));
 }
 
-export async function startStepAction(orderId: number, version: number): Promise<ActionResult> {
+/** Start the order's current step with the person doing it (ADR-32). */
+export async function startStepAction(orderId: number, version: number, labourId: number): Promise<ActionResult> {
   return badIds(orderId, version) ?? as(stepPermission(orderId), (user) => run('startStep',
-    () => startStep(getDb(), { orderId, version }, ctx(user)),
-    ({ code }) => ({ message: `${code} started`, code })));
+    () => startStep(getDb(), { orderId, version, labourId }, ctx(user)),
+    ({ code, labour }) => ({ message: `${code} started — ${labour}`, code })));
 }
 
 export async function completeStepAction(

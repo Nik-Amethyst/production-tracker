@@ -32,7 +32,7 @@ beforeEach(() => {
   res = {};
   for (const [c, name, kind, u] of [
     ['ARGON', 'Argon gas', 'MATERIAL', 'm³'], ['PACK', 'Sterile packaging kit', 'MATERIAL', 'kit'],
-    ['TI64', 'Ti powder', 'MATERIAL', 'kg'], ['TECH', 'Technician', 'LABOUR', 'h'],
+    ['TI64', 'Ti powder', 'MATERIAL', 'kg'], ['CNC', 'CNC machine', 'MACHINE', 'h'],
   ]) {
     res[c] = must(createResource(db, {
       code: c, name, kind, uomId: uom[u], description: '', lowStockThreshold: kind === 'MATERIAL' ? 1 : null,
@@ -121,7 +121,7 @@ describe('codes', () => {
   });
   it('only materials take a minimum stock level', () => {
     const r = createResource(db, {
-      code: 'LAB-2', name: 'Y', kind: 'LABOUR', uomId: uom.h, description: '', lowStockThreshold: 3,
+      code: 'MAC-2', name: 'Y', kind: 'MACHINE', uomId: uom.h, description: '', lowStockThreshold: 3,
     }, ctx);
     expect(!r.ok && r.error.field).toBe('lowStockThreshold');
   });
@@ -136,17 +136,17 @@ describe('delete', () => {
   });
   it('refuses a resource referenced elsewhere, passing it the resource id', () => {
     const seen: number[] = [];
-    const r = deleteResource(db, { id: res.TECH }, (id) => { seen.push(id); return true; });
+    const r = deleteResource(db, { id: res.CNC }, (id) => { seen.push(id); return true; });
     expect(code(r)).toBe('IN_USE');
-    expect(seen).toEqual([res.TECH]);
-    expect(getResourceByCode(db, 'TECH')).not.toBeNull();
+    expect(seen).toEqual([res.CNC]);
+    expect(getResourceByCode(db, 'CNC')).not.toBeNull();
   });
   it('refuses a resource that has its own conversion', () => {
     expect(code(deleteResource(db, { id: res.ARGON }, never))).toBe('IN_USE');
   });
   it('deletes an unused resource', () => {
-    expect(code(deleteResource(db, { id: res.TECH }, never))).toBe('ok');
-    expect(getResourceByCode(db, 'TECH')).toBeNull();
+    expect(code(deleteResource(db, { id: res.CNC }, never))).toBe('ok');
+    expect(getResourceByCode(db, 'CNC')).toBeNull();
   });
   it('refuses a unit used by a resource or a conversion', () => {
     expect(code(deleteUom(db, { id: uom.kg }, never))).toBe('IN_USE');
@@ -189,11 +189,11 @@ describe('unit change', () => {
 
 describe('archive', () => {
   it('hides a resource from listResources until includeArchived', () => {
-    must(setResourceActive(db, { id: res.TECH, active: false }));
-    expect(listResources(db).map((r) => r.code)).not.toContain('TECH');
-    expect(listResources(db, { includeArchived: true }).map((r) => r.code)).toContain('TECH');
-    expect(listResources(db, { kind: 'LABOUR', includeArchived: true }).map((r) => r.code)).toEqual(['TECH']);
-    expect(getResourceByCode(db, 'TECH')!.active).toBe(false);
+    must(setResourceActive(db, { id: res.CNC, active: false }));
+    expect(listResources(db).map((r) => r.code)).not.toContain('CNC');
+    expect(listResources(db, { includeArchived: true }).map((r) => r.code)).toContain('CNC');
+    expect(listResources(db, { kind: 'MACHINE', includeArchived: true }).map((r) => r.code)).toEqual(['CNC']);
+    expect(getResourceByCode(db, 'CNC')!.active).toBe(false);
   });
   it('hides a unit from listUoms and rejects it for a new resource', () => {
     must(setUomActive(db, { id: uom.box, active: false }));

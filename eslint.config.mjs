@@ -98,7 +98,7 @@ const eslintConfig = [
       ],
     },
   },
-  // production may import catalog, inventory and traceability (not purchasing).
+  // production may import catalog, inventory, traceability and workforce (not purchasing).
   {
     files: ["src/modules/production/**"],
     rules: {
@@ -119,6 +119,19 @@ const eslintConfig = [
         "error",
         {
           paths: [productionBan, ...banOf("purchasing", "catalog", "inventory", "traceability")],
+          patterns: [deepImportPattern],
+        },
+      ],
+    },
+  },
+  // workforce may import only catalog.
+  {
+    files: ["src/modules/workforce/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [productionBan, ...banOf("traceability", "purchasing", "inventory")],
           patterns: [deepImportPattern],
         },
       ],

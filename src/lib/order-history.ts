@@ -52,7 +52,11 @@ export function describe(e: OrderEvent, next: OrderEvent | undefined): { text: s
   const p: Record<string, unknown> = isObj(e.payload) ? e.payload : {};
   switch (e.type) {
     case 'CREATED': return { text: p.materialShort === true ? 'Created while short of material' : 'Created', merged: false };
-    case 'STARTED': return { text: `Started ${e.stepName ?? 'step'}`, merged: false };
+    case 'STARTED': {
+      // Since ADR-32 the person who does the step is on the event; older events have no name.
+      const who = str(p.labourName);
+      return { text: `Started ${e.stepName ?? 'step'}${who ? ` — ${who}` : ''}`, merged: false };
+    }
     case 'COMPLETED_STEP': return { text: `Completed ${e.stepName ?? 'step'}`, merged: false };
     case 'INSPECTION_FAILED': {
       const reason = str(p.reason);

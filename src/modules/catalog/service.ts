@@ -210,7 +210,7 @@ function checkDefinition(tx: Tx, def: ProductDefinition): Result<void> {
     const seen = new Set<number>();
     for (const l of o.resources) {
       const r = views.get(l.resourceId);
-      if (!r) return bad(`Operation ${o.sequence}: choose a machine or labour line`, 'operations');
+      if (!r) return bad(`Operation ${o.sequence}: choose a machine`, 'operations');
       if (r.kind === 'MATERIAL') return bad(`${r.name} is a material — put it in the BOM, not on an operation`, 'operations');
       if (!r.active) return bad(`${r.name} is archived`, 'operations');
       if (seen.has(l.resourceId)) return bad(`Operation ${o.sequence} lists ${r.name} twice`, 'operations');

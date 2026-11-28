@@ -1,8 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import type { Db } from '@/shared/db/client';
 import { listStations, orderability, type Station } from '@/modules/catalog';
 import { getResourcesByIds } from '@/modules/inventory';
 import { timeline } from '@/modules/traceability';
+import { listLabour } from '@/modules/workforce';
 import { orderOperations, orders } from './schema';
 import { loadRoute, loadRoutes, type RouteStep } from './route';
 import type { OrderStatus, Priority, Stage, StepDef } from './domain/machine';
@@ -35,7 +36,14 @@ export type OrderCard = {
    * stock"). Live: a posted receipt clears it, and other orders using the stock can bring it back.
    */
   shortages: Shortage[];
+  /** Who is doing the current step (IN_PROGRESS only; null for steps started before ADR-32). */
+  labour: { id: number; name: string } | null;
 };
+/**
+ * An active person as the Start dialog sees them: which stations their role works at, and the
+ * order they are on now (null = free). The server checks all of it again on Start.
+ */
+export type LabourOption = { id: number; name: string; roleName: string; stationIds: number[]; busyOn: string | null };
 export type BoardColumn = {
   step: StationInfo; inProgress: OrderCard[]; waiting: OrderCard[]; atCapacity: boolean; archived: boolean;
 };
@@ -53,6 +61,7 @@ function loadCards(db: Db, now: Date): OrderCard[] {
   const needsOf = new Map(rows.filter((o) => o.status === 'ACTIVE').map((o) => [o.id,
     remainingNeeds(routes.get(o.id) ?? [], o.currentOperationId, o.stage as Stage | null, o.quantity)]));
   const stock = getResourcesByIds(db, [...needsOf.values()].flat().map((l) => l.resourceId));
+  const people = new Map(listLabour(db, { includeArchived: true }).map((p) => [p.id, p.name]));
   return rows.map((o) => {
     const route = routes.get(o.id) ?? [];
     const current = o.currentOperationId === null ? undefined : route.find((s) => s.id === o.currentOperationId);
@@ -67,6 +76,8 @@ function loadCards(db: Db, now: Date): OrderCard[] {
       late: isLate({ status, dueDate: o.dueDate }, now),
       atRisk: isAtRisk({ status, dueDate: o.dueDate, stepSequence: current?.sequence ?? null }, now, route.length),
       shortages: findShortages(needsOf.get(o.id) ?? [], stock),
+      labour: o.labourId !== null && o.stage === 'IN_PROGRESS' && status === 'ACTIVE'
+        ? { id: o.labourId, name: people.get(o.labourId) ?? 'Unknown' } : null,
     };
   });
 }
@@ -183,4 +194,14 @@ export function isAtInspection(db: Db, orderId: number): boolean | null {
     .innerJoin(orderOperations, eq(orderOperations.id, orders.currentOperationId))
     .where(eq(orders.id, orderId)).get();
   return row ? row.isInspection : null;
+}
+
+/** Every active person with the stations they may work at and whether they are free (ADR-32). */
+export function getLabourOptions(db: Db): LabourOption[] {
+  const busy = new Map(db.select({ labourId: orders.labourId, code: orders.code }).from(orders)
+    .where(and(eq(orders.status, 'ACTIVE'), eq(orders.stage, 'IN_PROGRESS'), isNotNull(orders.labourId))).all()
+    .map((r) => [r.labourId!, r.code]));
+  return listLabour(db).map((p) => ({
+    id: p.id, name: p.name, roleName: p.roleName, stationIds: p.stationIds, busyOn: busy.get(p.id) ?? null,
+  }));
 }

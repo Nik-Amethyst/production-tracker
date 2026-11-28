@@ -57,6 +57,13 @@
       "when": 1795801378951,
       "tag": "0007_security_events",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1795849233634,
+      "tag": "0008_labour",
+      "breakpoints": true
     }
   ]
 }

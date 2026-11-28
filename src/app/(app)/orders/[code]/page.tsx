@@ -13,7 +13,7 @@ import { StartButton } from '@/components/order-card';
 import { MaterialShortBadge } from '@/components/material-short-badge';
 import { getDb } from '@/shared/db/client';
 import {
-  getBoard, getOrderByCode, getOrderProgress, type OrderCard, type StepInfo,
+  getBoard, getLabourOptions, getOrderByCode, getOrderProgress, type OrderCard, type StepInfo,
 } from '@/modules/production';
 import { timeline, type OrderEvent } from '@/modules/traceability';
 import { consumptionVisits, describe, safeDecode, type Visit } from '@/lib/order-history';
@@ -180,7 +180,7 @@ function Actions({ order }: { order: OrderCard }) {
   return (
     <>
       {order.stage === 'WAITING' ? (
-        <StartButton order={order} stepName={step.name} capacity={step.capacity}
+        <StartButton order={order} step={step} resources={resources} labour={getLabourOptions(db)}
           atCapacity={column?.atCapacity ?? false} inProgressCount={inProgressCount} />
       ) : step.isInspection ? (
         <>

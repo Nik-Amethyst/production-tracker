@@ -22,7 +22,7 @@ export type Movement = {
   at: string;
 };
 
-const KIND_ORDER: Record<string, number> = { MATERIAL: 0, MACHINE: 1, LABOUR: 2 };
+const KIND_ORDER: Record<string, number> = { MATERIAL: 0, MACHINE: 1 };
 
 export function listResources(
   db: Db, opts: { kind?: ResourceView['kind']; includeArchived?: boolean } = {},

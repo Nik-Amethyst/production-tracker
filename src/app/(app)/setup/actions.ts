@@ -13,6 +13,7 @@ import * as catalog from '@/modules/catalog';
 import * as inventory from '@/modules/inventory';
 import * as production from '@/modules/production';
 import * as purchasing from '@/modules/purchasing';
+import * as workforce from '@/modules/workforce';
 import type { ActionResult } from '@/app/actions';
 
 const UNEXPECTED = 'Something went wrong on the server. Try again.';
@@ -110,9 +111,9 @@ export async function deleteConversionAction(id: number): Promise<ActionResult> 
   return run('deleteConversion', () => inventory.deleteConversion(getDb(), { id }), 'Conversion deleted');
 }
 
-// ---------- materials, machines, labour ----------
+// ---------- materials, machines ----------
 
-const KINDS = ['MATERIAL', 'MACHINE', 'LABOUR'] as const;
+const KINDS = ['MATERIAL', 'MACHINE'] as const;
 
 export async function saveResourceAction(input: unknown): Promise<ActionResult> {
   const auth = await authCtx('setup.manage');
@@ -195,7 +196,8 @@ export async function deleteStationAction(id: number): Promise<ActionResult> {
   if (!isId(id)) return bad();
   return run('deleteStation', () => {
     const db = getDb();
-    return catalog.deleteStation(db, { id }, (stationId) => production.isStationUsed(db, stationId));
+    // A station a labour role works at counts as in use: deleting it would quietly drop the link.
+    return catalog.deleteStation(db, { id }, (stationId) => production.isStationUsed(db, stationId) || workforce.isStationLinked(db, stationId));
   }, 'Station deleted');
 }
 
@@ -226,4 +228,69 @@ export async function moveStationAction(id: number, direction: 'up' | 'down'): P
     }
     return ok(undefined);
   }, 'Station moved');
+}
+
+// ---------- labour (ADR-32) ----------
+
+/** The role dialog posts one checkbox per station, named `station:<id>`. */
+function stationIdsOf(input: Raw): number[] {
+  return Object.entries(input)
+    .filter(([k, v]) => k.startsWith('station:') && (v === true || v === 'on'))
+    .map(([k]) => Number(k.slice('station:'.length)))
+    .filter(isId);
+}
+
+export async function saveRoleAction(input: unknown): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
+  if (!isRecord(input)) return bad();
+  const common = { name: text(input.name), description: text(input.description), stationIds: stationIdsOf(input) };
+  const id = idOf(input.id);
+  if (id !== undefined) {
+    if (!isId(id)) return bad();
+    return run('updateRole', () => workforce.updateRole(getDb(), { id, ...common }), 'Role saved');
+  }
+  return run('createRole', () => workforce.createRole(getDb(), { code: text(input.code), ...common }), 'Role created');
+}
+
+export async function setRoleActiveAction(id: number, active: boolean): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
+  if (!isId(id)) return bad();
+  return run('setRoleActive', () => workforce.setRoleActive(getDb(), { id, active }), active ? 'Role restored' : 'Role archived');
+}
+
+export async function deleteRoleAction(id: number): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
+  if (!isId(id)) return bad();
+  return run('deleteRole', () => workforce.deleteRole(getDb(), { id }), 'Role deleted');
+}
+
+export async function saveLabourerAction(input: unknown): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
+  if (!isRecord(input)) return bad();
+  const common = { name: text(input.name), roleId: num(input.roleId) as number };
+  const id = idOf(input.id);
+  if (id !== undefined) {
+    if (!isId(id)) return bad();
+    return run('updateLabourer', () => workforce.updateLabourer(getDb(), { id, ...common }), 'Saved');
+  }
+  return run('createLabourer', () => workforce.createLabourer(getDb(), common), 'Added');
+}
+
+export async function setLabourerActiveAction(id: number, active: boolean): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
+  if (!isId(id)) return bad();
+  return run('setLabourerActive', () => workforce.setLabourerActive(getDb(), { id, active }, production.busyOn),
+    active ? 'Restored' : 'Archived');
+}
+
+export async function deleteLabourerAction(id: number): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
+  if (!isId(id)) return bad();
+  return run('deleteLabourer', () => workforce.deleteLabourer(getDb(), { id }, production.isLabourerUsed), 'Deleted');
 }

@@ -5,11 +5,11 @@ const powder: ResourceView = {
   id: 1, code: 'TI64', name: 'Ti-6Al-4V powder', kind: 'MATERIAL', unit: 'kg', uomId: 1, description: '', active: true,
   onHand: 5, reserved: 3.9, held: 0, available: 1.1, lowStockThreshold: null, isLow: false,
 };
-const tech: ResourceView = {
-  id: 2, code: 'TECH', name: 'Technician', kind: 'LABOUR', unit: 'h', uomId: 2, description: '', active: true,
+const cnc: ResourceView = {
+  id: 2, code: 'CNC', name: 'CNC machine', kind: 'MACHINE', unit: 'h', uomId: 2, description: '', active: true,
   onHand: 0, reserved: 0, held: 0, available: 0, lowStockThreshold: null, isLow: false,
 };
-const res = [powder, tech];
+const res = [powder, cnc];
 
 describe('checkCanReserve', () => {
   it('reports shortfall with exact copy', () => {
@@ -22,7 +22,7 @@ describe('checkCanReserve', () => {
   it('allows exactly covered quantity', () => {
     expect(checkCanReserve(res, [{ resourceId: 1, quantity: 1.1 }]).ok).toBe(true);
   });
-  it('never blocks labour', () => {
+  it('never blocks a machine', () => {
     expect(checkCanReserve(res, [{ resourceId: 2, quantity: 999 }]).ok).toBe(true);
   });
   it('unknown resource is NOT_FOUND', () => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from '../helpers/db';
-import { seedWorkflow } from '../helpers/fixtures';
+import { freeLabourFor, seedWorkflow } from '../helpers/fixtures';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import { setStationActive } from '@/modules/catalog';
@@ -36,7 +36,7 @@ function must<T>(r: Result<T>): T {
 }
 const ver = (id: number) => listOrders(db, {}, now).find((o) => o.id === id)!.version;
 function start(id: number) {
-  const r = startStep(db, { orderId: id, version: ver(id) }, ctx);
+  const r = startStep(db, { orderId: id, version: ver(id), labourId: freeLabourFor(db, id) }, ctx);
   if (!r.ok) throw new Error(r.error.message);
 }
 function complete(id: number) {
@@ -69,7 +69,7 @@ describe('getBoard', () => {
     const card = getBoard(db, now).find((c) => c.step.code === 'SLS')!.waiting[0];
     expect(card).toMatchObject({ id: k.id, stepName: '3D Printing (SLS polymer)', productRevision: 1 });
     expect(card.operation).toMatchObject({ code: 'SLS', sequence: 2, capacity: 1, isInspection: false });
-    expect(card.operation!.recipe).toHaveLength(3);
+    expect(card.operation!.recipe).toHaveLength(2);
     expect(card.route.map((r) => [r.name, r.sequence])).toEqual([
       ['Design Review', 1], ['3D Printing (SLS polymer)', 2], ['Quality Inspection', 3],
       ['Cleaning & Sterilisation', 4], ['Packaging & Release', 5],
@@ -179,7 +179,7 @@ describe('workflow, kpis, wip', () => {
     const r = getOrderRoute(db, a.id);
     expect(r).toHaveLength(7);
     expect(r.map((s) => s.stationId)).toEqual(steps.map((s) => s.id));
-    expect(r[1].recipe).toHaveLength(4);
+    expect(r[1].recipe).toHaveLength(3);
     expect(r[1].recipe).toEqual(expect.arrayContaining(steps[1].recipe));
     expect(getOrderRoute(db, 9999)).toEqual([]);
   });

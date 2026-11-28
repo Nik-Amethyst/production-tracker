@@ -1,11 +1,13 @@
-import { resources, uoms } from '@/shared/db/schema';
+import { eq } from 'drizzle-orm';
+import { orders, resources, uoms } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import { receive } from '@/modules/inventory';
 import { createProduct, createStation, saveDefinition } from '@/modules/catalog';
-import type { StepDef } from '@/modules/production';
+import { getLabourOptions, type StepDef } from '@/modules/production';
+import { createLabourer, createRole } from '@/modules/workforce';
 import {
-  PRODUCTS, RESOURCES, STATIONS, STEPS, UOMS, productDefinition, type StationCode,
+  LABOUR, PRODUCTS, RESOURCES, ROLES, STATIONS, STEPS, UOMS, productDefinition, type StationCode,
 } from '@/seed/data';
 
 function must<T>(r: Result<T>): T {
@@ -32,6 +34,9 @@ export type Workflow = {
   st: Record<StationCode, number>;
   /** Product code → id (all 8 seed products, each at revision 1). */
   prod: Record<string, number>;
+  /** Labour role code → id, and person name → id (the seed's roles and people, ADR-32). */
+  role: Record<string, number>;
+  person: Record<string, number>;
 };
 
 /** §6 definitions: 13 resources, 8 stations, 8 products via the catalog commands; stock via receive. No orders. */
@@ -68,5 +73,19 @@ export function seedWorkflow(db: Db): Workflow {
     ));
     if (!r.ok) throw new Error(r.error.message);
   }
-  return { steps, res, st, prod };
+  const role: Record<string, number> = {};
+  for (const r of ROLES) {
+    role[r.code] = must(createRole(db, { code: r.code, name: r.name, stationIds: r.stations.map((c) => st[c]) })).id;
+  }
+  const person: Record<string, number> = {};
+  for (const p of LABOUR) person[p.name] = must(createLabourer(db, { name: p.name, roleId: role[p.role] })).id;
+  return { steps, res, st, prod, role, person };
+}
+
+/** The first free person who may work at the order's current station (what the Start dialog preselects). */
+export function freeLabourFor(db: Db, orderId: number): number {
+  const stationId = db.select({ s: orders.currentStepId }).from(orders).where(eq(orders.id, orderId)).get()?.s;
+  const who = getLabourOptions(db).find((l) => l.busyOn === null && stationId != null && l.stationIds.includes(stationId));
+  if (!who) throw new Error(`Nobody free for order ${orderId} at station ${stationId}`);
+  return who.id;
 }

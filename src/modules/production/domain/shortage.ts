@@ -9,7 +9,7 @@ export type Shortage = { resourceId: number; name: string; unit: string; need: n
 type Stock = { id: number; name: string; unit: string; kind: ResourceKind; available: number };
 
 /**
- * Materials whose total need is above what is available now, sorted by name. Machines and labour
+ * Materials whose total need is above what is available now, sorted by name. Machines
  * never run short (ADR-5). Each order is measured against today's stock on its own: what other
  * waiting orders will need later is not subtracted (ADR-25).
  */

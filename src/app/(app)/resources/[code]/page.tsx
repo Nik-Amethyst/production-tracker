@@ -25,7 +25,7 @@ const th = 'px-3 py-2 font-normal';
 const TYPE: Record<Movement['type'], string> = {
   RESTOCK: 'Restock', RESERVE: 'Reserve', RELEASE: 'Release', CONSUME: 'Consume', ADJUST: 'Adjust',
 };
-const KIND = { MATERIAL: 'Material', MACHINE: 'Machine', LABOUR: 'Labour' } as const;
+const KIND = { MATERIAL: 'Material', MACHINE: 'Machine' } as const;
 
 /** Sign by effect: restock/consume change on hand; reserve/release change only the reserved amount. */
 function effect(m: Movement, unit: string): string {

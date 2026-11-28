@@ -26,7 +26,7 @@ const fail = <T>(r: Result<T>) => (r.ok ? { code: 'ok', message: '' } : r.error)
 
 const good = (): ProductDefinition => ({
   operations: [
-    { sequence: 1, stationId: st.DESIGN, instructions: 'Review', resources: [{ resourceId: res.ENG, quantityPerUnit: 1.5 }] },
+    { sequence: 1, stationId: st.DESIGN, instructions: 'Review', resources: [{ resourceId: res.CAD, quantityPerUnit: 1.5 }] },
     { sequence: 2, stationId: st.PRINT, instructions: '', resources: [{ resourceId: res.SLM, quantityPerUnit: 6 }] },
   ],
   bom: [{ resourceId: res.TI64, quantityPerUnit: 0.6, operationSeq: 2 }],
@@ -38,7 +38,7 @@ beforeEach(() => {
   const kg = must(createUom(db, { code: 'kg', name: 'Kilogram', dimension: 'MASS' }));
   res = {};
   for (const [code, kind, uomId] of [
-    ['TI64', 'MATERIAL', kg.id], ['ENG', 'LABOUR', h.id], ['SLM', 'MACHINE', h.id],
+    ['TI64', 'MATERIAL', kg.id], ['CAD', 'MACHINE', h.id], ['SLM', 'MACHINE', h.id],
   ] as const) {
     res[code] = must(createResource(db, { code, name: code, kind, uomId, description: '', lowStockThreshold: null })).id;
   }
@@ -85,7 +85,7 @@ describe('saveDefinition', () => {
     ['a BOM line on a missing operation', (d) => { d.bom[0].operationSeq = 5; }],
     ['a MATERIAL in operation resources', (d) => { d.operations[0].resources.push({ resourceId: res.TI64, quantityPerUnit: 1 }); }],
     ['a MACHINE in the BOM', (d) => { d.bom.push({ resourceId: res.SLM, quantityPerUnit: 1, operationSeq: 1 }); }],
-    ['a duplicate resource in one operation', (d) => { d.operations[0].resources.push({ resourceId: res.ENG, quantityPerUnit: 1 }); }],
+    ['a duplicate resource in one operation', (d) => { d.operations[0].resources.push({ resourceId: res.CAD, quantityPerUnit: 1 }); }],
     ['a quantity of 0', (d) => { d.operations[0].resources[0].quantityPerUnit = 0; }],
     ['a quantity of Infinity', (d) => { d.bom[0].quantityPerUnit = Infinity; }],
     ['non-contiguous sequences', (d) => { d.operations[1].sequence = 3; d.bom[0].operationSeq = 3; }],
@@ -99,7 +99,7 @@ describe('saveDefinition', () => {
     const e = good();
     e.operations[1].resources[0].resourceId = 0;
     expect(fail(saveDefinition(db, { id: pid, revision: 0, definition: e }, ctx)))
-      .toEqual({ code: 'INVALID_INPUT', message: 'Operation 2: choose a machine or labour line', field: 'operations' });
+      .toEqual({ code: 'INVALID_INPUT', message: 'Operation 2: choose a machine', field: 'operations' });
     const f = good();
     f.bom[0].resourceId = 0;
     expect(fail(saveDefinition(db, { id: pid, revision: 0, definition: f }, ctx)).message).toBe('Choose a material for every BOM line');
@@ -182,7 +182,7 @@ describe('delete', () => {
   it('tracks which resources a SOP or BOM uses', () => {
     must(saveDefinition(db, { id: pid, revision: 0, definition: good() }, ctx));
     expect(isResourceUsed(db, res.TI64)).toBe(true);
-    expect(isResourceUsed(db, res.ENG)).toBe(true);
+    expect(isResourceUsed(db, res.CAD)).toBe(true);
     const spare = must(createResource(db, { code: 'SPARE', name: 'Spare', kind: 'MACHINE', uomId: 1, description: '', lowStockThreshold: null }));
     expect(isResourceUsed(db, spare.id)).toBe(false);
   });

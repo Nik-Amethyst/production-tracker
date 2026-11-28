@@ -14,7 +14,7 @@ import { eq } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
   appMeta, orderEvents, orderOperationLines, orderOperations, orders, purchaseReceipts, receiptLines, resources,
-  stockMovements, uomConversions, uoms, lotHolds,
+  stockMovements, uomConversions, uoms, lotHolds, labourers, labourRoles, labourRoleStations,
 } from '@/shared/db/schema';
 import {
   bomLines, products, sopOperationResources, sopOperations, stations as stationsTable,
@@ -22,12 +22,13 @@ import {
 import type { Result } from '@/shared/result';
 import { createReceipt, postReceipt } from '@/modules/purchasing';
 import { createProduct, createStation, saveDefinition } from '@/modules/catalog';
+import { createLabourer, createRole } from '@/modules/workforce';
 import { ensureDemoUsers } from '@/modules/identity';
 import {
-  cancelOrder, completeStep, createOrder, failInspection, getOrderRoute, startStep, type Ctx,
+  cancelOrder, completeStep, createOrder, failInspection, getLabourOptions, getOrderRoute, startStep, type Ctx,
 } from '@/modules/production';
 import {
-  ACTORS, CONVERSIONS, OPENING_LOTS, ORDERS, PRODUCTS, RECEIPTS, RESOURCES, STATIONS, UOMS, actualPerUnit,
+  ACTORS, CONVERSIONS, LABOUR, OPENING_LOTS, ORDERS, PRODUCTS, ROLES, RECEIPTS, RESOURCES, STATIONS, UOMS, actualPerUnit,
   productDefinition, productLines, type SeedOrder, type SeedProduct, type SeedReceipt, type StationCode,
 } from './data';
 
@@ -89,6 +90,14 @@ export function insertDefinitions(db: Db): Defs {
       must(saveDefinition(db, { id, revision: 0, definition: productDefinition(p, res, step) }, ctx), `definition ${p.code}`);
       product[p.code] = id;
     }
+    // Labour roles, the stations they work at, and the people (ADR-32), through the workforce commands.
+    const role: Record<string, number> = {};
+    for (const r of ROLES) {
+      role[r.code] = must(createRole(db, {
+        code: r.code, name: r.name, description: r.description, stationIds: r.stations.map((c) => step[c]),
+      }), `role ${r.code}`).id;
+    }
+    for (const p of LABOUR) must(createLabourer(db, { name: p.name, roleId: role[p.role] }), `labour ${p.name}`);
     return { res, uom, step, product };
   });
 }
@@ -171,6 +180,9 @@ function wipe(db: Db): void {
   db.delete(orderOperationLines).run();
   db.delete(orderOperations).run();
   db.delete(orders).run();
+  db.delete(labourers).run();
+  db.delete(labourRoleStations).run();
+  db.delete(labourRoles).run();
   db.delete(sopOperationResources).run();
   db.delete(sopOperations).run();
   db.delete(bomLines).run();
@@ -245,9 +257,14 @@ function seedInTransaction(db: Db, now: Date): void {
           acceptShortage: true,
         }, ctx), what).id;
         break;
-      case 'start':
-        must(startStep(db, { orderId: ids[p.orderIndex], version: version(p.orderIndex) }, ctx), what);
+      case 'start': {
+        // The first free person who may work at the order's current station, like the dialog's default.
+        const stationId = db.select({ s: orders.currentStepId }).from(orders).where(eq(orders.id, ids[p.orderIndex])).get()!.s;
+        const who = getLabourOptions(db).find((l) => l.busyOn === null && l.stationIds.includes(stationId!));
+        if (!who) throw new Error(`Seed failed at ${what}: nobody free for station ${stationId}`);
+        must(startStep(db, { orderId: ids[p.orderIndex], version: version(p.orderIndex), labourId: who.id }, ctx), what);
         break;
+      }
       case 'complete':
         must(completeStep(db, {
           orderId: ids[p.orderIndex], version: version(p.orderIndex), actuals: actuals(a.step),

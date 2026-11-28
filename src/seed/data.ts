@@ -31,7 +31,7 @@ export const CONVERSIONS: readonly SeedConversion[] = [
 ];
 
 export type SeedResource = {
-  code: string; name: string; kind: 'MATERIAL' | 'MACHINE' | 'LABOUR'; unit: string;
+  code: string; name: string; kind: 'MATERIAL' | 'MACHINE'; unit: string;
   initialStock: number | null; lowStockThreshold: number | null;
 };
 
@@ -46,9 +46,28 @@ export const RESOURCES: readonly SeedResource[] = [
   { code: 'CNC', name: 'CNC machine', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
   { code: 'CMM', name: 'CMM machine', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
   { code: 'STERI', name: 'Sterilisation cycle', kind: 'MACHINE', unit: 'cycle', initialStock: null, lowStockThreshold: null },
-  { code: 'ENG', name: 'Design engineer', kind: 'LABOUR', unit: 'h', initialStock: null, lowStockThreshold: null },
-  { code: 'TECH', name: 'Technician', kind: 'LABOUR', unit: 'h', initialStock: null, lowStockThreshold: null },
-  { code: 'QA', name: 'QA inspector', kind: 'LABOUR', unit: 'h', initialStock: null, lowStockThreshold: null },
+];
+
+/** Labour roles and the stations each may work at (ADR-32). Several roles can share a station. */
+export type SeedRole = { code: string; name: string; description: string; stations: readonly StationCode[] };
+
+export const ROLES: readonly SeedRole[] = [
+  { code: 'ENG', name: 'Design engineer', description: 'Reviews designs against the CT data.', stations: ['DESIGN'] },
+  {
+    code: 'TECH', name: 'Technician', description: 'Runs the printers, furnace, CNC and cleaning line.',
+    stations: ['PRINT', 'SLS', 'POST', 'CNC', 'CLEAN', 'PACK'],
+  },
+  { code: 'MACH', name: 'Machinist', description: 'CNC finishing and support removal.', stations: ['POST', 'CNC'] },
+  { code: 'QA', name: 'QA inspector', description: 'Inspects parts and releases batches.', stations: ['QC', 'PACK'] },
+];
+
+/** The people who do the work, by role code. Names are unique. */
+export const LABOUR: readonly { name: string; role: string }[] = [
+  { name: 'Kanya', role: 'ENG' }, { name: 'Pim', role: 'ENG' }, { name: 'Thanawat', role: 'ENG' },
+  { name: 'Somsak', role: 'TECH' }, { name: 'Wichai', role: 'TECH' }, { name: 'Malee', role: 'TECH' },
+  { name: 'Jirapat', role: 'TECH' }, { name: 'Narong', role: 'TECH' },
+  { name: 'Anan', role: 'MACH' }, { name: 'Suda', role: 'MACH' },
+  { name: 'Daranee', role: 'QA' }, { name: 'Preecha', role: 'QA' },
 ];
 
 /** Opening-stock lots (PR-0001), by material code; the quantities are RESOURCES[].initialStock. */
@@ -86,37 +105,37 @@ export const STEPS: readonly SeedStep[] = [
   {
     code: 'DESIGN', name: 'Design Review', capacity: 3, isInspection: false, hours: 4,
     description: 'Engineer reviews the patient-specific design against the CT data.',
-    recipe: [['ENG', 1.5]],
+    recipe: [],
   },
   {
     code: 'PRINT', name: '3D Printing (SLM)', capacity: 2, isInspection: false, hours: 14,
     description: 'Selective laser melting of Ti-6Al-4V powder under argon.',
-    recipe: [['TI64', 0.6], ['ARGON', 2], ['SLM', 6], ['TECH', 0.5]],
+    recipe: [['TI64', 0.6], ['ARGON', 2], ['SLM', 6]],
   },
   {
     code: 'POST', name: 'Post-processing', capacity: 3, isInspection: false, hours: 8,
     description: 'Stress relief heat treatment and support removal.',
-    recipe: [['FURNACE', 3], ['TECH', 1]],
+    recipe: [['FURNACE', 3]],
   },
   {
     code: 'CNC', name: 'CNC Finishing', capacity: 2, isInspection: false, hours: 5,
     description: 'Machining of mating surfaces and screw holes to tolerance.',
-    recipe: [['CNC', 1.5], ['TECH', 1]],
+    recipe: [['CNC', 1.5]],
   },
   {
     code: 'QC', name: 'Quality Inspection', capacity: 2, isInspection: true, hours: 3,
     description: 'Dimensional check on the CMM and visual/CT inspection.',
-    recipe: [['CMM', 0.5], ['QA', 1]],
+    recipe: [['CMM', 0.5]],
   },
   {
     code: 'CLEAN', name: 'Cleaning & Sterilisation', capacity: 2, isInspection: false, hours: 4,
     description: 'Ultrasonic cleaning followed by a validated sterilisation cycle.',
-    recipe: [['STERI', 1], ['TECH', 0.5]],
+    recipe: [['STERI', 1]],
   },
   {
     code: 'PACK', name: 'Packaging & Release', capacity: 3, isInspection: false, hours: 2,
     description: 'Sterile packaging, labelling and batch release.',
-    recipe: [['PACK', 1], ['TECH', 0.25]],
+    recipe: [['PACK', 1]],
   },
 ];
 
@@ -131,12 +150,12 @@ export type StationCode = StepCode | 'SLS';
 export type SeedProduct = {
   code: string; name: string; description: string;
   route: readonly StationCode[];
-  /** Per-unit overrides of a station recipe (material or machine/labour), by station then resource. */
+  /** Per-unit overrides of a station recipe (material or machine), by station then resource. */
   recipe?: Partial<Record<StationCode, readonly (readonly [string, number])[]>>;
 };
 
 const METAL: readonly StationCode[] = ['DESIGN', 'PRINT', 'POST', 'CNC', 'QC', 'CLEAN', 'PACK'];
-const metal = (powder: number) => ({ PRINT: [['TI64', powder], ['ARGON', 2], ['SLM', 6], ['TECH', 0.5]] } as const);
+const metal = (powder: number) => ({ PRINT: [['TI64', powder], ['ARGON', 2], ['SLM', 6]] } as const);
 
 /** 8 products (§6): their SOP and BOM are derived from STEPS recipes plus the overrides here. */
 export const PRODUCTS: readonly SeedProduct[] = [
@@ -153,7 +172,7 @@ export const PRODUCTS: readonly SeedProduct[] = [
   {
     code: 'KNEE-GUIDE', name: 'Knee cutting guide', description: 'Patient-specific polymer knee cutting guide.',
     route: ['DESIGN', 'SLS', 'QC', 'CLEAN', 'PACK'],
-    recipe: { SLS: [['PA12', 0.3], ['SLS', 4], ['TECH', 0.5]] },
+    recipe: { SLS: [['PA12', 0.3], ['SLS', 4]] },
   },
 ];
 
@@ -168,7 +187,7 @@ export function productLines(p: SeedProduct, code: StationCode): readonly (reado
 }
 
 /**
- * The SOP + BOM that `saveDefinition` takes for a seed product: machine/labour lines on the
+ * The SOP + BOM that `saveDefinition` takes for a seed product: machine lines on the
  * operation, materials in the BOM attached to that operation; instructions from the station.
  */
 export function productDefinition(
@@ -246,6 +265,6 @@ export function actualPerUnit(orderIndex: number, step: StationCode, resource: s
   if (step === 'PRINT' && resource === 'TI64' && orderIndex % 3 === 0) return 0.65;
   if (step === 'PRINT' && resource === 'ARGON' && orderIndex % 4 === 1) return 2.2;
   if (step === 'PRINT' && resource === 'SLM' && orderIndex % 4 === 2) return 6.5;
-  if (step === 'POST' && resource === 'TECH' && orderIndex % 3 === 1) return 1.25;
+  if (step === 'POST' && resource === 'FURNACE' && orderIndex % 3 === 1) return 3.25;
   return planned;
 }

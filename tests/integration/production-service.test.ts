@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { assertStockReconciles, createTestDb } from '../helpers/db';
-import { seedWorkflow } from '../helpers/fixtures';
+import { freeLabourFor, seedWorkflow } from '../helpers/fixtures';
 import { orderEvents, orderOperationLines, orders, resources, stockMovements } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
@@ -62,7 +62,7 @@ function planned(id: number): Line[] {
 }
 
 function start(id: number) {
-  return startStep(db, { orderId: id, version: order(id).version }, ctx);
+  return startStep(db, { orderId: id, version: order(id).version, labourId: freeLabourFor(db, id) }, ctx);
 }
 function complete(id: number, actuals = planned(id)) {
   return completeStep(db, { orderId: id, version: order(id).version, actuals }, ctx);
@@ -150,8 +150,8 @@ describe('happy path', () => {
     expect(done.payload.lines).toContainEqual({
       resourceId: res.TI64, resourceName: 'Ti-6Al-4V powder', unit: 'kg', planned: 0.6, actual: 0.6,
     });
-    expect((done.payload.lines as unknown[]).length).toBe(4);
-    // machine/labour consumption recorded
+    expect((done.payload.lines as unknown[]).length).toBe(3);
+    // machine consumption recorded
     expect(movesOf(id, 'CONSUME').some((m) => m.resourceId === res.SLM && m.quantity === 6)).toBe(true);
     assertStockReconciles(db);
   });
@@ -188,7 +188,7 @@ describe('start rules', () => {
     mustOk(start(burn));
     mustOk(complete(burn, [
       { resourceId: res.TI64, quantity: 8.9 }, { resourceId: res.ARGON, quantity: 2 },
-      { resourceId: res.SLM, quantity: 6 }, { resourceId: res.TECH, quantity: 0.5 },
+      { resourceId: res.SLM, quantity: 6 },
     ]));
     expect(resource('TI64').onHand).toBe(1.1);
     const big = mustOk(createOrder(db, { ...baseInput, quantity: 4, acceptShortage: true }, ctx)).id;
@@ -262,11 +262,11 @@ describe('failInspection', () => {
     expect(r.ok).toBe(true);
     expect(order(id)).toMatchObject({ currentStepId: steps[1].id, stage: 'WAITING', reworkCount: 1, status: 'ACTIVE' });
     const qcConsumes = movesOf(id, 'CONSUME').filter((m) => m.stepId === steps[4].id);
-    expect(qcConsumes.map((m) => m.resourceId).sort()).toEqual([res.CMM, res.QA].sort());
+    expect(qcConsumes.map((m) => m.resourceId).sort()).toEqual([res.CMM]);
     const ev = events(id);
     expect(ev.slice(-2).map((e) => e.type)).toEqual(['INSPECTION_FAILED', 'REWORK_SENT']);
     expect(ev.at(-2)!.payload.reason).toBe('Porosity');
-    expect((ev.at(-2)!.payload.lines as unknown[]).length).toBe(2);
+    expect((ev.at(-2)!.payload.lines as unknown[]).length).toBe(1);
     expect(ev.at(-1)!.payload).toEqual({
       toStepId: steps[1].id, toStepName: '3D Printing (SLM)', toOperationId: opAt(id, 'PRINT'), operationId: opAt(id, 'QC'),
     });
@@ -334,24 +334,23 @@ describe('cancelOrder', () => {
     advanceTo(id, 1);
     mustOk(start(id));
     mustOk(complete(id));
+    // Past printing (consumed powder), now packing with 2 kits reserved.
     const p = create({ quantity: 2 });
-    advanceTo(p, 1);
+    advanceTo(p, 6);
     mustOk(start(p));
-    expect(resource('TI64').reserved).toBe(1.2);
+    expect(resource('PACK').reserved).toBe(2);
     const consumesBefore = movesOf(p, 'CONSUME');
     const r = cancelOrder(db, { orderId: p, version: order(p).version, reason: 'Customer withdrew' }, ctx);
     expect(r.ok).toBe(true);
     expect(order(p)).toMatchObject({ status: 'CANCELLED' });
-    expect(resource('TI64').reserved).toBe(0);
-    expect(movesOf(p, 'RELEASE').map((m) => [m.resourceId, m.quantity]).sort()).toEqual(
-      [[res.TI64, 1.2], [res.ARGON, 4]].sort(),
-    );
+    expect(resource('PACK').reserved).toBe(0);
+    expect(movesOf(p, 'RELEASE').filter((m) => m.stepId === st.PACK).map((m) => [m.resourceId, m.quantity])).toEqual([[res.PACK, 2]]);
     expect(movesOf(p, 'CONSUME')).toEqual(consumesBefore);
     expect(consumesBefore.length).toBeGreaterThan(0);
     const ev = events(p).at(-1)!;
     expect(ev.type).toBe('CANCELLED');
     expect(ev.payload.reason).toBe('Customer withdrew');
-    expect(ev.payload.releasedReservation).toEqual(expect.arrayContaining([{ resourceId: res.TI64, quantity: 1.2 }]));
+    expect(ev.payload.releasedReservation).toEqual([{ resourceId: res.PACK, quantity: 2 }]);
     // cannot act on a cancelled order
     const again = cancelOrder(db, { orderId: p, version: order(p).version }, ctx);
     expect(!again.ok && again.error.code).toBe('NOT_ACTIVE');
@@ -374,7 +373,7 @@ describe('optimistic lock and not found', () => {
   it('refuses stale version with exact copy and no side effects', () => {
     const id = create();
     mustOk(start(id));
-    const r = startStep(db, { orderId: id, version: 0 }, ctx);
+    const r = startStep(db, { orderId: id, version: 0, labourId: freeLabourFor(db, id) }, ctx);
     expect(r.ok).toBe(false);
     expect(!r.ok && r.error).toEqual({ code: 'STALE_VERSION', message: 'This order changed — refreshed.' });
     const c = completeStep(db, { orderId: id, version: 0, actuals: planned(id) }, ctx);
@@ -384,7 +383,7 @@ describe('optimistic lock and not found', () => {
   });
 
   it('returns NOT_FOUND for unknown order', () => {
-    const r = startStep(db, { orderId: 9999, version: 0 }, ctx);
+    const r = startStep(db, { orderId: 9999, version: 0, labourId: 1 }, ctx);
     expect(!r.ok && r.error).toEqual({ code: 'NOT_FOUND', message: 'Order not found — it may have been reset.' });
     const c = cancelOrder(db, { orderId: 9999, version: 0 }, ctx);
     expect(!c.ok && c.error.code).toBe('NOT_FOUND');
@@ -445,7 +444,9 @@ describe('copied route', () => {
     });
     const started = ev.at(-1)!;
     expect(started).toMatchObject({ type: 'STARTED', stepId: st.PRINT, stepName: '3D Printing (SLM)' });
-    expect(started.payload).toEqual({ operationId: opAt(id, 'PRINT') });
+    expect(started.payload).toEqual({
+      operationId: opAt(id, 'PRINT'), labourId: expect.any(Number), labourName: expect.any(String), labourRole: 'Technician',
+    });
     expect(movesOf(id, 'RESERVE').every((m) => m.stepId === st.PRINT)).toBe(true);
   });
 });
@@ -455,7 +456,7 @@ describe('editing a product while orders are in flight', () => {
     const old = create();
     const cranial = PRODUCTS.find((p) => p.code === 'CRANIAL')!;
     const def = productDefinition(
-      { ...cranial, recipe: { PRINT: [['TI64', 1.0], ['ARGON', 2], ['SLM', 6], ['TECH', 0.5]] } }, res, st,
+      { ...cranial, recipe: { PRINT: [['TI64', 1.0], ['ARGON', 2], ['SLM', 6]] } }, res, st,
     );
     expect(must(saveDefinition(db, { id: prod.CRANIAL, revision: 1, definition: def }, ctx))).toEqual({ revision: 2 });
 

@@ -1,4 +1,5 @@
-import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export const orders = sqliteTable(
   'orders',
@@ -21,6 +22,11 @@ export const orders = sqliteTable(
     /** The current order_operations.id. Kept after cancel, like currentStepId. */
     currentOperationId: integer('current_operation_id'),
     stage: text('stage'),
+    /**
+     * Who is doing the current step: set by Start, cleared when the stage leaves IN_PROGRESS.
+     * No FK: workforce's labourers.id (module boundary).
+     */
+    labourId: integer('labour_id'),
     reworkCount: integer('rework_count').notNull().default(0),
     version: integer('version').notNull().default(0),
     createdAt: text('created_at').notNull(),
@@ -29,6 +35,8 @@ export const orders = sqliteTable(
   (t) => [
     index('orders_status_idx').on(t.status),
     index('orders_product_idx').on(t.productId),
+    // One person, one step at a time — enforced by the database too, not only by startStep.
+    uniqueIndex('orders_labour_busy_idx').on(t.labourId).where(sql`labour_id is not null`),
   ],
 );
 
@@ -51,7 +59,7 @@ export const orderOperations = sqliteTable(
   ],
 );
 
-/** The copied recipe of one operation: its machine/labour lines plus the BOM lines it consumes. */
+/** The copied recipe of one operation: its machine lines plus the BOM lines it consumes. */
 export const orderOperationLines = sqliteTable(
   'order_operation_lines',
   {

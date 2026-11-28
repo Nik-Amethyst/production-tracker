@@ -75,7 +75,7 @@ export function DefinitionEditor({
     const labelOf = (list: EditorOption[], id: string) => { const o = list.find((x) => String(x.id) === id); return o?.name ?? o?.label; };
     for (const [i, o] of ops.entries()) {
       if (o.resources.some((r) => r.resourceId === '')) {
-        return setError(`Operation ${i + 1}: choose a machine or labour line`);
+        return setError(`Operation ${i + 1}: choose a machine`);
       }
     }
     for (const [k, b] of bom.entries()) {
@@ -146,10 +146,10 @@ export function DefinitionEditor({
                   </label>
                 </div>
                 <div className="grid gap-2">
-                  <p className="text-[0.8125rem] text-muted-foreground">Machines and labour (per unit)</p>
+                  <p className="text-[0.8125rem] text-muted-foreground">Machines (per unit)</p>
                   {o.resources.map((r, j) => (
                     <div key={r.key} className="flex items-center gap-2">
-                      <Select label={`Operation ${n} resource ${j + 1}`} value={r.resourceId} blank="Choose machine or labour…" options={equipment}
+                      <Select label={`Operation ${n} resource ${j + 1}`} value={r.resourceId} blank="Choose machine…" options={equipment}
                         onChange={(v) => patchOp(o.key, (x) => ({ ...x, resources: x.resources.map((l) => (l.key === r.key ? { ...l, resourceId: v } : l)) }))} />
                       <input aria-label={`Operation ${n} resource ${j + 1} quantity`} inputMode="decimal" className={qtyClass} value={r.qty}
                         onChange={(e) => { const v = e.currentTarget.value; patchOp(o.key, (x) => ({ ...x, resources: x.resources.map((l) => (l.key === r.key ? { ...l, qty: v } : l)) })); }} />
@@ -159,9 +159,9 @@ export function DefinitionEditor({
                     </div>
                   ))}
                   <div>
-                    <Button type="button" variant="outline" size="sm" aria-label={`Add machine or labour to operation ${n}`}
+                    <Button type="button" variant="outline" size="sm" aria-label={`Add machine to operation ${n}`}
                       onClick={() => patchOp(o.key, (x) => ({ ...x, resources: [...x.resources, { key: nextKey(), resourceId: '', qty: '1' }] }))}>
-                      <Plus aria-hidden />Add machine or labour
+                      <Plus aria-hidden />Add machine
                     </Button>
                   </div>
                 </div>
