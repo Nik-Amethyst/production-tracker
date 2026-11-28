@@ -40,6 +40,10 @@ More screens: [production board](docs/screenshots/board.png) ·
   **Start** also asks which free machine of that type at that station runs it; a machine runs one
   step at a time. A station's **capacity** is its number of machines, its number of labour, a
   number you type, or no limit.
+- **Expiry dates.** A material can have an expiry date: each lot received gets one, steps use the
+  lot that expires first, and an expired lot is blocked like a lot on hold. A product can have a
+  shelf life (days, months or years) in its definition; when an order finishes it gets an expiry
+  date, for example finished 29 Nov 2026 with 6 months expires 29 May 2027.
 - **Master data CRUD** for units and conversions, materials, machines, labour, stations and
   products. Archive anything; delete only what history does not reference.
 - **Traceability.** Append-only order events and a stock ledger with receipt code and lot.
@@ -106,6 +110,7 @@ failed sign-ins, refused actions and user changes.
 1. **Units.** Add units of measure and, if needed, conversions: a global one such as
    `kg → g = 1000`, or a pack size for one material such as `cyl → m³ = 10` for argon.
 2. **Materials** and **machine types** (on the Machines page). Give each a code, a name and a stock unit.
+   Tick **Has expiry date** for a material whose lots expire: each receipt line then asks for the date.
    Materials also take a low-stock threshold. The stock unit cannot change once the resource has
    movements or is used by a product.
 3. **Stations.** The work centres, which are the board's columns: name, whether it is an
@@ -122,7 +127,8 @@ failed sign-ins, refused actions and user changes.
    archived, not deleted.
 4. **Products.** Create a product, open it and choose **Edit definition**. Add operations (pick a
    station, write instructions, add machine hours per unit), attach BOM materials to
-   the operation that consumes them, and **Save definition**. Each save raises the product's revision.
+   the operation that consumes them, set **Has expiry date** and the shelf life if the device
+   expires, and **Save definition**. Each save raises the product's revision.
    A definition needs at least one BOM material.
 
 If someone else saved the record while your edit dialog was open, Save is refused with

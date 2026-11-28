@@ -154,6 +154,10 @@ ADR-19 to ADR-24 record them).
   asked not to be consulted for 8 hours. The AI's own calls (one machine per step, "number of
   labour" counts qualified people, a station edit touches only the machines it showed) are in
   ADR-34 and the machines spec for review.
+- **Expiry round.** The AI asked two questions (expired lots blocked or only flagged; shelf life
+  unit) and built the rest. One of its own calls was wrong and corrected before commit: requiring
+  the expiry date when a draft is saved broke the Receive stock shortcut, so the date is now
+  required when the receipt is posted (ADR-35).
 - **Concurrency checked by one machine.** The race test runs 4 processes on one laptop; it proves
   the design refuses collisions cleanly, not how the app behaves under real multi-site load
   (`docs/CONCURRENCY.md`).

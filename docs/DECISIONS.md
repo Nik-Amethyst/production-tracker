@@ -917,3 +917,41 @@ no machines gives it capacity 0, and Start says to add one.
 
 **When we'd revisit.** Machine maintenance and downtime (a machine out of service without being
 archived), calibration due dates (ISO 13485 §7.6), or steps that need two machines at once.
+
+## ADR-35 Expiry dates: lots used by expiry first, expired lots blocked, devices get a date on finishing
+
+**Context.** Implant powder and sterile packaging expire, and so does a finished device. Lots were
+used oldest first (ADR-26) with no dates. The request: a *has expiry date* checkbox on materials
+and products, an expiry date on purchased items, items used by expiry date first, and a product
+shelf life in its definition, so an order finished on 29 Nov 2026 with 6 months expires on
+29 May 2027.
+
+**Decision.**
+- **Materials** have `has_expiry`. Each lot's date lives in `lot_expiries` (material, lot,
+  date), written when a receipt is posted. A line of such a material needs a lot and a date to
+  post (a draft may lack them, so the Receive stock shortcut still works); the date may not be
+  before the date received; a later delivery of the same lot must carry the same date.
+- **Use by expiry first (FEFO).** Consumption takes lots with a date, earliest first, then lots
+  without one, oldest first. **Expired lots are blocked** (decided with the user): like a held lot
+  (ADR-27) their stock is on hand but not available, so Start, Create order and Complete see the
+  shortfall. A lot is usable through the end of its date, in the server's local time (as for due
+  dates); expiry is judged against the clock, so a lot that expires overnight is blocked in the
+  morning without any job running.
+- **Products** have a shelf life, number plus days, months or years (decided with the user), as
+  part of the revisioned definition. An order copies it at creation like the route; finishing sets
+  `orders.expires_on` = finish date + shelf life. Months and years keep the day and clamp to the
+  month's end (31 Aug + 6 months = 28 Feb). The date shows on the order page, the device history
+  record, the orders list and the FINISHED event.
+- **Lists sort by expiry**: the Lots page and a material's lots go soonest expiry first.
+
+**Alternatives.** Warn on expired lots but still use them (the user chose to block). Store the
+date on each ledger row (a lot would have as many dates as deliveries). A nightly job that moves
+expired stock to a quarantine status (state that can go stale; computing from the clock cannot).
+Months only for shelf life (the user chose a unit).
+
+**Consequences.** Stock and lot pages depend on the date: the same data shows less available
+tomorrow. Tests that seed fixed dates pin the clock. Unticking *has expiry date* keeps the dates
+already recorded, and they still block.
+
+**When we'd revisit.** Operators choosing a lot by hand, expiry warnings ahead of the date (for
+example 30 days), shelf life that depends on storage conditions, or UDI labels that print the date.
