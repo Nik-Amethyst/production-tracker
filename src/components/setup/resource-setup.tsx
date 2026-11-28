@@ -15,10 +15,21 @@ const COPY = {
   MACHINE: { title: 'Machines', noun: 'machine', one: 'machine', description: 'Equipment the steps book time on.' },
 } as const;
 
-/** The Materials and Machines setup pages are one page with a different kind. */
+/** The Materials setup page; the Machines page shows the same table as its machine types (ADR-34). */
 export function ResourceSetupPage({ kind }: { kind: ResourceView['kind'] }) {
-  const db = getDb();
   const copy = COPY[kind];
+  return (
+    <>
+      <PageHeader title={copy.title} description={copy.description} />
+      <ResourceTable kind={kind} />
+    </>
+  );
+}
+
+/** The table of one resource kind with its create/edit/archive/delete actions. */
+export function ResourceTable({ kind, label, one }: { kind: ResourceView['kind']; label?: string; one?: string }) {
+  const db = getDb();
+  const copy = { ...COPY[kind], ...(label ? { title: label } : {}), ...(one ? { one, noun: one } : {}) };
   const isMaterial = kind === 'MATERIAL';
   const items = listResources(db, { kind, includeArchived: true });
   const uoms = listUoms(db);
@@ -66,7 +77,6 @@ export function ResourceSetupPage({ kind }: { kind: ResourceView['kind'] }) {
 
   return (
     <>
-      <PageHeader title={copy.title} description={copy.description} />
       <SetupTable label={copy.title} columns={columns} rows={rows} empty={`No ${copy.title.toLowerCase()} yet.`}
         action={
           <EntityDialog primary triggerLabel={`New ${copy.one}`} title={`New ${copy.one}`} submitLabel="Create"

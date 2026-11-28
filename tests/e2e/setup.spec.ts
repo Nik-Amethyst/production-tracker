@@ -55,8 +55,8 @@ test('materials: create one, see it in Stock with 0 on hand, delete it', async (
   await expect(row(page, 'Materials', 'CoCr powder')).toHaveCount(0);
 });
 
-test('machines have no low-stock threshold', async ({ page }) => {
-  for (const [path, button] of [['/setup/machines', 'New machine']] as const) {
+test('machine types have no low-stock threshold', async ({ page }) => {
+  for (const [path, button] of [['/setup/machines', 'New machine type']] as const) {
     await page.goto(path);
     await page.getByRole('button', { name: button }).click();
     const dialog = page.getByRole('dialog', { name: button });
@@ -99,7 +99,9 @@ test('stations: edit capacity, reorder, and the board shows the new capacity', a
   await page.goto('/setup/stations');
   await page.getByRole('button', { name: 'Edit 3D Printing (SLS polymer)' }).click();
   const dialog = page.getByRole('dialog', { name: /Edit 3D Printing/ });
-  await dialog.getByLabel('Capacity').fill('2');
+  // It counts its one machine; switch to a typed number (ADR-34).
+  await dialog.getByLabel('Capacity').selectOption('FIXED');
+  await dialog.getByLabel('Orders at a time').fill('2');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toBeHidden();
   await page.goto('/board');
@@ -116,7 +118,8 @@ test('station capacity must be 1 to 20', async ({ page }) => {
   await page.goto('/setup/stations');
   await page.getByRole('button', { name: 'Edit 3D Printing (SLS polymer)' }).click();
   const dialog = page.getByRole('dialog', { name: /Edit 3D Printing/ });
-  await dialog.getByLabel('Capacity').fill('21');
+  await dialog.getByLabel('Capacity').selectOption('FIXED');
+  await dialog.getByLabel('Orders at a time').fill('21');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.getByText('Capacity must be from 1 to 20')).toBeVisible();
 });

@@ -1,7 +1,9 @@
 import { PageHeader } from '@/components/page-header';
 import { OrderCardView } from '@/components/order-card';
 import { getDb } from '@/shared/db/client';
-import { getBoard, getLabourOptions, type BoardColumn, type LabourOption, type OrderCard } from '@/modules/production';
+import {
+  getBoard, getLabourOptions, getMachineOptions, type BoardColumn, type LabourOption, type MachineOption, type OrderCard,
+} from '@/modules/production';
 import { getFreeLots, listResources } from '@/modules/inventory';
 import type { ResourceRef } from '@/components/complete-dialog';
 import { Badge } from '@/components/ui/badge';
@@ -16,8 +18,9 @@ export default function BoardPage() {
   // Send the client only names, units and free lots; each card's recipe and rework targets come from its own route.
   const lots = getFreeLots(db);
   const resources: ResourceRef[] = listResources(db, { includeArchived: true })
-    .map(({ id, name, unit }) => ({ id, name, unit, lots: lots.get(id) }));
+    .map(({ id, name, unit, kind }) => ({ id, name, unit, kind, lots: lots.get(id) }));
   const labour = getLabourOptions(db);
+  const machines = getMachineOptions(db);
 
   return (
     <>
@@ -28,14 +31,14 @@ export default function BoardPage() {
       {/* Columns share the width with a 13.5rem floor: 5 fit at 1440px, 8 at 1920px; past that the board scrolls sideways. */}
       <div data-wide className="relative -mx-4 overflow-x-auto px-4 pb-4 md:-mx-8 md:px-8">
         <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(13.5rem, 1fr))` }}>
-          {columns.map((col) => <Column key={col.step.id} col={col} resources={resources} labour={labour} />)}
+          {columns.map((col) => <Column key={col.step.id} col={col} resources={resources} labour={labour} machines={machines} />)}
         </div>
       </div>
     </>
   );
 }
 
-function Column({ col, resources, labour }: { col: BoardColumn; resources: ResourceRef[]; labour: LabourOption[] }) {
+function Column({ col, resources, labour, machines }: { col: BoardColumn; resources: ResourceRef[]; labour: LabourOption[]; machines: MachineOption[] }) {
   const { step } = col;
   const headingId = `col-${step.code}`;
   const busy = col.inProgress.length;
@@ -58,15 +61,18 @@ function Column({ col, resources, labour }: { col: BoardColumn; resources: Resou
           ))}
         </div>
       </header>
-      <Section label="In progress" orders={col.inProgress} col={col} resources={resources} labour={labour} />
-      <Section label="Waiting" orders={col.waiting} col={col} resources={resources} labour={labour} />
+      <Section label="In progress" orders={col.inProgress} col={col} resources={resources} labour={labour} machines={machines} />
+      <Section label="Waiting" orders={col.waiting} col={col} resources={resources} labour={labour} machines={machines} />
     </section>
   );
 }
 
 function Section({
-  label, orders, col, resources, labour,
-}: { label: 'In progress' | 'Waiting'; orders: OrderCard[]; col: BoardColumn; resources: ResourceRef[]; labour: LabourOption[] }) {
+  label, orders, col, resources, labour, machines,
+}: {
+  label: 'In progress' | 'Waiting'; orders: OrderCard[]; col: BoardColumn; resources: ResourceRef[];
+  labour: LabourOption[]; machines: MachineOption[];
+}) {
   return (
     <div className="grid gap-2">
       <h3 className="flex items-baseline justify-between px-0.5 text-xs text-muted-foreground">
@@ -83,7 +89,7 @@ function Section({
             const recipeIds = new Set(o.operation?.recipe.map((r) => r.resourceId));
             return (
               <li key={o.id}>
-                <OrderCardView order={o} resources={resources.filter((r) => recipeIds.has(r.id))} labour={labour}
+                <OrderCardView order={o} resources={resources.filter((r) => recipeIds.has(r.id))} labour={labour} machines={machines}
                   atCapacity={col.atCapacity} inProgressCount={col.inProgress.length} />
               </li>
             );

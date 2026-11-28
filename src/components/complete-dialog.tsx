@@ -21,7 +21,7 @@ import { Textarea } from '@/components/ui/textarea';
 type Mode = 'complete' | 'fail';
 
 /** A recipe resource's name and unit; materials also carry their free lots, oldest first (ADR-26). */
-export type ResourceRef = Pick<ResourceView, 'id' | 'name' | 'unit'> & { lots?: FreeLot[] };
+export type ResourceRef = Pick<ResourceView, 'id' | 'name' | 'unit'> & { kind?: ResourceView['kind']; lots?: FreeLot[] };
 type StepRef = Pick<StepDef, 'id' | 'name' | 'sequence'>;
 
 export type CompleteDialogProps = {

@@ -18,24 +18,25 @@ async function openEdit(page: Page, url: string, button: string) {
 
 test('two people edit the same station: the second save is refused, not lost', async ({ page, context }) => {
   const pageB = await context.newPage();
-  const a = await openEdit(page, '/setup/stations', 'Edit CNC Finishing');
-  const b = await openEdit(pageB, '/setup/stations', 'Edit CNC Finishing');
+  // Packaging's capacity is a typed number (ADR-34), so both edit the same field.
+  const a = await openEdit(page, '/setup/stations', 'Edit Packaging & Release');
+  const b = await openEdit(pageB, '/setup/stations', 'Edit Packaging & Release');
 
-  await a.getByLabel('Capacity').fill('4');
+  await a.getByLabel('Orders at a time').fill('4');
   await a.getByRole('button', { name: 'Save' }).click();
   await expect(a).toBeHidden();
 
-  await b.getByLabel('Capacity').fill('1');
+  await b.getByLabel('Orders at a time').fill('1');
   await b.getByRole('button', { name: 'Save' }).click();
-  await expect(pageB.getByText('CNC Finishing was changed by someone else since you opened it — refreshed. Open it again to see the latest.')).toBeVisible();
+  await expect(pageB.getByText('Packaging & Release was changed by someone else since you opened it — refreshed. Open it again to see the latest.')).toBeVisible();
   await expect(b).toBeHidden();
 
   // B's page now shows A's value; reopening starts from it, and saving works.
-  const row = pageB.getByRole('table', { name: 'Stations' }).getByRole('row', { name: /CNC Finishing/ });
+  const row = pageB.getByRole('table', { name: 'Stations' }).getByRole('row', { name: /Packaging & Release/ });
   await expect(row).toContainText('4');
-  const again = await openEdit(pageB, '/setup/stations', 'Edit CNC Finishing');
-  await expect(again.getByLabel('Capacity')).toHaveValue('4');
-  await again.getByLabel('Capacity').fill('3');
+  const again = await openEdit(pageB, '/setup/stations', 'Edit Packaging & Release');
+  await expect(again.getByLabel('Orders at a time')).toHaveValue('4');
+  await again.getByLabel('Orders at a time').fill('3');
   await again.getByRole('button', { name: 'Save' }).click();
   await expect(again).toBeHidden();
   await expect(row).toContainText('3');

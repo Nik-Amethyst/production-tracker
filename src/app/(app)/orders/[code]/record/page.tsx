@@ -66,7 +66,7 @@ export default async function DeviceHistoryRecordPage({ params }: { params: Prom
         <ChevronLeft aria-hidden className="size-3.5" />Back to {order.code}
       </Link>
       <PageHeader title={`Device history record · ${order.code}`}
-        description="Everything that went into this order: steps, people, inspections and material lots."
+        description="Everything that went into this order: steps, people, machines, inspections and material lots."
         actions={<PrintButton />} />
 
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-4 print:grid-cols-4">
@@ -99,7 +99,8 @@ export default async function DeviceHistoryRecordPage({ params }: { params: Prom
         <table aria-label="Production history" className="w-full text-sm">
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr><th scope="col" className={th}>When</th><th scope="col" className={th}>What</th>
-              <th scope="col" className={th}>Done by</th><th scope="col" className={th}>Recorded by</th></tr>
+              <th scope="col" className={th}>Done by</th><th scope="col" className={th}>Machine</th>
+              <th scope="col" className={th}>Recorded by</th></tr>
           </thead>
           <tbody>
             {history.map((h) => (
@@ -107,6 +108,7 @@ export default async function DeviceHistoryRecordPage({ params }: { params: Prom
                 <td className={cn(td, 'whitespace-nowrap tabular-nums')}><time dateTime={h.at}>{formatDateTime(h.at)}</time></td>
                 <td className={td}>{h.text}</td>
                 <td className={cn(td, 'whitespace-nowrap')}>{h.doneBy ?? '–'}</td>
+                <td className={cn(td, 'whitespace-nowrap font-mono text-[0.8125rem]')}>{h.machine ?? '–'}</td>
                 <td className={cn(td, 'whitespace-nowrap text-muted-foreground')}>{h.recordedBy}</td>
               </tr>
             ))}

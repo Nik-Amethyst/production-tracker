@@ -30,6 +30,10 @@ export type FormField = {
   step?: number | 'any';
   /** A select that may be left empty shows this as its blank option. */
   blank?: string;
+  /** Shown (and submitted) only while the select `field` has `value`, e.g. the number for "Input". */
+  showWhen?: { field: string; value: string };
+  /** A heading shown above this field, to group a run of checkboxes. */
+  group?: string;
 };
 
 const selectClass = 'h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20';
@@ -56,7 +60,7 @@ function EntityDialogInner({
         aria-label={triggerAriaLabel}>
         {triggerLabel}
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
@@ -80,12 +84,18 @@ function EntityForm({
   const id = (name: string) => `${uid}-${name}`;
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
+  // Current values of the selects other fields depend on (showWhen).
+  const watched = new Set(fields.flatMap((f) => (f.showWhen ? [f.showWhen.field] : [])));
+  const [selected, setSelected] = useState<Record<string, string>>(() => Object.fromEntries(
+    fields.filter((f) => watched.has(f.name)).map((f) => [f.name, String(f.value ?? '')]),
+  ));
+  const shown = (f: FormField) => !f.showWhen || selected[f.showWhen.field] === f.showWhen.value;
 
   function submit(form: HTMLFormElement) {
     const data = new FormData(form);
     const input: Record<string, unknown> = { ...extra };
     for (const f of fields) {
-      if (f.readOnly) continue;
+      if (f.readOnly || !shown(f)) continue;
       input[f.name] = f.type === 'checkbox' ? data.get(f.name) !== null : String(data.get(f.name) ?? '');
     }
     startTransition(async () => {
@@ -114,17 +124,18 @@ function EntityForm({
 
   return (
     <form noValidate className="grid gap-4" onSubmit={(e) => { e.preventDefault(); submit(e.currentTarget); }}>
-      {fields.map((f) => {
+      {fields.filter(shown).map((f) => {
+        const heading = f.group && <p key={`${f.name}-group`} className="-mb-2 font-medium">{f.group}</p>;
         const fieldError = error?.field === f.name ? error.message : undefined;
         const aria = fieldError ? { 'aria-invalid': true, 'aria-describedby': `${id(f.name)}-error` } : {};
         if (f.type === 'checkbox') {
-          return (
+          return [heading, (
             <label key={f.name} className="flex cursor-pointer items-center gap-2">
               <input type="checkbox" name={f.name} defaultChecked={f.value === true} className="size-4 accent-primary" />
               {f.label}
               {f.hint && <span className="text-muted-foreground">{f.hint}</span>}
             </label>
-          );
+          )];
         }
         return (
           <div key={f.name} className="grid gap-1.5">
@@ -134,6 +145,7 @@ function EntityForm({
             </Label>
             {f.type === 'select' ? (
               <select id={id(f.name)} name={f.name} defaultValue={String(f.value ?? '')} disabled={f.readOnly}
+                onChange={watched.has(f.name) ? (e) => setSelected((v) => ({ ...v, [f.name]: e.target.value })) : undefined}
                 className={selectClass} {...aria}>
                 {f.blank !== undefined && <option value="">{f.blank}</option>}
                 {f.blank === undefined && f.value === undefined && <option value="" disabled>Choose…</option>}

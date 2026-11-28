@@ -13,7 +13,7 @@ import { StartButton } from '@/components/order-card';
 import { MaterialShortBadge } from '@/components/material-short-badge';
 import { getDb } from '@/shared/db/client';
 import {
-  getBoard, getLabourOptions, getOrderByCode, getOrderProgress, type OrderCard, type StepInfo,
+  getBoard, getLabourOptions, getMachineOptions, getOrderByCode, getOrderProgress, type OrderCard, type StepInfo,
 } from '@/modules/production';
 import { timeline, type OrderEvent } from '@/modules/traceability';
 import { consumptionVisits, historyRows, safeDecode, type Visit } from '@/lib/order-history';
@@ -174,13 +174,13 @@ function Actions({ order }: { order: OrderCard }) {
   const freeLots = getFreeLots(db);
   const resources = listResources(db, { includeArchived: true })
     .filter((r) => recipeIds.has(r.id))
-    .map(({ id, name, unit }) => ({ id, name, unit, lots: freeLots.get(id) }));
+    .map(({ id, name, unit, kind }) => ({ id, name, unit, kind, lots: freeLots.get(id) }));
   const column = getBoard(db, new Date()).find((c) => c.step.id === step.stationId);
   const inProgressCount = column?.inProgress.length ?? 0;
   return (
     <>
       {order.stage === 'WAITING' ? (
-        <StartButton order={order} step={step} resources={resources} labour={getLabourOptions(db)}
+        <StartButton order={order} step={step} resources={resources} labour={getLabourOptions(db)} machines={getMachineOptions(db)}
           atCapacity={column?.atCapacity ?? false} inProgressCount={inProgressCount} />
       ) : step.isInspection ? (
         <>
@@ -337,7 +337,10 @@ function Timeline({ events }: { events: OrderEvent[] }) {
     <ol aria-label="Timeline" className="grid rounded-lg border border-border bg-card">
       {rows.map((r) => (
         <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-border px-3 py-2.5 last:border-0">
-          <span>{r.text}{r.doneBy && <> — <span className="font-medium">{r.doneBy}</span></>}</span>
+          <span>
+            {r.text}{r.doneBy && <> — <span className="font-medium">{r.doneBy}</span></>}
+            {r.machine && <> on <span className="font-mono text-[0.8125rem]">{r.machine}</span></>}
+          </span>
           <span className="text-[0.8125rem] text-muted-foreground tabular-nums">
             {r.doneBy ? `recorded by ${r.recordedBy}` : r.recordedBy} · <time dateTime={r.at}>{formatDateTime(r.at)}</time>
           </span>

@@ -7,7 +7,7 @@
  */
 import { revalidatePath } from 'next/cache';
 import { authCtx } from '@/lib/session';
-import { getDb } from '@/shared/db/client';
+import { getDb, type Tx } from '@/shared/db/client';
 import { err, ok, type Result } from '@/shared/result';
 import { runCommand } from '@/shared/db/command';
 import * as catalog from '@/modules/catalog';
@@ -174,10 +174,15 @@ export async function saveStationAction(input: unknown): Promise<ActionResult> {
   if ('refused' in auth) return auth.refused;
   if (!isRecord(input)) return bad();
   const { ctx } = auth;
+  const capacityMode = text(input.capacityMode) || 'FIXED';
   const common = {
-    name: text(input.name), capacity: num(input.capacity) as number,
+    name: text(input.name), capacityMode: capacityMode as catalog.CapacityMode,
+    // Only "Input" has a number; the other modes keep the station's old one (ADR-34).
+    capacity: capacityMode === 'FIXED' ? num(input.capacity) as number : undefined,
     isInspection: input.isInspection === true || input.isInspection === 'on', description: text(input.description),
+    machines: machinesOf(input),
   };
+  const busyOn = { busyOn: (tx: Tx, machineId: number) => production.machineBusyOn(tx, machineId) };
   const id = idOf(input.id);
   if (id !== undefined) {
     const version = versionOf(input);
@@ -186,10 +191,10 @@ export async function saveStationAction(input: unknown): Promise<ActionResult> {
       const db = getDb();
       const current = catalog.listStations(db, { includeArchived: true }).find((s) => s.id === id);
       if (!current) return err('NOT_FOUND', 'That station no longer exists. Reload the page.');
-      return catalog.updateStation(db, { id, ...common, sortOrder: current.sortOrder, version }, ctx);
+      return catalog.updateStation(db, { id, ...common, sortOrder: current.sortOrder, version }, ctx, busyOn);
     }, 'Station saved');
   }
-  return run('createStation', () => catalog.createStation(getDb(), { code: text(input.code), ...common }, ctx), 'Station created');
+  return run('createStation', () => catalog.createStation(getDb(), { code: text(input.code), ...common }, ctx, busyOn), 'Station created');
 }
 
 export async function setStationActiveAction(id: number, active: boolean): Promise<ActionResult> {
@@ -232,13 +237,57 @@ export async function moveStationAction(id: number, direction: 'up' | 'down'): P
     for (const [i, s] of order.entries()) {
       if (s.sortOrder === i + 1) continue;
       const r = catalog.updateStation(db, {
-        id: s.id, name: s.name, capacity: s.capacity, isInspection: s.isInspection,
+        id: s.id, name: s.name, capacityMode: s.capacityMode, capacity: s.capacity, isInspection: s.isInspection,
         description: s.description, sortOrder: i + 1,
       });
       if (!r.ok) return r;
     }
     return ok(undefined);
   }), 'Station moved');
+}
+
+/** The station dialog posts one checkbox per machine it showed, named `machine:<id>` (ADR-34). */
+function machinesOf(input: Raw): { id: number; here: boolean }[] {
+  return Object.entries(input)
+    .filter(([k]) => k.startsWith('machine:'))
+    .map(([k, v]) => ({ id: Number(k.slice('machine:'.length)), here: v === true || v === 'on' }))
+    .filter((m) => isId(m.id));
+}
+
+// ---------- machines (ADR-34) ----------
+
+const machineBusy = (tx: Tx, machineId: number) => production.machineBusyOn(tx, machineId);
+
+export async function saveMachineAction(input: unknown): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
+  if (!isRecord(input)) return bad();
+  const stationId = idOf(input.stationId);
+  const typeId = idOf(input.typeId);
+  const common = {
+    name: text(input.name), typeId: typeId ?? NaN, stationId: stationId ?? null,
+  };
+  const id = idOf(input.id);
+  if (id !== undefined) {
+    const version = versionOf(input);
+    if (!isId(id) || version === null) return bad();
+    return run('updateMachine', () => catalog.updateMachine(getDb(), { id, ...common, version }, machineBusy), 'Machine saved');
+  }
+  return run('createMachine', () => catalog.createMachine(getDb(), { code: text(input.code), ...common }), 'Machine created');
+}
+
+export async function setMachineActiveAction(id: number, active: boolean): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
+  if (!isId(id)) return bad();
+  return run('setMachineActive', () => catalog.setMachineActive(getDb(), { id, active }, machineBusy), active ? 'Machine restored' : 'Machine archived');
+}
+
+export async function deleteMachineAction(id: number): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
+  if (!isId(id)) return bad();
+  return run('deleteMachine', () => catalog.deleteMachine(getDb(), { id }, (tx, mid) => production.isMachineUsed(tx, mid)), 'Machine deleted');
 }
 
 // ---------- labour (ADR-32) ----------

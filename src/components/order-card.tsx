@@ -3,7 +3,7 @@
 import { useId } from 'react';
 import Link from 'next/link';
 import { ArrowUp, RotateCcw, UserRound } from 'lucide-react';
-import type { LabourOption, OrderCard, StepDef } from '@/modules/production';
+import type { LabourOption, MachineOption, OrderCard, StepDef } from '@/modules/production';
 
 import { formatDate } from '@/shared/format';
 import { Badge } from '@/components/ui/badge';
@@ -24,13 +24,15 @@ export type OrderCardProps = {
   resources: ResourceRef[];
   /** Every active person, for the Start dialog (ADR-32). */
   labour: LabourOption[];
+  /** Every active machine at a station; the Start dialog keeps those this step can use (ADR-34). */
+  machines: MachineOption[];
   /** Column state, for the Start button. */
   atCapacity: boolean;
   inProgressCount: number;
 };
 
 /** One order on the board: who it is, how urgent, and the one thing to do next. */
-export function OrderCardView({ order, resources, labour, atCapacity, inProgressCount }: OrderCardProps) {
+export function OrderCardView({ order, resources, labour, machines, atCapacity, inProgressCount }: OrderCardProps) {
   const step = order.operation;
   const mayAct = useCan(step?.isInspection ? 'inspection.decide' : 'steps.run');
   if (!step) return null;
@@ -78,6 +80,7 @@ export function OrderCardView({ order, resources, labour, atCapacity, inProgress
         <p className="flex items-center gap-1.5 text-[0.8125rem]" data-testid="labour">
           <UserRound aria-hidden className="size-3.5 text-muted-foreground" />
           <span className="sr-only">Worked on by </span>{order.labour.name}
+          {order.machine && <>{' '}<span className="text-muted-foreground">on <span className="font-mono">{order.machine.code}</span></span></>}
         </p>
       )}
 
@@ -96,7 +99,7 @@ export function OrderCardView({ order, resources, labour, atCapacity, inProgress
       {/* Inspection steps belong to QA, the rest to operators (ADR-30). Others see the card only. */}
       {mayAct && <div className="mt-1.5 flex gap-2 *:flex-1">
         {order.stage === 'WAITING' ? (
-          <StartButton order={order} step={step} resources={resources} labour={labour}
+          <StartButton order={order} step={step} resources={resources} labour={labour} machines={machines}
             atCapacity={atCapacity} inProgressCount={inProgressCount} />
         ) : step.isInspection ? (
           <>
@@ -113,9 +116,9 @@ export function OrderCardView({ order, resources, labour, atCapacity, inProgress
 
 /** Start, or why not: a full station disables it; otherwise the dialog asks who does the step. */
 export function StartButton({
-  order, step, resources, labour, atCapacity, inProgressCount,
+  order, step, resources, labour, machines, atCapacity, inProgressCount,
 }: {
-  order: OrderCard; step: StepDef; resources: ResourceRef[]; labour: LabourOption[];
+  order: OrderCard; step: StepDef; resources: ResourceRef[]; labour: LabourOption[]; machines: MachineOption[];
   atCapacity: boolean; inProgressCount: number;
 }) {
   const reasonId = useId();
@@ -136,5 +139,5 @@ export function StartButton({
       </Tooltip>
     );
   }
-  return <StartDialog order={order} step={step} resources={resources} labour={labour} />;
+  return <StartDialog order={order} step={step} resources={resources} labour={labour} machines={machines} />;
 }
