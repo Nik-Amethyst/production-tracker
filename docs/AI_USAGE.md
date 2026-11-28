@@ -148,6 +148,12 @@ ADR-19 to ADR-24 record them).
   Start dialog that asks who (ADR-32), and asked not to be consulted for 8 hours. The calls the AI
   made (a new module, one role per person, machines not modelled as units, deleting old labour hour
   movements in the migration) are listed in the labour spec for review.
+- **Machines round: two questions, then unattended.** The human asked for machines with an ID,
+  name and station, a capacity choice and machine checkboxes on the station. The AI asked two
+  questions (units keep a type; Start picks a machine), the human approved the written design and
+  asked not to be consulted for 8 hours. The AI's own calls (one machine per step, "number of
+  labour" counts qualified people, a station edit touches only the machines it showed) are in
+  ADR-34 and the machines spec for review.
 - **Concurrency checked by one machine.** The race test runs 4 processes on one laptop; it proves
   the design refuses collisions cleanly, not how the app behaves under real multi-site load
   (`docs/CONCURRENCY.md`).

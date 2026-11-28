@@ -130,10 +130,10 @@ function EntityForm({
         const aria = fieldError ? { 'aria-invalid': true, 'aria-describedby': `${id(f.name)}-error` } : {};
         if (f.type === 'checkbox') {
           return [heading, (
-            <label key={f.name} className="flex cursor-pointer items-center gap-2">
-              <input type="checkbox" name={f.name} defaultChecked={f.value === true} className="size-4 accent-primary" />
-              {f.label}
-              {f.hint && <span className="text-muted-foreground">{f.hint}</span>}
+            <label key={f.name} className="flex cursor-pointer items-start gap-2">
+              <input type="checkbox" name={f.name} defaultChecked={f.value === true} className="mt-0.5 size-4 shrink-0 accent-primary" />
+              {/* Label and hint flow as one line of text, so a long hint wraps under it, not beside it. */}
+              <span>{f.label}{f.hint && <span className="text-muted-foreground"> {f.hint}</span>}</span>
             </label>
           )];
         }

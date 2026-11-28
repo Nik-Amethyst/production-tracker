@@ -35,6 +35,11 @@ More screens: [production board](docs/screenshots/board.png) ·
   stations it may work at, and a station can take several roles. **Start** asks who does the step,
   offering only free people whose role works there (the first one preselected). A person is on one
   step at a time; completing, failing or cancelling the step frees them.
+- **Machines at stations.** Each machine has an ID (e.g. `CNC-01`), a name, a type (the machine
+  type product steps book hours on) and the station it stands at. When a step books machine hours,
+  **Start** also asks which free machine of that type at that station runs it; a machine runs one
+  step at a time. A station's **capacity** is its number of machines, its number of labour, a
+  number you type, or no limit.
 - **Master data CRUD** for units and conversions, materials, machines, labour, stations and
   products. Archive anything; delete only what history does not reference.
 - **Traceability.** Append-only order events and a stock ledger with receipt code and lot.
@@ -100,11 +105,17 @@ failed sign-ins, refused actions and user changes.
 
 1. **Units.** Add units of measure and, if needed, conversions: a global one such as
    `kg → g = 1000`, or a pack size for one material such as `cyl → m³ = 10` for argon.
-2. **Materials** (and **Machines**). Give each a code, a name and a stock unit.
+2. **Materials** and **machine types** (on the Machines page). Give each a code, a name and a stock unit.
    Materials also take a low-stock threshold. The stock unit cannot change once the resource has
    movements or is used by a product.
-3. **Stations.** The work centres, which are the board's columns: name, capacity (1 to 20),
-   whether it is an inspection step, and the column order.
+3. **Stations.** The work centres, which are the board's columns: name, whether it is an
+   inspection step, and the column order. **Capacity** is a choice: *Number of machines* (the
+   machines ticked for the station), *Number of labour* (the people whose role works there),
+   *Input* (a number from 1 to 20) or *No limit*. Tick **Use CNC-01 at this station** for each
+   machine that stands there; ticking a machine moves it from wherever it was.
+   **Machines.** Add each machine with its ID, name, type and station (or no station for a spare).
+   A machine running a step cannot be moved or archived; one that ever ran a step can only be
+   archived, not deleted.
    **Labour.** Add **roles** (code, name, and a **Works at** tick for each station) and **people**
    (name and role). The People table shows who is free and who is on which order. A person on a
    step cannot be archived until it is done; anyone who ever worked on an order can only be
@@ -208,7 +219,7 @@ src/
   app/            Next.js routes, layout and server actions
   components/     UI components
   modules/
-    catalog/      stations, products, BOM and SOP definitions
+    catalog/      stations, machines, products, BOM and SOP definitions
     production/   orders, their copied routes and status rules
     inventory/    units and conversions, resources, stock levels, reservations
     purchasing/   purchase receipts (draft, post, cancel)

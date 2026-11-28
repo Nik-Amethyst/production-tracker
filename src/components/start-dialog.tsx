@@ -50,7 +50,7 @@ export function StartDialog({ order, step, resources, labour, machines }: StartD
         <DialogHeader>
           <DialogTitle>{`Start ${step.name}`}</DialogTitle>
           <DialogDescription>
-            <span className="font-medium text-foreground">{order.code}</span> · {order.product} · qty {order.quantity}.
+            <span className="font-medium text-foreground">{order.code}</span> · {order.product} · qty {order.quantity}.{' '}
             {usesMachine(step, resources) ? 'Choose who does this step and which machine runs it.' : 'Choose who does this step.'}
           </DialogDescription>
         </DialogHeader>

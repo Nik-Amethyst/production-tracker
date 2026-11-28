@@ -25,7 +25,7 @@ public interface (boundaries enforced by lint). **Production** (orders, state ma
 **Catalog** (stations, products, BOM, SOP), **Inventory** (units, resources, stock ledger) and
 **Traceability** (event log) and **Workforce** (labour); **Purchasing** (receipts) depends on Inventory; **Identity** (users, roles) stands alone. Creating an order
 **copies the product's route, quantities and revision onto the order**, so editing a product never
-changes work in progress. Each command checks the role, runs in one SQLite transaction and refuses a stale version. Key rules: **R2** start needs a free station slot and enough *available* material,
+changes work in progress. Each command checks the role, runs in one transaction and refuses a stale version. Key rules: **R2** start needs a free station slot and enough *available* material,
 else it is refused with the shortfall; **R4** complete releases the reservation and consumes
 actuals, so reserved ≤ on hand always holds; **R6** an inspection fail needs a reason and sends the
 order back, which consumes resources again. Referenced records are archived, not deleted.
@@ -37,8 +37,8 @@ Consumption records its lot, oldest first. Rationale: `docs/DECISIONS.md`.
    In a product, **Edit definition** to build its route and BOM, then Save definition.
 2. **Receipts**: **New receipt**, add lines (material, quantity, unit, lot), Save, **Post receipt**.
 3. **New order**: pick a product, enter case ref, quantity, priority and due date.
-4. **Production board**: **Start** a waiting card and pick who does it, then **Complete** with the actual quantities. At inspection choose **Pass**, or
-   **Fail** with a reason and a rework operation.
+4. **Board**: **Start** a card (pick person and machine), **Complete** with actuals; at inspection
+   **Pass**, or **Fail** with a reason and a rework operation.
 5. **Stock**, **Lots**: on hand, reserved, available, ledger, orders per lot.
 6. **Dashboard** and **Orders**: KPIs, late and at-risk orders, and each order's timeline, product
    revision and planned vs actual consumption.
@@ -50,6 +50,6 @@ Consumption records its lot, oldest first. Rationale: `docs/DECISIONS.md`.
 - **Run with Docker:** `docker compose up --build`, then open http://localhost:3000.
 - **Run with Node 20:** `npm ci && npm run dev`, then open http://localhost:3000 (it migrates and
   seeds itself; no environment variables needed).
-- **Tests:** 431 Vitest unit and integration tests and 110 Playwright end-to-end tests, all
+- **Tests:** 456 Vitest unit and integration tests and 116 Playwright end-to-end tests, all
   passing; ESLint and `tsc`. Reviews: `docs/SECURITY.md`, `docs/CONCURRENCY.md`.
 - **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app _[to be added]_.

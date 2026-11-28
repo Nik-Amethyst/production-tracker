@@ -21,6 +21,8 @@ time. Done on 28 Nov 2026 on the `races` branch; decision record ADR-33.
 |---|---|---|
 | Start / complete / fail / cancel an order step | Order `version` (optimistic lock); the dialog submits the version it opened on. Capacity and stock checks run inside the transaction | `production-service.test.ts`; e2e `board.spec.ts` (stale card), `orders.spec.ts` (dialog open across a refresh) |
 | Start with a person | Person re-checked in the transaction (active, role works at the station, free); partial unique index on `orders.labour_id` | `labour.test.ts`; e2e `labour.spec.ts` (two users pick the same person) |
+| Start with a machine (ADR-34) | Machine re-checked in the transaction (active, at the station, of the step's type, free); partial unique index on `orders.machine_id` | `machines.test.ts`; e2e `machines.spec.ts` (two users pick the same machine); `races.test.ts` (no machine on two steps) |
+| Tick machines in a station edit | Only the machines the dialog showed are moved; a busy one is refused in the transaction; station `version` | `machines.test.ts` |
 | Create order | Code from `max + 1` inside the transaction; unique index on `orders.code` | `races.test.ts` (codes unique under 4 processes) |
 | Product definition | Product `revision` | `catalog.test.ts`; e2e `products.spec.ts` (second tab saves a stale definition) |
 | Purchase receipt edit / post / cancel | Receipt `version` | `purchasing.test.ts`; e2e `receipts.spec.ts` |

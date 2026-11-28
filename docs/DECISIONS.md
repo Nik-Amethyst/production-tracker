@@ -834,7 +834,7 @@ Start is still the event's actor, so the record shows both who did the work and 
 Old labour hour movements are deleted by the migration.
 
 **When we'd revisit.** Shifts or rosters (free also depends on who is on shift), skill levels,
-labour cost, or machines tracked as individual units.
+labour cost, or machines tracked as individual units (done in ADR-34).
 
 ## ADR-33 Two users at once: immediate transactions and versioned master data
 
@@ -870,3 +870,50 @@ open during a reorder is refused once. Writers queue behind each other, which SQ
 
 **When we'd revisit.** Several instances under real load (Postgres, row locks), or users who need
 to see who changed a record and when (an audit log of master-data edits).
+
+## ADR-34 Machines are units at a station; capacity is machines, labour, a number or no limit
+
+**Context.** Machines were only types (SLM printer, CNC machine) that product steps book hours on,
+and a station's capacity was a typed number standing in for how many machines it had. The request:
+a machine with a name, an ID and a station; capacity chosen as the number of machines, the number
+of labour, a typed number, or no limit; a checkbox per machine in the station dialog; and Start
+naming the machine, so one machine runs one step at a time.
+
+**Decision.**
+- **A machine is a unit with a type** (decided with the user). `catalog.machines`: ID (code),
+  name, type (a MACHINE resource), station (or none, for a spare), active, version. Product steps
+  keep booking hours on the type, and Complete keeps recording actual hours, so products, the BOM
+  and SOP editor and stock are unchanged.
+- **Capacity mode on the station**: `MACHINES` (active machines at the station), `LABOUR` (active
+  people whose active role works there, busy or not), `FIXED` (the typed number, 1–20) or
+  `UNLIMITED`. Production computes it (`capacityOf`), because it is the only module that sees
+  both catalog and workforce; the board, dashboard, bottleneck and Start all use it. A station with
+  no limit is never at capacity and never the bottleneck.
+- **Start takes a machine** when the step books machine hours (decided with the user): an active
+  machine at that station, of a type the step books, not running another step. One per step, even
+  if a step books two types (my call). Checked in the transaction; a partial unique index on
+  `orders.machine_id` is the backstop (`MACHINE_UNAVAILABLE`). Cleared on complete, fail and
+  cancel. The STARTED event records the machine's id, ID and name; the timeline and the device
+  history record show it.
+- **The station dialog assigns machines.** One checkbox per machine it shows; ticking moves the
+  machine here, unticking leaves it at no station. Only the machines the dialog showed are
+  touched, so one added elsewhere after it opened stays put. A machine running a step cannot be
+  moved, retyped or archived; one that ran a step is archived, not deleted; a station with
+  machines is not deleted.
+- **Migration 0010** creates one machine per unit of capacity for each machine type a station's
+  steps book (`CNC-01`, `CNC-02` …) and sets `MACHINES` where a station books exactly one type, so
+  every station's capacity is the same number as before. Orders in progress keep going with no
+  machine named.
+
+**Alternatives.** Machines replace types, so steps book hours on the station's machines (rewrites
+every product, the editor and the migration of routes; the user chose units with a type). Units
+without a Start pick (capacity only; does not stop one machine running two steps). Several
+machines per step, one per type (no step in the demo needs it; more UI). Counting only free
+people for "Number of labour" (the limit would move while people work, which is what it limits).
+
+**Consequences.** Start needs a machine registered at the station for any step that books machine
+hours: a station with none says so in the dialog. Setting a station to *Number of machines* with
+no machines gives it capacity 0, and Start says to add one.
+
+**When we'd revisit.** Machine maintenance and downtime (a machine out of service without being
+archived), calibration due dates (ISO 13485 §7.6), or steps that need two machines at once.
