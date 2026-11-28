@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ExpiryText } from '@/components/expiry-text';
 import { ChevronLeft, Download } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
 import { PageHeader } from '@/components/page-header';
@@ -35,7 +36,7 @@ function LotList({ q }: { q: string }) {
   return (
     <>
       <PageHeader title="Lots"
-        description="Every material lot received, what is left, and the orders that used it. Open a lot to see everything it went into." />
+        description="Every material lot received, soonest expiry first: what is left, and the orders that used it. Expired lots are not used. Open a lot to see everything it went into." />
       <form method="get" action="/lots" role="search" aria-label="Search lots" className="mb-3 flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
           Search
@@ -56,11 +57,12 @@ function LotList({ q }: { q: string }) {
       ) : (
         <div role="region" aria-label="Lots table" tabIndex={0}
           className="relative overflow-x-auto rounded-lg border border-border bg-card outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-          <table aria-label="Lots" className="w-full min-w-[48rem] text-sm">
+          <table aria-label="Lots" className="w-full min-w-[54rem] text-sm">
             <thead className="border-b border-border text-xs text-muted-foreground">
               <tr>
                 <th scope="col" className={cn(th, 'text-left')}>Lot</th>
                 <th scope="col" className={cn(th, 'text-left')}>Material</th>
+                <th scope="col" className={cn(th, 'text-left')}>Expires</th>
                 <th scope="col" className={cn(th, 'text-left')}>First received</th>
                 <th scope="col" className={cn(th, 'text-right')}>Received</th>
                 <th scope="col" className={cn(th, 'text-right')}>Left</th>
@@ -74,6 +76,7 @@ function LotList({ q }: { q: string }) {
                   <td className="px-3 py-2.5">
                     <Link href={`/resources/${encodeURIComponent(l.resourceCode)}`} className={textLink}>{l.resourceName}</Link>
                   </td>
+                  <td className="px-3 py-2.5"><ExpiryText expiresOn={l.expiresOn} expired={l.expired && l.remaining > 0} /></td>
                   <td className="px-3 py-2.5 whitespace-nowrap tabular-nums"><time dateTime={l.firstAt}>{formatDate(l.firstAt)}</time></td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(l.received, l.unit)}</td>
                   <td className={cn('px-3 py-2.5 text-right tabular-nums', l.remaining === 0 && 'text-muted-foreground')}>
@@ -224,6 +227,7 @@ function Received({ lots }: { lots: LotSummary[] }) {
           <tr>
             <th scope="col" className={cn(th, 'text-left')}>Material</th>
             <th scope="col" className={cn(th, 'text-left')}>Receipts</th>
+            <th scope="col" className={cn(th, 'text-left')}>Expires</th>
             <th scope="col" className={cn(th, 'text-right')}>Received</th>
             <th scope="col" className={cn(th, 'text-right')}>Left</th>
             <th scope="col" className={cn(th, 'text-right')}><span className="sr-only">Hold</span></th>
@@ -240,6 +244,7 @@ function Received({ lots }: { lots: LotSummary[] }) {
                   <span key={c}>{i > 0 && ', '}<Link href={`/receipts/${encodeURIComponent(c)}`} className={textLink}>{c}</Link></span>
                 ))}
               </td>
+              <td className="px-3 py-2.5"><ExpiryText expiresOn={l.expiresOn} expired={l.expired && l.remaining > 0} /></td>
               <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(l.received, l.unit)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{l.remaining === 0 ? 'Used up' : formatQty(l.remaining, l.unit)}</td>
               <td className="px-3 py-2 text-right">

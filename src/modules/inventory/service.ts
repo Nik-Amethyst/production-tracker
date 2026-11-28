@@ -1,5 +1,6 @@
 import { eq, inArray } from 'drizzle-orm';
-import { resources, stockMovements, uoms } from './schema';
+import { lotExpiries, resources, stockMovements, uoms } from './schema';
+import { isYmd } from '@/shared/dates';
 import { err, ok, type Result } from '@/shared/result';
 import { roundQty } from '@/shared/qty';
 import { MAX_QTY, MAX_QTY_TEXT } from '@/shared/limits';
@@ -9,22 +10,28 @@ import {
   type Line, type MovementRef, type ResourceKind, type ResourceView,
 } from './domain/stock';
 import { allocateFifo, lotBalances, type LotBalance } from './domain/lots';
-import { heldLots, heldQuantities, lotMovesOf } from './holds';
+import { lotMovesOf } from './holds';
+import { blockedQuantities, lotExpiriesOf, usableLots } from './expiry';
 
 type Row = typeof resources.$inferSelect;
 export type ResourceRow = { r: Row; unit: string };
 
-/** `held` = what is left in held lots (ADR-27); it is on hand but not available. */
-export function toView({ r, unit }: ResourceRow, held = 0): ResourceView {
+/**
+ * `blocked.held` = what is left in held lots (ADR-27), `blocked.expired` in expired lots (ADR-35);
+ * both are on hand but not available.
+ */
+export function toView({ r, unit }: ResourceRow, blocked = { held: 0, expired: 0 }): ResourceView {
   const material = r.kind === 'MATERIAL';
   const onHand = material ? r.onHand : 0;
   const reserved = material ? r.reserved : 0;
-  const heldQty = material ? roundQty(held) : 0;
-  const available = material ? roundQty(r.onHand - r.reserved - heldQty) : 0;
+  const heldQty = material ? roundQty(blocked.held) : 0;
+  const expiredQty = material ? roundQty(blocked.expired) : 0;
+  const available = material ? roundQty(r.onHand - r.reserved - heldQty - expiredQty) : 0;
   return {
     id: r.id, code: r.code, name: r.name, kind: r.kind as ResourceKind, unit,
     uomId: r.uomId, description: r.description, active: r.active,
-    onHand, reserved, held: heldQty, available, lowStockThreshold: r.lowStockThreshold,
+    onHand, reserved, held: heldQty, expired: expiredQty, hasExpiry: material && r.hasExpiry,
+    available, lowStockThreshold: r.lowStockThreshold,
     isLow: material && r.lowStockThreshold != null && available < r.lowStockThreshold,
     version: r.version,
   };
@@ -35,10 +42,11 @@ type Reader = Pick<Db, 'select'>;
 export function getResourcesByIds(tx: Tx | Reader, ids: number[]): ResourceView[] {
   if (ids.length === 0) return [];
   const unique = [...new Set(ids)];
-  const held = heldQuantities(tx, unique);
+  // Expiry is judged against the clock now: a lot that expired overnight is blocked from the morning.
+  const blocked = blockedQuantities(tx, unique, new Date());
   return tx.select({ r: resources, unit: uoms.code }).from(resources)
     .innerJoin(uoms, eq(resources.uomId, uoms.id))
-    .where(inArray(resources.id, unique)).all().map((row) => toView(row, held.get(row.r.id)));
+    .where(inArray(resources.id, unique)).all().map((row) => toView(row, blocked.get(row.r.id)));
 }
 
 function move(
@@ -115,10 +123,10 @@ export function consume(tx: Tx, reserved: Line[], actual: Line[], ref: MovementR
     const onHand = roundQty(r.onHand - l.quantity);
     setStock(tx, r.id, { onHand });
     r.onHand = onHand;
-    // One CONSUME row per lot it came out of, oldest lot first (ADR-26), skipping held lots
-    // (ADR-27). checkCanConsume already counted held stock as unavailable, so the free lots cover it.
-    const held = heldLots(tx, [r.id]).get(r.id) ?? new Set<string>();
-    const free = lotsOf(tx, r.id).filter((b) => !held.has(b.lot));
+    // One CONSUME row per lot it came out of, earliest expiry first then oldest (ADR-26, ADR-35),
+    // skipping held (ADR-27) and expired lots. checkCanConsume already counted both as unavailable,
+    // so the usable lots cover it.
+    const free = usableLots(tx, r.id, new Date());
     if (roundQty(free.reduce((a, b) => a + b.quantity, 0)) < l.quantity) {
       throw new Error(`consume: ${r.name} free lots cannot cover ${l.quantity}`);
     }
@@ -134,7 +142,8 @@ export function lotsOf(tx: Tx | Reader, resourceId: number): LotBalance[] {
   return lotBalances(lotMovesOf(tx, resourceId));
 }
 
-export type ReceiveLine = { resourceId: number; quantity: number; lot?: string | null };
+/** `expiresOn` (YYYY-MM-DD) is required for a material with expiry (ADR-35), and ignored otherwise. */
+export type ReceiveLine = { resourceId: number; quantity: number; lot?: string | null; expiresOn?: string | null };
 export type ReceiveRef = {
   receiptId: number | null; receiptCode: string | null; actor: string | null; at: string;
 };
@@ -155,6 +164,25 @@ export function receive(tx: Tx, lines: ReceiveLine[], ref: ReceiveRef): Result<v
     }
     if (l.quantity > MAX_QTY) {
       return err('INVALID_INPUT', `Quantity must be ${MAX_QTY_TEXT} or less`, 'quantity');
+    }
+    if (r.hasExpiry) {
+      if (!l.lot?.trim()) return err('INVALID_INPUT', `${r.name} has an expiry date: give the line a lot`, 'lot');
+      if (!l.expiresOn || !isYmd(l.expiresOn)) return err('INVALID_INPUT', `Enter the expiry date of ${r.name} lot ${l.lot}`, 'expiresOn');
+    }
+  }
+  // One date per lot: a later delivery of the same lot must carry the date it already has.
+  const dates = lotExpiriesOf(tx, lines.map((l) => l.resourceId));
+  for (const l of lines) {
+    const r = views.find((v) => v.id === l.resourceId)!;
+    if (!r.hasExpiry) continue;
+    const lot = l.lot!.trim();
+    const known = dates.get(r.id)?.get(lot);
+    if (known && known !== l.expiresOn) {
+      return err('INVALID_INPUT', `${r.name} lot ${lot} already expires on ${known} — use that date or another lot`, 'expiresOn');
+    }
+    if (!known) {
+      tx.insert(lotExpiries).values({ resourceId: r.id, lot, expiresOn: l.expiresOn! }).run();
+      dates.set(r.id, (dates.get(r.id) ?? new Map()).set(lot, l.expiresOn!));
     }
   }
   for (const l of lines) {

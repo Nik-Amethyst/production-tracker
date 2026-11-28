@@ -33,13 +33,15 @@ export const CONVERSIONS: readonly SeedConversion[] = [
 export type SeedResource = {
   code: string; name: string; kind: 'MATERIAL' | 'MACHINE'; unit: string;
   initialStock: number | null; lowStockThreshold: number | null;
+  /** Each lot has an expiry date (ADR-35). */
+  hasExpiry?: boolean;
 };
 
 export const RESOURCES: readonly SeedResource[] = [
-  { code: 'TI64', name: 'Ti-6Al-4V powder', kind: 'MATERIAL', unit: 'kg', initialStock: 30, lowStockThreshold: 5 },
+  { code: 'TI64', name: 'Ti-6Al-4V powder', kind: 'MATERIAL', unit: 'kg', initialStock: 30, lowStockThreshold: 5, hasExpiry: true },
   { code: 'ARGON', name: 'Argon gas', kind: 'MATERIAL', unit: 'm³', initialStock: 30, lowStockThreshold: 20 },
-  { code: 'PACK', name: 'Sterile packaging kit', kind: 'MATERIAL', unit: 'kit', initialStock: 40, lowStockThreshold: 10 },
-  { code: 'PA12', name: 'PA12 nylon powder', kind: 'MATERIAL', unit: 'kg', initialStock: 10, lowStockThreshold: 3 },
+  { code: 'PACK', name: 'Sterile packaging kit', kind: 'MATERIAL', unit: 'kit', initialStock: 40, lowStockThreshold: 10, hasExpiry: true },
+  { code: 'PA12', name: 'PA12 nylon powder', kind: 'MATERIAL', unit: 'kg', initialStock: 10, lowStockThreshold: 3, hasExpiry: true },
   { code: 'SLM', name: 'SLM printer', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
   { code: 'SLS', name: 'SLS printer', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
   { code: 'FURNACE', name: 'Heat-treatment furnace', kind: 'MACHINE', unit: 'h', initialStock: null, lowStockThreshold: null },
@@ -90,15 +92,25 @@ export const LABOUR: readonly { name: string; role: string }[] = [
   { name: 'Daranee', role: 'QA' }, { name: 'Preecha', role: 'QA' },
 ];
 
-/** Opening-stock lots (PR-0001), by material code; the quantities are RESOURCES[].initialStock. */
-export const OPENING_LOTS: Readonly<Record<string, string>> = {
-  TI64: 'TI64-2611-A', ARGON: 'AR-2611-A', PACK: 'PK-2611-A', PA12: 'PA12-2611-A',
-};
+/**
+ * Opening-stock lots (PR-0001). Per material they add up to RESOURCES[].initialStock.
+ * `expiresInDays` is from now (ADR-35): TI64-2611-B expires before TI64-2611-A, so steps use it
+ * first (FEFO); PK-2610-X expired 3 days ago, so what is left of it is blocked; PA12 runs out soon.
+ */
+export const OPENING_LOTS: readonly { resource: string; lot: string; quantity: number; expiresInDays?: number }[] = [
+  { resource: 'TI64', lot: 'TI64-2611-A', quantity: 25, expiresInDays: 400 },
+  { resource: 'TI64', lot: 'TI64-2611-B', quantity: 5, expiresInDays: 60 },
+  { resource: 'ARGON', lot: 'AR-2611-A', quantity: 30 },
+  { resource: 'PACK', lot: 'PK-2611-A', quantity: 30, expiresInDays: 200 },
+  { resource: 'PACK', lot: 'PK-2610-X', quantity: 10, expiresInDays: -3 },
+  { resource: 'PA12', lot: 'PA12-2611-A', quantity: 10, expiresInDays: 20 },
+];
 
 /** Receipts after the opening stock. `daysAgo` null = created now and left as a draft. */
 export type SeedReceipt = {
   supplier: string; supplierRef: string; note: string; daysAgo: number | null;
-  lines: { resource: string; quantity: number; unit: string; lot: string }[];
+  /** `expiresInDays`: from now; negative = already expired (ADR-35). */
+  lines: { resource: string; quantity: number; unit: string; lot: string; expiresInDays?: number }[];
 };
 
 export const RECEIPTS: readonly SeedReceipt[] = [
@@ -108,7 +120,7 @@ export const RECEIPTS: readonly SeedReceipt[] = [
   },
   {
     supplier: 'MedPack Ltd', supplierRef: '', note: 'Waiting for the delivery to arrive', daysAgo: null,
-    lines: [{ resource: 'PACK', quantity: 2, unit: 'box', lot: '' }],
+    lines: [{ resource: 'PACK', quantity: 2, unit: 'box', lot: 'PK-2612-A', expiresInDays: 365 }],
   },
 ];
 
@@ -177,6 +189,8 @@ export type SeedProduct = {
   route: readonly StationCode[];
   /** Per-unit overrides of a station recipe (material or machine), by station then resource. */
   recipe?: Partial<Record<StationCode, readonly (readonly [string, number])[]>>;
+  /** ADR-35: a finished device expires this long after it finished. */
+  shelfLife?: { amount: number; unit: 'DAY' | 'MONTH' | 'YEAR' };
 };
 
 const METAL: readonly StationCode[] = ['DESIGN', 'PRINT', 'POST', 'CNC', 'QC', 'CLEAN', 'PACK'];
@@ -184,20 +198,22 @@ const metal = (powder: number) => ({ PRINT: [['TI64', powder], ['ARGON', 2], ['S
 
 /** 8 products (§6): their SOP and BOM are derived from STEPS recipes plus the overrides here. */
 export const PRODUCTS: readonly SeedProduct[] = [
-  { code: 'CRANIAL', name: 'Cranial plate', description: 'Patient-specific titanium cranial plate.', route: METAL, recipe: metal(0.6) },
-  { code: 'MANDIBLE', name: 'Mandible reconstruction plate', description: 'Titanium plate for mandibular reconstruction.', route: METAL, recipe: metal(0.8) },
-  { code: 'ACETAB', name: 'Acetabular cup', description: 'Patient-specific titanium acetabular cup.', route: METAL, recipe: metal(1.2) },
-  { code: 'SPINE', name: 'Spinal cage', description: 'Titanium interbody fusion cage.', route: METAL, recipe: metal(0.4) },
-  { code: 'TALUS', name: 'Talus replacement', description: 'Patient-specific titanium talus.', route: METAL, recipe: metal(0.9) },
-  { code: 'HEMIPELVIS', name: 'Hemipelvis reconstruction implant', description: 'Large titanium pelvic reconstruction implant.', route: METAL, recipe: metal(2.5) },
+  { code: 'CRANIAL', name: 'Cranial plate', description: 'Patient-specific titanium cranial plate.', shelfLife: { amount: 5, unit: 'YEAR' }, route: METAL, recipe: metal(0.6) },
+  { code: 'MANDIBLE', name: 'Mandible reconstruction plate', description: 'Titanium plate for mandibular reconstruction.', shelfLife: { amount: 5, unit: 'YEAR' }, route: METAL, recipe: metal(0.8) },
+  { code: 'ACETAB', name: 'Acetabular cup', description: 'Patient-specific titanium acetabular cup.', shelfLife: { amount: 5, unit: 'YEAR' }, route: METAL, recipe: metal(1.2) },
+  { code: 'SPINE', name: 'Spinal cage', description: 'Titanium interbody fusion cage.', shelfLife: { amount: 5, unit: 'YEAR' }, route: METAL, recipe: metal(0.4) },
+  { code: 'TALUS', name: 'Talus replacement', description: 'Patient-specific titanium talus.', shelfLife: { amount: 5, unit: 'YEAR' }, route: METAL, recipe: metal(0.9) },
+  { code: 'HEMIPELVIS', name: 'Hemipelvis reconstruction implant', description: 'Large titanium pelvic reconstruction implant.', shelfLife: { amount: 5, unit: 'YEAR' }, route: METAL, recipe: metal(2.5) },
   {
     code: 'ORBITAL', name: 'Orbital floor implant', description: 'Titanium orbital floor implant; no CNC finishing.',
-    route: ['DESIGN', 'PRINT', 'POST', 'QC', 'CLEAN', 'PACK'], recipe: metal(0.6),
+    route: ['DESIGN', 'PRINT', 'POST', 'QC', 'CLEAN', 'PACK'], recipe: metal(0.6), shelfLife: { amount: 5, unit: 'YEAR' },
   },
   {
     code: 'KNEE-GUIDE', name: 'Knee cutting guide', description: 'Patient-specific polymer knee cutting guide.',
     route: ['DESIGN', 'SLS', 'QC', 'CLEAN', 'PACK'],
     recipe: { SLS: [['PA12', 0.3], ['SLS', 4]] },
+    // A polymer guide is used soon after it is made.
+    shelfLife: { amount: 6, unit: 'MONTH' },
   },
 ];
 
@@ -220,6 +236,7 @@ export function productDefinition(
 ): {
   operations: { sequence: number; stationId: number; instructions: string; resources: { resourceId: number; quantityPerUnit: number }[] }[];
   bom: { resourceId: number; quantityPerUnit: number; operationSeq: number }[];
+  shelfLife: { amount: number; unit: 'DAY' | 'MONTH' | 'YEAR' } | null;
 } {
   const kind = (c: string) => RESOURCES.find((r) => r.code === c)!.kind;
   const operations = p.route.map((code, i) => ({
@@ -229,7 +246,7 @@ export function productDefinition(
   }));
   const bom = p.route.flatMap((code, i) => productLines(p, code).filter(([c]) => kind(c) === 'MATERIAL')
     .map(([c, q]) => ({ resourceId: res[c], quantityPerUnit: q, operationSeq: i + 1 })));
-  return { operations, bom };
+  return { operations, bom, shelfLife: p.shelfLife ?? null };
 }
 
 export const ACTORS = ['Ploy', 'Arthit', 'Nok', 'Somchai'] as const;

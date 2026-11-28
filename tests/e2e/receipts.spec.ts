@@ -168,6 +168,8 @@ test('a receipt line with quantity 0 is refused on Save, and the draft keeps its
 
 test('posting with "hold for incoming inspection" books the stock but holds the lot until released', async ({ page }) => {
   await page.goto('/receipts/PR-0003');
+  // The seeded draft has a lot (its kits expire, ADR-35); clear it to see the refusal.
+  await page.getByLabel('Line 1 lot').fill('');
   await page.getByRole('button', { name: 'Post receipt PR-0003' }).click();
   let dialog = page.getByRole('alertdialog');
   await dialog.getByLabel('Hold these lots until incoming inspection').check();

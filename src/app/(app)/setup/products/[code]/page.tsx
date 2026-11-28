@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { periodText } from '@/shared/dates';
 import { notFound } from 'next/navigation';
 import { ChevronLeft, Pencil } from 'lucide-react';
 import { IfCan } from '@/components/permissions';
@@ -34,6 +35,7 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-mono text-[0.8125rem]">{p.code}</span>
               <span data-testid="product-revision">{p.revision === 0 ? 'No definition yet' : `Revision ${p.revision}`}</span>
+              <span data-testid="shelf-life">{p.shelfLife ? `Expires ${periodText(p.shelfLife.amount, p.shelfLife.unit)} after finishing` : 'No expiry date'}</span>
               {!p.active && <Badge variant="outline">Archived</Badge>}
               {p.orderable
                 ? <Badge variant="secondary">Orderable</Badge>

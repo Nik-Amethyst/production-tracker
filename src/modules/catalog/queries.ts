@@ -1,3 +1,4 @@
+import type { ShelfLife } from './service';
 import { asc, eq } from 'drizzle-orm';
 import { bomLines, products, sopOperationResources, sopOperations, stations } from './schema';
 import { err, ok, type Result } from '@/shared/result';
@@ -23,6 +24,8 @@ export type ProductHeader = {
   id: number; code: string; name: string; description: string; active: boolean; revision: number; updatedAt: string;
   /** Edit lock for the header (ADR-33); the definition has `revision`. */
   version: number;
+  /** Part of the definition (ADR-35); null = no expiry date. */
+  shelfLife: ShelfLife | null;
 };
 
 export type OperationView = {
@@ -82,9 +85,12 @@ function loadBom(db: Reader, productId: number): BomLineView[] {
   });
 }
 
+const shelfLifeOf = (p: ProductRow): ShelfLife | null =>
+  (p.shelfLifeAmount && p.shelfLifeUnit ? { amount: p.shelfLifeAmount, unit: p.shelfLifeUnit } : null);
+
 const header = (p: ProductRow): ProductHeader => ({
   id: p.id, code: p.code, name: p.name, description: p.description, active: p.active,
-  revision: p.revision, updatedAt: p.updatedAt, version: p.version,
+  revision: p.revision, updatedAt: p.updatedAt, version: p.version, shelfLife: shelfLifeOf(p),
 });
 
 export function getProductByCode(db: Reader, code: string): ProductDetail | null {
@@ -113,7 +119,7 @@ export function listProducts(db: Reader, opts: { includeArchived?: boolean } = {
 }
 
 export type OrderableProduct = {
-  product: { id: number; code: string; name: string; revision: number };
+  product: { id: number; code: string; name: string; revision: number; shelfLife: ShelfLife | null };
   operations: { sequence: number; stationId: number; stationCode: string; stationName: string; instructions: string;
     resources: { resourceId: number; quantityPerUnit: number }[] }[];
   bom: { resourceId: number; quantityPerUnit: number; operationSeq: number }[];
@@ -128,7 +134,7 @@ export function orderability(tx: Reader, productId: number): Result<OrderablePro
   const reason = notOrderableReason(p, ops.map((o) => ({ name: o.stationName, active: o.stationActive })), bom.length);
   if (reason) return err('NOT_ORDERABLE', `${p.name} cannot be ordered: ${reason}`);
   return ok({
-    product: { id: p.id, code: p.code, name: p.name, revision: p.revision },
+    product: { id: p.id, code: p.code, name: p.name, revision: p.revision, shelfLife: shelfLifeOf(p) },
     operations: ops.map((o) => ({
       sequence: o.sequence, stationId: o.stationId, stationCode: o.stationCode, stationName: o.stationName,
       instructions: o.instructions,

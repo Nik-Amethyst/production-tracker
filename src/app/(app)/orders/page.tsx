@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ExpiryText } from '@/components/expiry-text';
 import { ArrowUp, RotateCcw } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
@@ -98,7 +99,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         </div>
       ) : (
       <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
-        <table className="w-full min-w-[56rem] text-sm">
+        <table className="w-full min-w-[62rem] text-sm">
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>
               <th scope="col" className={th}>Order</th>
@@ -107,6 +108,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               <th scope="col" className={th}>Stage</th>
               <th scope="col" className={th}>Priority</th>
               <th scope="col" className={th}>Due date</th>
+              <th scope="col" className={th}>Expires</th>
               <th scope="col" className={th}>Status</th>
             </tr>
           </thead>
@@ -145,6 +147,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       {due && <span className="ml-1.5 font-medium">{due === 'late' ? 'Late' : 'At risk'}</span>}
                     </span>
                   </td>
+                  <td className="px-3 py-2.5"><ExpiryText expiresOn={o.expiresOn} expired={o.expired} /></td>
                   <td className="px-3 py-2.5">
                     <span className="flex flex-wrap items-center gap-1.5">
                       <StatusBadge status={o.status} />

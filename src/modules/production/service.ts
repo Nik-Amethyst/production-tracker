@@ -16,6 +16,7 @@ import { getLabourer } from '@/modules/workforce';
 import { orderOperationLines, orderOperations, orders } from './schema';
 import { loadRoute } from './route';
 import { capacityOf } from './capacity';
+import { addPeriod, localYmd } from '@/shared/dates';
 import { findShortages, formatShortages, type Shortage } from './domain/shortage';
 import {
   decideCancel, decideComplete, decideFail, decideStart, plannedLines,
@@ -93,7 +94,7 @@ const at = (step: StepDef) => ({ currentOperationId: step.id, currentStepId: ste
 /** Optimistic-locked update; 0 rows changed → STALE_VERSION (rolls back the command). */
 function saveOrder(
   tx: Tx, order: OrderState, ctx: Ctx,
-  patch: Partial<Pick<OrderRow, 'status' | 'currentStepId' | 'currentOperationId' | 'stage' | 'reworkCount' | 'labourId' | 'machineId'>>,
+  patch: Partial<Pick<OrderRow, 'status' | 'currentStepId' | 'currentOperationId' | 'stage' | 'reworkCount' | 'labourId' | 'machineId' | 'expiresOn'>>,
 ): Result<void> {
   const res = tx.update(orders)
     .set({ ...patch, version: order.version + 1, updatedAt: ctx.now.toISOString() })
@@ -228,6 +229,7 @@ export function createOrder(db: Db, input: unknown, ctx: Ctx): Result<{ id: numb
     const row = tx.insert(orders).values({
       code, productId: p.product.id, productRevision: p.product.revision, product: p.product.name,
       caseRef: v.caseRef, quantity: v.quantity, priority: v.priority, dueDate: v.dueDate,
+      shelfLifeAmount: p.product.shelfLife?.amount ?? null, shelfLifeUnit: p.product.shelfLife?.unit ?? null,
       status: 'ACTIVE', currentStepId: null, currentOperationId: null, stage: 'WAITING', reworkCount: 0, version: 0,
       createdAt: ts, updatedAt: ts,
     }).returning().get();
@@ -375,13 +377,16 @@ export function completeStep(
     const lines = consumeStep(tx, order, step!, input.actuals, ctx);
     if (!lines.ok) return lines;
     const finished = 'finished' in d.value;
+    // A finished device expires its shelf life after today's (server local) date (ADR-35).
+    const row = tx.select({ amount: orders.shelfLifeAmount, unit: orders.shelfLifeUnit }).from(orders).where(eq(orders.id, order.id)).get()!;
+    const expiresOn = finished && row.amount && row.unit ? addPeriod(localYmd(ctx.now), row.amount, row.unit) : null;
     const events = [event(order, 'COMPLETED_STEP', step!, ctx, { lines: lines.value })];
-    if (finished) events.push(event(order, 'FINISHED', step!, ctx));
+    if (finished) events.push(event(order, 'FINISHED', step!, ctx, expiresOn ? { expiresOn } : undefined));
     record(tx, events);
     const next = 'nextStepId' in d.value ? all.find((s) => s.id === (d.value as { nextStepId: number }).nextStepId)! : null;
     const saved = saveOrder(tx, order, ctx, next
       ? { ...at(next), stage: 'WAITING', labourId: null, machineId: null }
-      : { status: 'COMPLETED', currentStepId: null, currentOperationId: null, stage: null, labourId: null, machineId: null });
+      : { status: 'COMPLETED', currentStepId: null, currentOperationId: null, stage: null, labourId: null, machineId: null, expiresOn });
     if (!saved.ok) return saved;
     return ok({ code: order.code, finished });
   });

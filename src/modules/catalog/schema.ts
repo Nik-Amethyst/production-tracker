@@ -49,6 +49,12 @@ export const products = sqliteTable('products', {
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
   /** Optimistic lock for the whole definition (SOP + BOM). */
   revision: integer('revision').notNull().default(1),
+  /**
+   * Shelf life, part of the definition (ADR-35): a finished order expires this long after it
+   * finished. Null amount = the product has no expiry date.
+   */
+  shelfLifeAmount: integer('shelf_life_amount'),
+  shelfLifeUnit: text('shelf_life_unit', { enum: ['DAY', 'MONTH', 'YEAR'] }),
   /** Optimistic lock for the header (name, description), separate from the definition's revision (ADR-33). */
   version: integer('version').notNull().default(0),
   updatedAt: text('updated_at').notNull(),

@@ -31,6 +31,8 @@ export const resources = sqliteTable('resources', {
   onHand: real('on_hand').notNull().default(0),
   reserved: real('reserved').notNull().default(0),
   lowStockThreshold: real('low_stock_threshold'),
+  /** Materials only (ADR-35): each received lot carries an expiry date, and steps use the earliest first. */
+  hasExpiry: integer('has_expiry', { mode: 'boolean' }).notNull().default(false),
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
   /** Optimistic lock for edits (ADR-33): an edit names the version it saw; each write bumps it. */
   version: integer('version').notNull().default(0),
@@ -51,6 +53,16 @@ export const stockMovements = sqliteTable('stock_movements', {
   lot: text('lot'),
   at: text('at').notNull(),
 });
+
+/**
+ * When a lot of a material expires (ADR-35), set by the receipt that brought it in. One date per
+ * lot: a later delivery of the same lot must carry the same date. Past it the lot is blocked.
+ */
+export const lotExpiries = sqliteTable('lot_expiries', {
+  resourceId: integer('resource_id').notNull().references(() => resources.id),
+  lot: text('lot').notNull(),
+  expiresOn: text('expires_on').notNull(),
+}, (t) => [uniqueIndex('lot_expiries_lot_idx').on(t.resourceId, t.lot)]);
 
 /**
  * Lot holds (quarantine, ADR-27). A row with no releasedAt is a current hold; released rows stay

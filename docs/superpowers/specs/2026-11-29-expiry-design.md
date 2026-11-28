@@ -20,7 +20,7 @@ finished order gets an expiry date: finished 29 Nov 2026 with a 6-month shelf li
 
 - **Materials:** `resources.has_expiry`. Setup → Materials has a *Has expiry date* checkbox.
 - **Receipts:** a line of a material with expiry needs a lot and an expiry date (*Expires*), not
-  before the date received. Lot expiries live in `lot_expiries` (material, lot, expires on); a
+  before the date received, by the time it is posted. Lot expiries live in `lot_expiries` (material, lot, expires on); a
   later delivery of the same lot must carry the same date.
 - **Use by expiry first (FEFO):** consumption takes lots with the earliest expiry first, then lots
   without one oldest first; expired and held lots are skipped. Expired stock is on hand but not
@@ -34,6 +34,6 @@ finished order gets an expiry date: finished 29 Nov 2026 with a 6-month shelf li
 
 ## Calls I made (correct me)
 
-- Expiry is required at save, not only at post, so the field error shows on the line.
+- A draft may lack the lot or date (the Receive stock shortcut makes a draft first); posting needs both. A date given on save is still checked.
 - A lot with an expiry must have a lot name.
 - Unticking *Has expiry date* on a material keeps the dates already recorded (they still block).

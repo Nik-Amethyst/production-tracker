@@ -9,6 +9,7 @@ import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT } from '@/shared/limits';
 import type { Db, Tx } from '@/shared/db/client';
 import { getResourcesByIds } from '@/modules/inventory';
 import { assignMachines, type BusyOn } from './machines';
+import type { PeriodUnit } from '@/shared/dates';
 
 export type Ctx = { actor: string | null; now: Date };
 
@@ -211,7 +212,10 @@ export type ProductDefinition = {
     resources: { resourceId: number; quantityPerUnit: number }[];
   }[];
   bom: { resourceId: number; quantityPerUnit: number; operationSeq: number }[];
+  /** ADR-35: how long a finished device lasts; null or omitted = no expiry date. */
+  shelfLife?: ShelfLife | null;
 };
+export type ShelfLife = { amount: number; unit: PeriodUnit };
 
 const qty = z.number('Quantity must be a number').positive('Quantity must be greater than 0')
   .max(MAX_QTY, `Quantity must be ${MAX_QTY_TEXT} or less`);
@@ -226,6 +230,11 @@ const definitionSchema = z.object({
     resourceId: z.number().int('Choose a material'), quantityPerUnit: qty,
     operationSeq: z.number('Choose an operation').int('Choose an operation'),
   })),
+  shelfLife: z.object({
+    amount: z.number('Shelf life must be a number').int('Shelf life must be a whole number')
+      .min(1, 'Shelf life must be from 1 to 1000').max(1000, 'Shelf life must be from 1 to 1000'),
+    unit: z.enum(['DAY', 'MONTH', 'YEAR'], 'Choose days, months or years'),
+  }).nullish(),
 });
 const saveSchema = z.object({ id: z.number().int(), revision: z.number().int(), definition: definitionSchema });
 
@@ -305,7 +314,10 @@ export function saveDefinition(
     if (definition.bom.length) tx.insert(bomLines).values(definition.bom.map((b) => ({ productId: id, ...b }))).run();
 
     const next = p.revision + 1;
-    const res = tx.update(products).set({ revision: next, updatedAt: ctx.now.toISOString() })
+    const res = tx.update(products).set({
+      revision: next, updatedAt: ctx.now.toISOString(),
+      shelfLifeAmount: definition.shelfLife?.amount ?? null, shelfLifeUnit: definition.shelfLife?.unit ?? null,
+    })
       .where(and(eq(products.id, id), eq(products.revision, revision))).run();
     if (res.changes === 0) return err('STALE_VERSION', STALE_PRODUCT);
     return ok({ revision: next });

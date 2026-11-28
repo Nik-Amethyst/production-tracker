@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { periodText } from '@/shared/dates';
 import { notFound } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
@@ -56,6 +57,8 @@ export default async function DeviceHistoryRecordPage({ params }: { params: Prom
     ['Status', STATUS[order.status]],
     ['Created', events[0] ? formatDateTime(events[0].at) : '–'],
     ['Due', formatDate(order.dueDate)],
+    ['Expires', order.expiresOn ? `${formatDate(order.expiresOn)}${order.expired ? ' (expired)' : ''}`
+      : order.shelfLife ? `${periodText(order.shelfLife.amount, order.shelfLife.unit)} after finishing` : 'No expiry date'],
     ['Record printed', formatDateTime(now.toISOString())],
   ];
 

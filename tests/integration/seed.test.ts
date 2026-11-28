@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDb, type Db } from '@/shared/db/client';
 import { orderEvents, orders, stockMovements } from '@/shared/db/schema';
 import { assertStockReconciles, createTestDb } from '../helpers/db';
@@ -18,6 +18,9 @@ process.env.TZ = 'Asia/Bangkok';
 afterAll(() => { if (origTz === undefined) delete process.env.TZ; else process.env.TZ = origTz; });
 
 const now = new Date('2026-11-25T08:00:00.000Z'); // 15:00 Bangkok
+// Lot expiry is judged against the clock (ADR-35); pin it to the seed's "now" so the numbers do not drift.
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now); });
+afterAll(() => { vi.useRealTimers(); });
 
 describe('seedDemo end state', () => {
   let db: Db;
@@ -119,8 +122,10 @@ describe('seedDemo end state', () => {
     const snap = listResources(db).filter((r) => r.kind === 'MATERIAL')
       .map((r) => [r.code, r.onHand, r.reserved, r.available]);
     expect(snap).toEqual([
-      ['ARGON', 22.8, 6, 16.8], ['PA12', 10, 0, 10], ['PACK', 37, 0, 37], ['TI64', 16.05, 2, 14.05],
+      ['ARGON', 22.8, 6, 16.8], ['PA12', 10, 0, 10], ['PACK', 37, 0, 27], ['TI64', 16.05, 2, 14.05],
     ]);
+    // The 10 kits of PK-2610-X expired 3 days ago (ADR-35): on hand, not available.
+    expect(listResources(db).find((r) => r.code === 'PACK')).toMatchObject({ expired: 10, hasExpiry: true });
   });
 
   it('seeds receipts PR-0001..0003: two posted with lots, one draft', () => {

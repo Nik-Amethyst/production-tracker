@@ -44,6 +44,7 @@ export function ResourceTable({ kind, label, one }: { kind: ResourceView['kind']
     ];
     if (isMaterial) {
       list.push({ name: 'lowStockThreshold', label: 'Low-stock threshold', type: 'number', min: 0, step: 'any', hint: '(optional)', value: r?.lowStockThreshold === null || r === undefined ? '' : String(r.lowStockThreshold) });
+      list.push({ name: 'hasExpiry', label: 'Has expiry date', type: 'checkbox', value: r?.hasExpiry ?? false, hint: '(each lot received gets one; earliest is used first)' });
     }
     list.push({ name: 'description', label: 'Description', type: 'textarea', value: r?.description, hint: '(optional)', maxLength: 500 });
     return list;
@@ -51,7 +52,7 @@ export function ResourceTable({ kind, label, one }: { kind: ResourceView['kind']
 
   const columns: SetupColumn[] = [
     { header: 'Name' }, { header: 'Code' }, { header: 'Unit' },
-    ...(isMaterial ? [{ header: 'Low-stock threshold', align: 'right' as const }] : []),
+    ...(isMaterial ? [{ header: 'Low-stock threshold', align: 'right' as const }, { header: 'Expiry' }] : []),
     { header: 'Status' },
   ];
   const rows: SetupRow[] = items.map((r) => ({
@@ -62,7 +63,10 @@ export function ResourceTable({ kind, label, one }: { kind: ResourceView['kind']
       r.name,
       <span key="c" className="font-mono text-[0.8125rem]">{r.code}</span>,
       r.unit,
-      ...(isMaterial ? [r.lowStockThreshold === null ? '–' : formatQty(r.lowStockThreshold, r.unit)] : []),
+      ...(isMaterial ? [
+        r.lowStockThreshold === null ? '–' : formatQty(r.lowStockThreshold, r.unit),
+        r.hasExpiry ? 'Has expiry date' : <span key="e" className="text-muted-foreground">–</span>,
+      ] : []),
       r.active ? 'Active' : <Badge key="s" variant="outline" className="text-muted-foreground">Archived</Badge>,
     ],
     actions: (

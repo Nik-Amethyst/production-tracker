@@ -392,7 +392,7 @@ describe('lot holds (ADR-27)', () => {
     finish(4, 4); // uses up A
     holdLot(db, { resourceId: P, lot: 'B', reason: 'Recall' }, hctx);
     const free = getFreeLots(db);
-    expect(free.get(P)).toEqual([{ lot: 'C', quantity: 1 }]);
+    expect(free.get(P)).toEqual([{ lot: 'C', quantity: 1, expiresOn: null }]);
     expect(free.has(2)).toBe(false);
   });
 

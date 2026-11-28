@@ -28,6 +28,10 @@ const lineSchema = z.object({
     .refine((n) => n <= MAX_QTY, { error: `Quantity must be ${MAX_QTY_TEXT} or less` }),
   uomId: z.number({ error: 'Choose a unit' }).int({ error: 'Choose a unit' }),
   lot: z.string({ error: 'Lot must be text' }).trim().max(40, { error: 'Lot must be 40 characters or fewer' }),
+  /** ADR-35: blank means none; required (and checked) for a material with expiry. */
+  expiresOn: z.string({ error: 'Expiry date must be a date' }).trim().nullish()
+    .transform((s) => (s ? s : null))
+    .refine((s) => s === null || isCalendarDate(s), { error: 'Expiry date must be a valid date (YYYY-MM-DD)' }),
 });
 
 const headerSchema = z.object({
@@ -43,7 +47,7 @@ const headerSchema = z.object({
   lines: z.array(lineSchema, { error: 'Lines must be a list' }),
 });
 
-export type ReceiptLineInput = { resourceId: number; quantity: number; uomId: number; lot: string };
+export type ReceiptLineInput = { resourceId: number; quantity: number; uomId: number; lot: string; expiresOn?: string | null };
 export type ReceiptInput = {
   supplier: string; supplierRef: string; receivedDate: string; note: string; lines: ReceiptLineInput[];
 };
@@ -62,10 +66,15 @@ function wrongStatus(r: Row, verb: string) {
   return err('WRONG_STATUS', `Only a draft receipt can be ${verb} — ${r.code} is ${r.status.toLowerCase()}`);
 }
 
-/** Lines must reference active materials and existing units. */
-function checkLines(tx: Tx, lines: ReceiptLineInput[], checkUnits = false): Result<void> {
+/**
+ * Lines must reference active materials and existing units. For a material with expiry (ADR-35) a
+ * date given must not be before the date received; posting (`checkUnits` false) also needs a lot
+ * and a date, while a draft may still lack them. For any other material the date is dropped.
+ */
+function checkLines(tx: Tx, lines: ReceiptLineInput[], checkUnits = false, receivedDate?: string): Result<void> {
+  const posting = !checkUnits;
   const views = getResourcesByIds(tx, lines.map((l) => l.resourceId));
-  for (const l of lines) {
+  for (const [i, l] of lines.entries()) {
     const v = views.find((x) => x.id === l.resourceId);
     if (!v) return err('NOT_FOUND', `Material ${l.resourceId} not found`, 'resourceId');
     if (v.kind !== 'MATERIAL') return err('INVALID_INPUT', `${v.name} is not a stock material`, 'resourceId');
@@ -75,6 +84,18 @@ function checkLines(tx: Tx, lines: ReceiptLineInput[], checkUnits = false): Resu
     if (checkUnits && !convertibleUoms(tx, v.id).some((u) => u.id === l.uomId && (u.active || u.id === v.uomId))) {
       return err('INVALID_INPUT', `${v.name} cannot be received in that unit`, 'uomId');
     }
+    if (!v.hasExpiry) {
+      l.expiresOn = null;
+      continue;
+    }
+    if (posting && !l.lot.trim()) return err('INVALID_INPUT', `Line ${i + 1}: ${v.name} has an expiry date, so give it a lot`, 'lot');
+    if (!l.expiresOn) {
+      if (posting) return err('INVALID_INPUT', `Line ${i + 1}: enter the expiry date of ${v.name}`, 'expiresOn');
+      continue;
+    }
+    if (receivedDate && l.expiresOn < receivedDate) {
+      return err('INVALID_INPUT', `Line ${i + 1}: ${v.name} expires before the date received`, 'expiresOn');
+    }
   }
   return ok(undefined);
 }
@@ -83,6 +104,7 @@ function insertLines(tx: Tx, receiptId: number, lines: ReceiptLineInput[]): void
   for (const l of lines) {
     tx.insert(receiptLines).values({
       receiptId, resourceId: l.resourceId, quantity: roundQty(l.quantity), uomId: l.uomId, lot: l.lot,
+      expiresOn: l.expiresOn ?? null,
     }).run();
   }
 }
@@ -92,7 +114,7 @@ export function createReceipt(db: Db, input: unknown, ctx: Ctx): Result<{ id: nu
   if (!p.ok) return p;
   const v = p.value;
   return runCommand(db, (tx) => {
-    const checked = checkLines(tx, v.lines, true);
+    const checked = checkLines(tx, v.lines, true, v.receivedDate);
     if (!checked.ok) return checked;
     const { max } = tx.select({ max: sql<number | null>`max(cast(substr(${purchaseReceipts.code}, 4) as integer))` })
       .from(purchaseReceipts).get()!;
@@ -130,7 +152,7 @@ export function updateReceipt(
   return runCommand(db, (tx) => {
     const r = loadDraft(tx, input.id, input.version, 'changed');
     if (!r.ok) return r;
-    const checked = checkLines(tx, v.lines, true);
+    const checked = checkLines(tx, v.lines, true, v.receivedDate);
     if (!checked.ok) return checked;
     const saved = save(tx, r.value, {
       supplier: v.supplier, supplierRef: v.supplierRef, receivedDate: v.receivedDate, note: v.note,
@@ -160,7 +182,8 @@ export function postReceipt(
       const n = lines.findIndex((l) => l.lot.trim() === '');
       if (n >= 0) return err('INVALID_INPUT', `Line ${n + 1} has no lot: give it one to hold it for inspection`, 'lot');
     }
-    const checked = checkLines(tx, lines);
+    // A material may have been given expiry since the draft was saved: the same rule applies.
+    const checked = checkLines(tx, lines, false, r.value.receivedDate);
     if (!checked.ok) return checked;
     const units = new Map(listUoms(tx, { includeArchived: true }).map((u) => [u.id, u]));
     const converted: number[] = [];
@@ -179,7 +202,7 @@ export function postReceipt(
     const at = ctx.now.toISOString();
     const actor = normaliseActor(ctx.actor);
     const rec = receive(
-      tx, lines.map((l, i) => ({ resourceId: l.resourceId, quantity: converted[i], lot: l.lot || null })),
+      tx, lines.map((l, i) => ({ resourceId: l.resourceId, quantity: converted[i], lot: l.lot || null, expiresOn: l.expiresOn })),
       { receiptId: r.value.id, receiptCode: r.value.code, actor, at },
     );
     if (!rec.ok) return rec;

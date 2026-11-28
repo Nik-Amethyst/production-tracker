@@ -130,6 +130,8 @@ export async function saveResourceAction(input: unknown): Promise<ActionResult> 
   const common = {
     name: text(input.name), uomId: num(input.uomId) as number, description: text(input.description),
     lowStockThreshold: num(input.lowStockThreshold) ?? null,
+    // Only the material dialog has the checkbox (ADR-35); a machine type sends nothing.
+    ...('hasExpiry' in input ? { hasExpiry: input.hasExpiry === true || input.hasExpiry === 'on' } : {}),
   };
   const id = idOf(input.id);
   if (id !== undefined) {

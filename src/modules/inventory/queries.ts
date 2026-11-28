@@ -4,7 +4,9 @@ import { roundQty } from '@/shared/qty';
 import type { Db, Tx } from '@/shared/db/client';
 import { toView } from './service';
 import { lotBalances } from './domain/lots';
-import { heldLots, heldQuantities } from './holds';
+import { heldLots } from './holds';
+import { blockedQuantities, fefo, lotExpiriesOf } from './expiry';
+import { isExpired } from '@/shared/dates';
 import type { ResourceView } from './domain/stock';
 
 export type Movement = {
@@ -27,9 +29,9 @@ const KIND_ORDER: Record<string, number> = { MATERIAL: 0, MACHINE: 1 };
 export function listResources(
   db: Db, opts: { kind?: ResourceView['kind']; includeArchived?: boolean } = {},
 ): ResourceView[] {
-  const held = heldQuantities(db);
-  return db.select({ r: resources, unit: uoms.code }).from(resources)
-    .innerJoin(uoms, eq(resources.uomId, uoms.id)).all().map((row) => toView(row, held.get(row.r.id)))
+  const all = db.select({ r: resources, unit: uoms.code }).from(resources).innerJoin(uoms, eq(resources.uomId, uoms.id)).all();
+  const blocked = blockedQuantities(db, all.map((x) => x.r.id), new Date());
+  return all.map((row) => toView(row, blocked.get(row.r.id)))
     .filter((v) => (opts.includeArchived || v.active) && (!opts.kind || v.kind === opts.kind)).sort(
     (a, b) => (KIND_ORDER[a.kind] ?? 9) - (KIND_ORDER[b.kind] ?? 9) || a.name.localeCompare(b.name),
   );
@@ -38,7 +40,7 @@ export function listResources(
 export function getResourceByCode(db: Db, code: string): ResourceView | null {
   const r = db.select({ r: resources, unit: uoms.code }).from(resources)
     .innerJoin(uoms, eq(resources.uomId, uoms.id)).where(eq(resources.code, code)).get();
-  return r ? toView(r, heldQuantities(db, [r.r.id]).get(r.r.id)) : null;
+  return r ? toView(r, blockedQuantities(db, [r.r.id], new Date()).get(r.r.id)) : null;
 }
 
 export function getResourceLedger(db: Db, resourceId: number, limit = 100): Movement[] {
@@ -110,6 +112,8 @@ export type LotSummary = {
   receiptCodes: string[]; orderCodes: string[];
   /** On hold now (ADR-27). */
   onHold: boolean;
+  /** When the lot expires (ADR-35); null when it has no date. `expired`: past it now, so blocked. */
+  expiresOn: string | null; expired: boolean;
 };
 
 /** Material taken from one lot by one order. `lot` null = booked before lots were tracked. */
@@ -133,12 +137,14 @@ function materialMoves(db: Db): { rows: MoveRow[]; names: Map<number, { code: st
 }
 
 /**
- * Every lot of every material, newest first: received, left, the receipts that brought it in and the
- * orders that used it (forward trace, ADR-26). With `lot`, only lots with that exact name.
+ * Every lot of every material: received, left, expiry, the receipts that brought it in and the
+ * orders that used it (forward trace, ADR-26). Sorted by expiry first (ADR-35): lots with a date,
+ * earliest first, then the rest newest first. With `lot`, only lots with that exact name.
  */
-export function listLots(db: Db, opts: { lot?: string } = {}): LotSummary[] {
+export function listLots(db: Db, opts: { lot?: string } = {}, now = new Date()): LotSummary[] {
   const { rows, names } = materialMoves(db);
   const held = heldLots(db);
+  const expiries = lotExpiriesOf(db);
   const out: LotSummary[] = [];
   for (const [id, r] of names) {
     const own = rows.filter((m) => m.resourceId === id);
@@ -151,10 +157,19 @@ export function listLots(db: Db, opts: { lot?: string } = {}): LotSummary[] {
         receiptCodes: [...new Set(of('RESTOCK').map((m) => m.receiptCode).filter((c): c is string => !!c))],
         orderCodes: [...new Set(of('CONSUME').map((m) => m.orderCode).filter((c): c is string => !!c))].sort(),
         onHold: held.get(id)?.has(b.lot) ?? false,
+        expiresOn: expiries.get(id)?.get(b.lot) ?? null,
+        expired: isExpired(expiries.get(id)?.get(b.lot), now),
       });
     }
   }
-  return out.sort((a, b) => b.firstAt.localeCompare(a.firstAt) || a.resourceName.localeCompare(b.resourceName) || a.lot.localeCompare(b.lot));
+  return out.sort((a, b) => {
+    if (a.expiresOn !== b.expiresOn) {
+      if (a.expiresOn === null) return 1;
+      if (b.expiresOn === null) return -1;
+      return a.expiresOn < b.expiresOn ? -1 : 1;
+    }
+    return b.firstAt.localeCompare(a.firstAt) || a.resourceName.localeCompare(b.resourceName) || a.lot.localeCompare(b.lot);
+  });
 }
 
 function toUses(
@@ -192,21 +207,25 @@ export function getLotUses(db: Db, lot: string): LotUse[] {
     .sort((a, b) => a.firstAt.localeCompare(b.firstAt) || a.orderCode.localeCompare(b.orderCode));
 }
 
-/** A lot that steps can take from now: not on hold, with stock left. */
-export type FreeLot = { lot: string; quantity: number };
+/** A lot that steps can take from now: not on hold, not expired, with stock left. */
+export type FreeLot = { lot: string; quantity: number; expiresOn: string | null };
 
 /**
- * Per material, the lots steps can take from now, oldest first: the order consumption uses them
- * in (ADR-26), without held lots (ADR-27). Feeds the Complete dialog's lot preview.
+ * Per material, the lots steps can take from now, in the order consumption uses them: earliest
+ * expiry first, then oldest (ADR-26, ADR-35), without held (ADR-27) or expired lots. Feeds the
+ * Complete dialog's lot preview.
  */
-export function getFreeLots(db: Db): Map<number, FreeLot[]> {
+export function getFreeLots(db: Db, now = new Date()): Map<number, FreeLot[]> {
   const { rows, names } = materialMoves(db);
   const held = heldLots(db);
+  const expiries = lotExpiriesOf(db);
   const out = new Map<number, FreeLot[]>();
   for (const id of names.keys()) {
     const h = held.get(id);
-    out.set(id, lotBalances(rows.filter((m) => m.resourceId === id))
-      .filter((b) => b.quantity > 0 && !h?.has(b.lot)).map((b) => ({ lot: b.lot, quantity: b.quantity })));
+    const e = expiries.get(id);
+    const free = lotBalances(rows.filter((m) => m.resourceId === id))
+      .filter((b) => b.quantity > 0 && !h?.has(b.lot) && !isExpired(e?.get(b.lot), now));
+    out.set(id, fefo(free, e).map((b) => ({ lot: b.lot, quantity: b.quantity, expiresOn: e?.get(b.lot) ?? null })));
   }
   return out;
 }

@@ -24,6 +24,10 @@ export type ResourceView = {
   reserved: number;
   /** What is left in lots on hold (ADR-27): on hand, but not available. */
   held: number;
+  /** What is left in expired lots that are not also on hold (ADR-35): on hand, but not available. */
+  expired: number;
+  /** Each received lot carries an expiry date (ADR-35). */
+  hasExpiry: boolean;
   /**
    * onHand − reserved − held. Below zero when a lot is held after its stock was reserved: the
    * checks need the real figure, so pages clamp it to 0 for display.

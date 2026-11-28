@@ -22,5 +22,7 @@ export const receiptLines = sqliteTable('receipt_lines', {
   quantity: real('quantity').notNull(),
   uomId: integer('uom_id').notNull(),
   lot: text('lot').notNull().default(''),
+  /** YYYY-MM-DD, for a material with expiry (ADR-35); null otherwise. */
+  expiresOn: text('expires_on'),
   stockQuantity: real('stock_quantity'),
 }, (t) => [index('receipt_lines_receipt_idx').on(t.receiptId)]);

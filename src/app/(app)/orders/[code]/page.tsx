@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { ExpiryText } from '@/components/expiry-text';
+import { periodText } from '@/shared/dates';
 import { notFound } from 'next/navigation';
 import { ArrowUp, ChevronLeft, FileText, RotateCcw } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
@@ -151,6 +153,17 @@ function OrderMeta({ order }: { order: OrderCard }) {
         Due <time dateTime={order.dueDate}>{formatDate(order.dueDate)}</time>
         {due && <span className="ml-1.5 font-medium">{due === 'late' ? 'Late' : 'At risk'}</span>}
       </span>
+      {order.expiresOn ? (
+        <>
+          <span aria-hidden>·</span>
+          <span data-testid="device-expiry">Expires <ExpiryText expiresOn={order.expiresOn} expired={order.expired} /></span>
+        </>
+      ) : order.shelfLife && order.status === 'ACTIVE' && (
+        <>
+          <span aria-hidden>·</span>
+          <span data-testid="device-expiry">Expires {periodText(order.shelfLife.amount, order.shelfLife.unit)} after finishing</span>
+        </>
+      )}
       {order.priority === 'URGENT' && (
         <Badge variant="outline" className="border-foreground/25 font-semibold"><ArrowUp aria-hidden />Urgent</Badge>
       )}

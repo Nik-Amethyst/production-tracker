@@ -16,6 +16,8 @@ export type ReceiptSummary = {
 export type ReceiptLineView = {
   id: number; resourceId: number; materialName: string; materialCode: string; quantity: number;
   uomId: number; unit: string; lot: string; stockQuantity: number | null; stockUnit: string;
+  /** ADR-35: the line's expiry date, and whether its material takes one. */
+  expiresOn: string | null; hasExpiry: boolean;
 };
 
 export type ReceiptDetail = Omit<ReceiptSummary, 'lineCount' | 'totals'> & {
@@ -60,7 +62,7 @@ export function getReceiptByCode(db: Db, code: string): ReceiptDetail | null {
         id: l.id, resourceId: l.resourceId, materialName: v?.name ?? String(l.resourceId),
         materialCode: v?.code ?? '', quantity: l.quantity, uomId: l.uomId,
         unit: unit.get(l.uomId) ?? String(l.uomId), lot: l.lot, stockQuantity: l.stockQuantity,
-        stockUnit: v?.unit ?? '',
+        stockUnit: v?.unit ?? '', expiresOn: l.expiresOn, hasExpiry: v?.hasExpiry ?? false,
       };
     }),
   };

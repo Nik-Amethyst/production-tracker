@@ -29,6 +29,11 @@ export const orders = sqliteTable(
     labourId: integer('labour_id'),
     /** Which machine runs the current step (ADR-34); same lifetime as labourId. No FK: catalog's machines.id. */
     machineId: integer('machine_id'),
+    /** The product's shelf life, copied at creation like the route (ADR-35); null = no expiry. */
+    shelfLifeAmount: integer('shelf_life_amount'),
+    shelfLifeUnit: text('shelf_life_unit', { enum: ['DAY', 'MONTH', 'YEAR'] }),
+    /** Set when the order finishes: the finish date (server local) plus the shelf life. */
+    expiresOn: text('expires_on'),
     reworkCount: integer('rework_count').notNull().default(0),
     version: integer('version').notNull().default(0),
     createdAt: text('created_at').notNull(),

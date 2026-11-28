@@ -15,6 +15,8 @@ export type EditorDefinition = {
   operations: { stationId: number; instructions: string; resources: { resourceId: number; quantityPerUnit: number }[] }[];
   /** `operationIndex` is the 0-based position of the operation that consumes the material. */
   bom: { resourceId: number; quantityPerUnit: number; operationIndex: number }[];
+  /** ADR-35: a finished device expires this long after it finished; null = no expiry date. */
+  shelfLife: { amount: number; unit: 'DAY' | 'MONTH' | 'YEAR' } | null;
 };
 
 type Line = { key: number; resourceId: string; qty: string };
@@ -59,6 +61,9 @@ export function DefinitionEditor({
   })));
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [expires, setExpires] = useState(initial.shelfLife !== null);
+  const [shelfAmount, setShelfAmount] = useState(String(initial.shelfLife?.amount ?? 6));
+  const [shelfUnit, setShelfUnit] = useState<string>(initial.shelfLife?.unit ?? 'MONTH');
 
   const patchOp = (key: number, f: (o: Op) => Op) => setOps((all) => all.map((o) => (o.key === key ? f(o) : o)));
   const move = (i: number, d: -1 | 1) => setOps((all) => {
@@ -94,6 +99,7 @@ export function DefinitionEditor({
         resourceId: Number(b.resourceId), quantityPerUnit: num(b.qty),
         operationSeq: ops.findIndex((o) => o.key === b.opKey) + 1,
       })),
+      shelfLife: expires ? { amount: num(shelfAmount), unit: shelfUnit } : null,
     };
     startTransition(async () => {
       const res = await saveDefinitionAction(productId, revision, definition);
@@ -215,6 +221,27 @@ export function DefinitionEditor({
             <Plus aria-hidden />Add material
           </Button>
         </div>
+      </section>
+
+      <section aria-labelledby={`${uid}-expiry`} className="grid gap-3">
+        <h2 id={`${uid}-expiry`} className="text-base font-semibold">Expiry</h2>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={expires} onChange={(e) => setExpires(e.currentTarget.checked)} className="size-4 accent-primary" />
+          Has expiry date
+          <span className="text-muted-foreground">(a finished order expires its shelf life after the day it finished)</span>
+        </label>
+        {expires && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor={`${uid}-shelf`} className="font-medium">Shelf life</label>
+            <input id={`${uid}-shelf`} type="number" inputMode="numeric" min={1} max={1000} step={1} value={shelfAmount}
+              className={qtyClass} onChange={(e) => setShelfAmount(e.currentTarget.value)} />
+            <select aria-label="Shelf life unit" className={cn(selectClass, 'w-32')} value={shelfUnit} onChange={(e) => setShelfUnit(e.currentTarget.value)}>
+              <option value="DAY">days</option>
+              <option value="MONTH">months</option>
+              <option value="YEAR">years</option>
+            </select>
+          </div>
+        )}
       </section>
 
       <div className={cn('sticky bottom-0 -mx-1 flex flex-wrap items-center gap-3 border-t border-border bg-background/95 px-1 py-3 backdrop-blur')}>

@@ -37,13 +37,13 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
       .filter((m) => m.active || used.has(m.id))
       .map((m) => ({
         id: m.id, label: m.active ? m.name : `${m.name} (archived)`, unit: m.unit, uomId: m.uomId,
-        uoms: convertibleUoms(db, m.id).map((u) => ({ id: u.id, code: u.code })),
+        uoms: convertibleUoms(db, m.id).map((u) => ({ id: u.id, code: u.code })), hasExpiry: m.hasExpiry,
       }));
     editor = (
       <ReceiptEditor key={r.version} id={r.id} code={r.code} version={r.version} materials={materials}
         initial={{
           supplier: r.supplier, supplierRef: r.supplierRef, receivedDate: r.receivedDate, note: r.note,
-          lines: r.lines.map((l) => ({ resourceId: l.resourceId, quantity: l.quantity, uomId: l.uomId, lot: l.lot })),
+          lines: r.lines.map((l) => ({ resourceId: l.resourceId, quantity: l.quantity, uomId: l.uomId, lot: l.lot, expiresOn: l.expiresOn })),
         }} />
     );
   }
@@ -92,6 +92,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
                     <th scope="col" className={th}>Material</th>
                     <th scope="col" className={cn(th, 'text-right')}>Quantity</th>
                     <th scope="col" className={th}>Lot</th>
+                    <th scope="col" className={th}>Expires</th>
                     <th scope="col" className={cn(th, 'text-right')}>{r.status === 'POSTED' ? 'Stock quantity' : 'Would be stock'}</th>
                   </tr>
                 </thead>
@@ -103,6 +104,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
                       </th>
                       <td className="px-3 py-2.5 text-right">{formatQty(l.quantity, l.unit)}</td>
                       <td className="px-3 py-2.5">{r.status === 'POSTED' ? <LotLink lot={l.lot} /> : l.lot || <span className="text-muted-foreground">–</span>}</td>
+                      <td className="px-3 py-2.5 tabular-nums">{l.expiresOn ? formatDate(l.expiresOn) : <span className="text-muted-foreground">–</span>}</td>
                       <td className="px-3 py-2.5 text-right">
                         {l.stockQuantity === null ? <span className="text-muted-foreground">–</span> : formatQty(l.stockQuantity, l.stockUnit)}
                       </td>

@@ -13,17 +13,19 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { formatQty } from '@/shared/format';
+import { formatDate, formatQty } from '@/shared/format';
 
 export type MaterialOption = {
   id: number; label: string; unit: string; uomId: number; uoms: { id: number; code: string }[];
+  /** Each lot needs an expiry date (ADR-35). */
+  hasExpiry?: boolean;
 };
 export type DraftValue = {
   supplier: string; supplierRef: string; receivedDate: string; note: string;
-  lines: { resourceId: number; quantity: number; uomId: number; lot: string }[];
+  lines: { resourceId: number; quantity: number; uomId: number; lot: string; expiresOn?: string | null }[];
 };
 
-type Line = { key: number; resourceId: string; qty: string; uomId: string; lot: string };
+type Line = { key: number; resourceId: string; qty: string; uomId: string; lot: string; expiresOn: string };
 
 const selectClass = 'h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
 const th = 'px-3 py-2 text-left font-normal';
@@ -52,6 +54,7 @@ export function ReceiptEditor({
   const [note, setNote] = useState(initial.note);
   const [lines, setLines] = useState<Line[]>(() => initial.lines.map((l) => ({
     key: ++counter.current, resourceId: String(l.resourceId), qty: String(l.quantity), uomId: String(l.uomId), lot: l.lot,
+    expiresOn: l.expiresOn ?? '',
   })));
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -76,7 +79,11 @@ export function ReceiptEditor({
   const patch = (key: number, f: (l: Line) => Line) => setLines((all) => all.map((l) => (l.key === key ? f(l) : l)));
   const body = () => ({
     supplier, supplierRef, receivedDate, note,
-    lines: lines.map((l) => ({ resourceId: l.resourceId, quantity: l.qty, uomId: l.uomId, lot: l.lot })),
+    lines: lines.map((l) => ({
+      resourceId: l.resourceId, quantity: l.qty, uomId: l.uomId, lot: l.lot,
+      // Only a material with expiry sends its date (ADR-35).
+      expiresOn: material(l.resourceId)?.hasExpiry ? l.expiresOn : '',
+    })),
   });
 
   function finish(res: Awaited<ReturnType<typeof saveReceiptAction>>, done: () => void) {
@@ -116,7 +123,7 @@ export function ReceiptEditor({
 
   const headerErr = (f: string) => (error?.field === f ? error.message : undefined);
   const hdr = (f: string) => (error?.field === f ? { 'aria-invalid': true as const, 'aria-describedby': `${uid}-${f}-error` } : {});
-  const lineFields = ['resourceId', 'quantity', 'uomId', 'lot', 'lines'];
+  const lineFields = ['resourceId', 'quantity', 'uomId', 'lot', 'expiresOn', 'lines'];
   const lineError = error && (!error.field || lineFields.includes(error.field)) ? error.message : null;
 
   const changes = lines.map((l, i) => ({ l, m: material(l.resourceId), stock: stockOf(i) }));
@@ -161,7 +168,7 @@ export function ReceiptEditor({
                 <th scope="col" className={th}>Material</th>
                 <th scope="col" className={th}>Quantity</th>
                 <th scope="col" className={th}>Unit</th>
-                <th scope="col" className={th}>Lot</th>
+                <th scope="col" className={th}>Lot / expires</th>
                 <th scope="col" className={`${th} text-right`}>Stock quantity</th>
                 <th scope="col" className="w-10 px-3 py-2"><span className="sr-only">Remove</span></th>
               </tr>
@@ -211,6 +218,14 @@ export function ReceiptEditor({
                       <input aria-label={`Line ${n} lot`} value={l.lot} maxLength={40} autoComplete="off"
                         className="h-8 w-full rounded-lg sm:w-36 border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                         onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, lot: v })); }} />
+                      {m?.hasExpiry && (
+                        <label className="mt-1.5 flex items-center gap-2 text-[0.8125rem] text-muted-foreground">
+                          Expires
+                          <input aria-label={`Line ${n} expires`} type="date" value={l.expiresOn}
+                            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                            onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, expiresOn: v })); }} />
+                        </label>
+                      )}
                     </td>
                     <td aria-label={`Line ${n} stock quantity`}
                       className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums max-sm:self-center max-sm:p-0 max-sm:text-left">
@@ -235,7 +250,7 @@ export function ReceiptEditor({
         </div>
         <div>
           <Button type="button" variant="outline" size="sm"
-            onClick={() => setLines((all) => [...all, { key: ++counter.current, resourceId: '', qty: '1', uomId: '', lot: '' }])}>
+            onClick={() => setLines((all) => [...all, { key: ++counter.current, resourceId: '', qty: '1', uomId: '', lot: '', expiresOn: '' }])}>
             <Plus aria-hidden />Add line
           </Button>
         </div>
@@ -259,6 +274,7 @@ export function ReceiptEditor({
                   {m ? `${m.label}: ` : ''}
                   {m && stock !== undefined && stock !== null ? `+${formatQty(stock, m.unit)}` : 'cannot be converted'}
                   {l.lot.trim() && <span className="text-muted-foreground"> · lot {l.lot.trim()}</span>}
+                  {m?.hasExpiry && l.expiresOn && <span className="text-muted-foreground"> · expires {formatDate(l.expiresOn)}</span>}
                 </li>
               ))}
             </ul>

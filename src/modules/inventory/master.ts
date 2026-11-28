@@ -168,6 +168,8 @@ const threshold = z.number('Minimum must be a number').min(0, 'Minimum must be 0
 const resourceFields = {
   name: nameSchema, uomId: z.number().int('Choose a unit'), description: description.default(''),
   lowStockThreshold: threshold,
+  /** ADR-35: materials only; omitted keeps the current setting on an edit. */
+  hasExpiry: z.boolean('Has expiry date must be yes or no').optional(),
 };
 const createResourceSchema = z.object({
   code: codeSchema, kind: z.enum(['MATERIAL', 'MACHINE'], 'Choose a kind'), ...resourceFields,
@@ -181,30 +183,33 @@ function checkUom(tx: Tx, uomId: number, current?: number): Result<void> {
   return ok(undefined);
 }
 
-const thresholdOk = (kind: string, t: number | null): Result<void> =>
-  kind !== 'MATERIAL' && t !== null
-    ? err('INVALID_INPUT', 'Only materials have a minimum stock level', 'lowStockThreshold')
-    : ok(undefined);
+const thresholdOk = (kind: string, t: number | null, hasExpiry?: boolean): Result<void> => {
+  if (kind !== 'MATERIAL' && t !== null) return err('INVALID_INPUT', 'Only materials have a minimum stock level', 'lowStockThreshold');
+  if (kind !== 'MATERIAL' && hasExpiry) return err('INVALID_INPUT', 'Only materials have an expiry date', 'hasExpiry');
+  return ok(undefined);
+};
 
 export function createResource(db: Db, input: unknown, _ctx?: MasterCtx): Result<{ id: number }> {
   const bad = invalid(input, createResourceSchema);
   if (bad) return bad;
   const v = createResourceSchema.parse(input);
   return runCommand(db, (tx) => {
-    const t = thresholdOk(v.kind, v.lowStockThreshold);
+    const t = thresholdOk(v.kind, v.lowStockThreshold, v.hasExpiry);
     if (!t.ok) return t;
     if (tx.select().from(resources).where(eq(resources.code, v.code)).get()) {
       return err('INVALID_INPUT', `Code ${v.code} is already used`, 'code');
     }
     const u = checkUom(tx, v.uomId);
     if (!u.ok) return u;
-    return ok({ id: tx.insert(resources).values(v).returning({ id: resources.id }).get().id });
+    return ok({ id: tx.insert(resources).values({ ...v, hasExpiry: v.hasExpiry ?? false }).returning({ id: resources.id }).get().id });
   });
 }
 
 export function updateResource(
   db: Db,
-  input: { id: number; name: string; uomId: number; description: string; lowStockThreshold: number | null; version?: number },
+  input: {
+    id: number; name: string; uomId: number; description: string; lowStockThreshold: number | null; hasExpiry?: boolean; version?: number;
+  },
   isReferencedElsewhere: (resourceId: number) => boolean,
   _ctx?: MasterCtx,
 ): Result<void> {
@@ -216,7 +221,7 @@ export function updateResource(
     if (!r) return err('NOT_FOUND', `Resource ${v.id} not found`);
     const fresh = checkVersion(r.name, r.version, v.version);
     if (!fresh.ok) return fresh;
-    const t = thresholdOk(r.kind, v.lowStockThreshold);
+    const t = thresholdOk(r.kind, v.lowStockThreshold, v.hasExpiry);
     if (!t.ok) return t;
     if (v.uomId !== r.uomId) {
       if (tx.select({ id: stockMovements.id }).from(stockMovements).where(eq(stockMovements.resourceId, r.id)).get()) {
@@ -231,7 +236,7 @@ export function updateResource(
     }
     tx.update(resources).set({
       name: v.name, uomId: v.uomId, description: v.description, lowStockThreshold: v.lowStockThreshold,
-      version: r.version + 1,
+      hasExpiry: v.hasExpiry ?? r.hasExpiry, version: r.version + 1,
     }).where(eq(resources.id, v.id)).run();
     return ok(undefined);
   });

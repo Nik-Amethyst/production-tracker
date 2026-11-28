@@ -1,6 +1,7 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
 import type { Db } from '@/shared/db/client';
-import { listMachines, listStations, orderability, type Station } from '@/modules/catalog';
+import { listMachines, listStations, orderability, type ShelfLife, type Station } from '@/modules/catalog';
+import { isExpired } from '@/shared/dates';
 import { getResourcesByIds } from '@/modules/inventory';
 import { timeline } from '@/modules/traceability';
 import { listLabour } from '@/modules/workforce';
@@ -43,6 +44,8 @@ export type OrderCard = {
   labour: { id: number; name: string } | null;
   /** Which machine runs the current step (IN_PROGRESS only; ADR-34). */
   machine: { id: number; code: string; name: string } | null;
+  /** ADR-35: the shelf life copied from the product, and the device's expiry once finished. */
+  shelfLife: ShelfLife | null; expiresOn: string | null; expired: boolean;
 };
 /**
  * An active person as the Start dialog sees them: which stations their role works at, and the
@@ -88,6 +91,8 @@ function loadCards(db: Db, now: Date): OrderCard[] {
       shortages: findShortages(needsOf.get(o.id) ?? [], stock),
       labour: o.labourId !== null && working ? { id: o.labourId, name: people.get(o.labourId) ?? 'Unknown' } : null,
       machine: m && working ? { id: m.id, code: m.code, name: m.name } : null,
+      shelfLife: o.shelfLifeAmount && o.shelfLifeUnit ? { amount: o.shelfLifeAmount, unit: o.shelfLifeUnit } : null,
+      expiresOn: o.expiresOn, expired: isExpired(o.expiresOn, now),
     };
   });
 }

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ExpiryText } from '@/components/expiry-text';
 import { notFound } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
@@ -51,7 +52,12 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
   const series = consumptionSeries(getConsumptionByDay(db, 14, now), resource.id, now, 14);
   const t = getConsumptionTotals(db, now).find((x) => x.resourceId === resource.id);
   const isMaterial = resource.kind === 'MATERIAL';
-  const lots = isMaterial ? listLots(db).filter((l) => l.resourceId === resource.id && l.remaining > 0) : [];
+  // In the order steps take them (ADR-35): earliest expiry first, then oldest; held and expired lots last.
+  const blocked = (l: { onHold: boolean; expired: boolean }) => (l.onHold || l.expired ? 1 : 0);
+  const lots = (isMaterial ? listLots(db).filter((l) => l.resourceId === resource.id && l.remaining > 0) : [])
+    .sort((a, b) => blocked(a) - blocked(b)
+      || (a.expiresOn ?? '9999').localeCompare(b.expiresOn ?? '9999')
+      || a.firstAt.localeCompare(b.firstAt));
 
   return (
     <>
@@ -97,14 +103,16 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
                   <thead className="border-b border-border text-xs text-muted-foreground">
                     <tr>
                       <th scope="col" className={cn(th, 'text-left')}>Lot · used next first</th>
+                      <th scope="col" className={cn(th, 'text-left')}>Expires</th>
                       <th scope="col" className={cn(th, 'text-right')}>Received</th>
                       <th scope="col" className={cn(th, 'text-right')}>Left</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {[...lots].reverse().map((l) => (
+                    {lots.map((l) => (
                       <tr key={l.lot} className="border-b border-border last:border-0">
                         <td className="px-3 py-2.5"><LotLink lot={l.lot} held={l.onHold} /></td>
+                        <td className="px-3 py-2.5"><ExpiryText expiresOn={l.expiresOn} expired={l.expired} /></td>
                         <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(l.received, l.unit)}</td>
                         <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(l.remaining, l.unit)}</td>
                       </tr>
@@ -185,6 +193,7 @@ function Summary({ resource, total, last14 }: { resource: ResourceView; total: n
         ['Reserved', formatQty(resource.reserved, u)],
         ['Available', formatQty(Math.max(0, resource.available), u)],
         ...(resource.held > 0 ? [['On hold', formatQty(resource.held, u)] as [string, string]] : []),
+        ...(resource.expired > 0 ? [['Expired', formatQty(resource.expired, u)] as [string, string]] : []),
         ['Minimum', resource.lowStockThreshold === null ? '–' : formatQty(resource.lowStockThreshold, u)],
       ]
     : [

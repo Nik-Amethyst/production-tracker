@@ -14,7 +14,7 @@ import { eq } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
   appMeta, orderEvents, orderOperationLines, orderOperations, orders, purchaseReceipts, receiptLines, resources,
-  stockMovements, uomConversions, uoms, lotHolds, labourers, labourRoles, labourRoleStations, machines,
+  stockMovements, uomConversions, uoms, lotHolds, labourers, labourRoles, labourRoleStations, machines, lotExpiries,
 } from '@/shared/db/schema';
 import {
   bomLines, products, sopOperationResources, sopOperations, stations as stationsTable,
@@ -67,6 +67,7 @@ export function insertDefinitions(db: Db): Defs {
     for (const r of RESOURCES) {
       res[r.code] = db.insert(resources).values({
         code: r.code, name: r.name, kind: r.kind, uomId: uom[r.unit], lowStockThreshold: r.lowStockThreshold,
+        hasExpiry: r.hasExpiry ?? false,
       }).returning({ id: resources.id }).get().id;
     }
     for (const c of CONVERSIONS) {
@@ -107,11 +108,12 @@ export function insertDefinitions(db: Db): Defs {
   });
 }
 
-function receiptInput(r: SeedReceipt, defs: Defs, at: Date) {
+function receiptInput(r: SeedReceipt, defs: Defs, at: Date, now: Date) {
   return {
     supplier: r.supplier, supplierRef: r.supplierRef, receivedDate: localYmd(at, 0), note: r.note,
     lines: r.lines.map((l) => ({
       resourceId: defs.res[l.resource], quantity: l.quantity, uomId: defs.uom[l.unit], lot: l.lot,
+      expiresOn: l.expiresInDays === undefined ? null : localYmd(now, l.expiresInDays),
     })),
   };
 }
@@ -180,6 +182,7 @@ function wipe(db: Db): void {
   db.delete(orderEvents).run();
   db.delete(stockMovements).run();
   db.delete(lotHolds).run();
+  db.delete(lotExpiries).run();
   db.delete(receiptLines).run();
   db.delete(purchaseReceipts).run();
   db.delete(orderOperationLines).run();
@@ -222,9 +225,13 @@ function seedInTransaction(db: Db, now: Date): void {
   const opening = new Date(start);
   const openingId = must(createReceipt(db, {
     supplier: 'Initial stock count', supplierRef: '', receivedDate: localYmd(opening, 0), note: 'Opening stock',
-    lines: RESOURCES.filter((r) => r.initialStock !== null).map((r) => ({
-      resourceId: defs.res[r.code], quantity: r.initialStock!, uomId: defs.uom[r.unit], lot: OPENING_LOTS[r.code] ?? '',
-    })),
+    lines: OPENING_LOTS.map((l) => {
+      const r = RESOURCES.find((x) => x.code === l.resource)!;
+      return {
+        resourceId: defs.res[r.code], quantity: l.quantity, uomId: defs.uom[r.unit], lot: l.lot,
+        expiresOn: l.expiresInDays === undefined ? null : localYmd(now, l.expiresInDays),
+      };
+    }),
   }, { actor: 'Somchai', now: opening }), 'receipt PR-0001').id;
   postById(db, openingId, { actor: 'Somchai', now: opening }, 'post PR-0001');
 
@@ -236,7 +243,7 @@ function seedInTransaction(db: Db, now: Date): void {
     while (later.length && later[0].at.getTime() <= until) {
       const { r, at } = later.shift()!;
       const ctx: Ctx = { actor: 'Somchai', now: at };
-      const id = must(createReceipt(db, receiptInput(r, defs, at), ctx), 'receipt').id;
+      const id = must(createReceipt(db, receiptInput(r, defs, at, now), ctx), 'receipt').id;
       postById(db, id, ctx, 'post receipt');
     }
   };
@@ -305,7 +312,7 @@ function seedInTransaction(db: Db, now: Date): void {
   receiveDue(now.getTime());
   // Drafts are created last, left for the user to post.
   for (const r of RECEIPTS.filter((x) => x.daysAgo === null)) {
-    must(createReceipt(db, receiptInput(r, defs, now), { actor: null, now }), 'draft receipt');
+    must(createReceipt(db, receiptInput(r, defs, now, now), { actor: null, now }), 'draft receipt');
   }
 
   db.insert(appMeta).values({ key: SEEDED_AT, value: now.toISOString() }).run();
