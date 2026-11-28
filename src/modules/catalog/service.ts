@@ -54,7 +54,6 @@ const updateStationSchema = z.object({
 
 /** Machine assignment needs to know which machines are running a step (production's knowledge). */
 export type StationOpts = { busyOn?: BusyOn };
-const neverBusy: BusyOn = () => null;
 
 export function createStation(db: Db, input: unknown, _ctx?: Ctx, opts: StationOpts = {}): Result<{ id: number }> {
   const bad = invalid(input, createStationSchema);
@@ -67,7 +66,8 @@ export function createStation(db: Db, input: unknown, _ctx?: Ctx, opts: StationO
     const sortOrder = v.sortOrder ?? (tx.select({ m: max(stations.sortOrder) }).from(stations).get()?.m ?? 0) + 1;
     const id = tx.insert(stations).values({ ...v, capacity: v.capacity ?? 1, sortOrder }).returning({ id: stations.id }).get().id;
     if (picks) {
-      const a = assignMachines(tx, id, picks, opts.busyOn ?? neverBusy);
+      if (!opts.busyOn) throw new Error('createStation: machines needs busyOn');
+      const a = assignMachines(tx, id, picks, opts.busyOn);
       if (!a.ok) return a;
     }
     return ok({ id });
@@ -114,11 +114,12 @@ export function isStationUsed(db: Db | Tx, stationId: number): boolean {
   return !!db.select({ id: sopOperations.id }).from(sopOperations).where(eq(sopOperations.stationId, stationId)).get();
 }
 
-/** Does any product's SOP or BOM use this resource? */
+/** Does any product's SOP or BOM use this resource, or is any machine of this type (ADR-34)? */
 export function isResourceUsed(db: Db | Tx, resourceId: number): boolean {
   return !!db.select({ id: sopOperationResources.id }).from(sopOperationResources)
     .where(eq(sopOperationResources.resourceId, resourceId)).get()
-    || !!db.select({ id: bomLines.id }).from(bomLines).where(eq(bomLines.resourceId, resourceId)).get();
+    || !!db.select({ id: bomLines.id }).from(bomLines).where(eq(bomLines.resourceId, resourceId)).get()
+    || !!db.select({ id: machines.id }).from(machines).where(eq(machines.typeId, resourceId)).get();
 }
 
 /** Hard delete; `isReferencedElsewhere` covers production and history (orders, routes, movements, events). */

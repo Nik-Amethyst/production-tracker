@@ -9,9 +9,10 @@ import { orders } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import {
-  createMachine, createStation, deleteMachine, deleteStation, getMachine, listMachines, listStations,
+  createMachine, createStation, deleteMachine, deleteStation, getMachine, isResourceUsed, listMachines, listStations,
   setMachineActive, updateMachine, updateStation,
 } from '@/modules/catalog';
+import { createResource, getResourceByCode } from '@/modules/inventory';
 import {
   cancelOrder, capacityOf, completeStep, createOrder, failInspection, getBoard, getMachineOptions, getOrderRoute,
   getWip, isMachineUsed, machineBusyOn, startStep,
@@ -112,6 +113,27 @@ describe('machines in Setup', () => {
     complete(id);
     expect(fail(deleteMachine(db, { id: machine['CNC-02'] }, (tx, mid) => isMachineUsed(tx, mid))))
       .toMatchObject({ code: 'IN_USE', message: 'CNC-02 has run orders — archive it instead.' });
+  });
+
+  it('a machine type that machines still have cannot be deleted', () => {
+    expect(isResourceUsed(db, res.CNC)).toBe(true);
+    const lone = must(createResource(db, { code: 'LATHE', name: 'Lathe', kind: 'MACHINE', uomId: getResourceByCode(db, 'CNC')!.uomId }));
+    expect(isResourceUsed(db, lone.id)).toBe(false);
+    must(createMachine(db, { code: 'LATHE-01', name: 'Lathe', typeId: lone.id, stationId: null }));
+    expect(isResourceUsed(db, lone.id)).toBe(true);
+  });
+
+  it('a new station can take machines, refusing one that is running a step', () => {
+    const id = create();
+    waitAt(id, 'CNC');
+    must(start(id, machine['CNC-01']));
+    const busy = { busyOn: (_tx: unknown, mid: number) => machineBusyOn(db, mid) };
+    const input = (code: string, ticked: number) => ({
+      code, name: code, capacityMode: 'MACHINES' as const, isInspection: false, machines: [{ id: ticked, here: true }],
+    });
+    expect(fail(createStation(db, input('CELL-A', machine['CNC-01']), undefined, busy)).code).toBe('IN_USE');
+    const s = must(createStation(db, input('CELL-B', machine['CNC-03']), undefined, busy));
+    expect(getMachine(db, machine['CNC-03'])!.stationId).toBe(s.id);
   });
 
   it('a station with machines cannot be deleted', () => {
