@@ -57,7 +57,8 @@ export function describe(
     case 'STARTED': {
       // Since ADR-32 the person who does the step is on the event; older events have no name.
       const who = opts.omitWorker ? '' : str(p.labourName);
-      return { text: `Started ${e.stepName ?? 'step'}${who ? ` — ${who}` : ''}`, merged: false };
+      const on = opts.omitWorker ? '' : str(p.machineCode);
+      return { text: `Started ${e.stepName ?? 'step'}${who ? ` — ${who}` : ''}${on ? ` on ${on}` : ''}`, merged: false };
     }
     case 'COMPLETED_STEP': return { text: `Completed ${e.stepName ?? 'step'}`, merged: false };
     case 'INSPECTION_FAILED': {
@@ -82,7 +83,12 @@ export function describe(
   }
 }
 
-export type HistoryRow = { id: number; text: string; doneBy: string | null; recordedBy: string; at: string };
+export type HistoryRow = {
+  id: number; text: string; doneBy: string | null;
+  /** The machine ID that ran the step (ADR-34), credited like `doneBy`. */
+  machine: string | null;
+  recordedBy: string; at: string;
+};
 
 /**
  * Order timeline rows, oldest first. Two different "who"s: `doneBy` is the person picked in the
@@ -91,22 +97,22 @@ export type HistoryRow = { id: number; text: string; doneBy: string | null; reco
  * admin or a shared tablet records work for someone else, so a record must not show one as the other.
  */
 export function historyRows(events: OrderEvent[]): HistoryRow[] {
-  const worker = new Map<string, string>();
+  const worker = new Map<string, { who: string | null; machine: string | null }>();
   const rows: HistoryRow[] = [];
   for (let i = 0; i < events.length; i++) {
     const e = events[i];
     const p: Record<string, unknown> = isObj(e.payload) ? e.payload : {};
     const key = isNum(p.operationId) ? `op:${p.operationId}` : `step:${e.stepId}`;
-    let doneBy: string | null = null;
+    let w: { who: string | null; machine: string | null } = { who: null, machine: null };
     if (e.type === 'STARTED') {
-      doneBy = str(p.labourName) || null;
-      if (doneBy) worker.set(key, doneBy); else worker.delete(key);
+      w = { who: str(p.labourName) || null, machine: str(p.machineCode) || null };
+      worker.set(key, w);
     } else if (e.type === 'COMPLETED_STEP' || e.type === 'INSPECTION_FAILED') {
-      doneBy = worker.get(key) ?? null;
+      w = worker.get(key) ?? w;
       worker.delete(key);
     }
     const d = describe(e, events[i + 1], { omitWorker: true });
-    rows.push({ id: e.id, text: d.text, doneBy, recordedBy: e.actor?.trim() || 'Unknown', at: e.at });
+    rows.push({ id: e.id, text: d.text, doneBy: w.who, machine: w.machine, recordedBy: e.actor?.trim() || 'Unknown', at: e.at });
     if (d.merged) i++;
   }
   return rows;

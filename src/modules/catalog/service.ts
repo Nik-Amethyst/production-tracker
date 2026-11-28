@@ -1,6 +1,6 @@
 import { and, eq, inArray, max } from 'drizzle-orm';
 import { z } from 'zod';
-import { bomLines, products, sopOperationResources, sopOperations, stations } from './schema';
+import { bomLines, machines, products, sopOperationResources, sopOperations, stations } from './schema';
 import { err, ok, type Result } from '@/shared/result';
 import { runCommand } from '@/shared/db/command';
 import { checkVersion, versionField } from '@/shared/versioned';
@@ -8,6 +8,7 @@ import { codeSchema, nameSchema } from '@/shared/codes';
 import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT } from '@/shared/limits';
 import type { Db, Tx } from '@/shared/db/client';
 import { getResourcesByIds } from '@/modules/inventory';
+import { assignMachines, type BusyOn } from './machines';
 
 export type Ctx = { actor: string | null; now: Date };
 
@@ -25,48 +26,77 @@ const description = z.string().max(MAX_TEXT, `Description must be ${MAX_TEXT} ch
 
 // ---------- stations ----------
 
+export const CAPACITY_MODES = ['MACHINES', 'LABOUR', 'FIXED', 'UNLIMITED'] as const;
+export type CapacityMode = (typeof CAPACITY_MODES)[number];
+
+const capacityNumber = z.number('Capacity must be a number').int('Capacity must be a whole number')
+  .min(1, 'Capacity must be from 1 to 20').max(20, 'Capacity must be from 1 to 20');
 const stationFields = {
   name: nameSchema,
-  capacity: z.number('Capacity must be a number').int('Capacity must be a whole number')
-    .min(1, 'Capacity must be from 1 to 20').max(20, 'Capacity must be from 1 to 20'),
+  /** ADR-34: what limits the station. Omitted means "the number in capacity" (FIXED). */
+  capacityMode: z.enum(CAPACITY_MODES, 'Choose how capacity is set').default('FIXED'),
+  /** Required for FIXED; for the other modes it is kept but not used. */
+  capacity: capacityNumber.optional(),
   isInspection: z.boolean('Inspection must be yes or no'),
   description: description.default(''),
+  /** The machines the dialog showed, ticked or not (ADR-34); omitted leaves machines as they are. */
+  machines: z.array(z.object({ id: z.number().int(), here: z.boolean() })).optional(),
 };
+const fixedNeedsNumber = (v: { capacityMode: CapacityMode; capacity?: number }) => v.capacityMode !== 'FIXED' || v.capacity !== undefined;
+const needNumber = { message: 'Capacity must be from 1 to 20', path: ['capacity'] };
 const createStationSchema = z.object({
   code: codeSchema, ...stationFields, sortOrder: z.number().int('Order must be a whole number').optional(),
-});
+}).refine(fixedNeedsNumber, needNumber);
 const updateStationSchema = z.object({
   id: z.number().int(), ...stationFields, sortOrder: z.number('Order must be a whole number').int('Order must be a whole number'),
   ...versionField,
-});
+}).refine(fixedNeedsNumber, needNumber);
 
-export function createStation(db: Db, input: unknown, _ctx?: Ctx): Result<{ id: number }> {
+/** Machine assignment needs to know which machines are running a step (production's knowledge). */
+export type StationOpts = { busyOn?: BusyOn };
+const neverBusy: BusyOn = () => null;
+
+export function createStation(db: Db, input: unknown, _ctx?: Ctx, opts: StationOpts = {}): Result<{ id: number }> {
   const bad = invalid(input, createStationSchema);
   if (bad) return bad;
-  const v = createStationSchema.parse(input);
+  const { machines: picks, ...v } = createStationSchema.parse(input);
   return runCommand(db, (tx) => {
     if (tx.select().from(stations).where(eq(stations.code, v.code)).get()) {
       return err('INVALID_INPUT', `Code ${v.code} is already used`, 'code');
     }
     const sortOrder = v.sortOrder ?? (tx.select({ m: max(stations.sortOrder) }).from(stations).get()?.m ?? 0) + 1;
-    return ok({ id: tx.insert(stations).values({ ...v, sortOrder }).returning({ id: stations.id }).get().id });
+    const id = tx.insert(stations).values({ ...v, capacity: v.capacity ?? 1, sortOrder }).returning({ id: stations.id }).get().id;
+    if (picks) {
+      const a = assignMachines(tx, id, picks, opts.busyOn ?? neverBusy);
+      if (!a.ok) return a;
+    }
+    return ok({ id });
   });
 }
 
 export function updateStation(
   db: Db,
-  input: { id: number; name: string; capacity: number; isInspection: boolean; description: string; sortOrder: number; version?: number },
+  input: {
+    id: number; name: string; capacityMode?: CapacityMode; capacity?: number; isInspection: boolean; description: string;
+    sortOrder: number; machines?: { id: number; here: boolean }[]; version?: number;
+  },
   _ctx?: Ctx,
+  opts: StationOpts = {},
 ): Result<void> {
   const bad = invalid(input, updateStationSchema);
   if (bad) return bad;
-  const { id, version, ...v } = updateStationSchema.parse(input);
+  const { id, version, machines: picks, ...v } = updateStationSchema.parse(input);
   return runCommand(db, (tx) => {
     const s = tx.select().from(stations).where(eq(stations.id, id)).get();
     if (!s) return err('NOT_FOUND', `Station ${id} not found`);
     const fresh = checkVersion(s.name, s.version, version);
     if (!fresh.ok) return fresh;
-    tx.update(stations).set({ ...v, version: s.version + 1 }).where(eq(stations.id, id)).run();
+    if (picks) {
+      if (!opts.busyOn) throw new Error('updateStation: machines needs busyOn');
+      const a = assignMachines(tx, id, picks, opts.busyOn);
+      if (!a.ok) return a;
+    }
+    tx.update(stations).set({ ...v, capacity: v.capacity ?? s.capacity, version: s.version + 1 }).where(eq(stations.id, id)).run();
     return ok(undefined);
   });
 }
@@ -99,6 +129,9 @@ export function deleteStation(
     const s = tx.select().from(stations).where(eq(stations.id, input.id)).get();
     if (!s) return err('NOT_FOUND', `Station ${input.id} not found`);
     if (isStationUsed(tx, s.id) || isReferencedElsewhere(s.id)) return inUse(s.name);
+    if (tx.select({ id: machines.id }).from(machines).where(eq(machines.stationId, s.id)).get()) {
+      return err('IN_USE', `${s.name} has machines — move them to another station or archive the station instead.`);
+    }
     tx.delete(stations).where(eq(stations.id, s.id)).run();
     return ok(undefined);
   });

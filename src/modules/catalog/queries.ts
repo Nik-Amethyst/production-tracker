@@ -5,7 +5,9 @@ import type { Db, Tx } from '@/shared/db/client';
 import { getResourcesByIds, type ResourceView } from '@/modules/inventory';
 
 export type Station = {
-  id: number; code: string; name: string; sortOrder: number; capacity: number;
+  id: number; code: string; name: string; sortOrder: number;
+  /** ADR-34: how the limit is set; `capacity` is the typed number, used only for FIXED. */
+  capacityMode: 'MACHINES' | 'LABOUR' | 'FIXED' | 'UNLIMITED'; capacity: number;
   isInspection: boolean; description: string; active: boolean;
   /** Edit lock (ADR-33). */
   version: number;

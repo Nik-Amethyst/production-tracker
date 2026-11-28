@@ -1,6 +1,6 @@
 export type ViolationCode =
   | 'NOT_FOUND' | 'NOT_ACTIVE' | 'WRONG_STAGE' | 'AT_CAPACITY' | 'INSUFFICIENT_STOCK'
-  | 'IN_USE' | 'WRONG_STATUS' | 'NO_CONVERSION' | 'OVER_AVAILABLE' | 'NOT_INSPECTION' | 'INVALID_REWORK_TARGET' | 'STALE_VERSION' | 'INVALID_INPUT' | 'NOT_ORDERABLE' | 'MATERIAL_SHORT' | 'FORBIDDEN' | 'LABOUR_UNAVAILABLE';
+  | 'IN_USE' | 'WRONG_STATUS' | 'NO_CONVERSION' | 'OVER_AVAILABLE' | 'NOT_INSPECTION' | 'INVALID_REWORK_TARGET' | 'STALE_VERSION' | 'INVALID_INPUT' | 'NOT_ORDERABLE' | 'MATERIAL_SHORT' | 'FORBIDDEN' | 'LABOUR_UNAVAILABLE' | 'MACHINE_UNAVAILABLE';
 export type RuleViolation = { code: ViolationCode; message: string; field?: string };
 export type Result<T> = { ok: true; value: T } | { ok: false; error: RuleViolation };
 

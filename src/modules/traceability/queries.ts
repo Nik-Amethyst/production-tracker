@@ -30,6 +30,11 @@ export function hasEventsForLabourer(db: Db | Tx, labourerId: number): boolean {
     .where(and(eq(orderEvents.type, 'STARTED'), sql`json_extract(${orderEvents.payload}, '$.labourId') = ${labourerId}`)).get();
 }
 
+export function hasEventsForMachine(db: Db | Tx, machineId: number): boolean {
+  return !!db.select({ id: orderEvents.id }).from(orderEvents)
+    .where(and(eq(orderEvents.type, 'STARTED'), sql`json_extract(${orderEvents.payload}, '$.machineId') = ${machineId}`)).get();
+}
+
 export function hasEventsForStep(db: Db | Tx, stepId: number): boolean {
   return !!db.select({ id: orderEvents.id }).from(orderEvents).where(eq(orderEvents.stepId, stepId)).get();
 }

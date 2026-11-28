@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from '../helpers/db';
-import { freeLabourFor, seedWorkflow } from '../helpers/fixtures';
+import { freeLabourFor, freeMachineFor, seedWorkflow } from '../helpers/fixtures';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import { setStationActive } from '@/modules/catalog';
@@ -36,7 +36,7 @@ function must<T>(r: Result<T>): T {
 }
 const ver = (id: number) => listOrders(db, {}, now).find((o) => o.id === id)!.version;
 function start(id: number) {
-  const r = startStep(db, { orderId: id, version: ver(id), labourId: freeLabourFor(db, id) }, ctx);
+  const r = startStep(db, { orderId: id, version: ver(id), labourId: freeLabourFor(db, id), machineId: freeMachineFor(db, id) }, ctx);
   if (!r.ok) throw new Error(r.error.message);
 }
 function complete(id: number) {

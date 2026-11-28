@@ -6,7 +6,8 @@ import {
 } from 'recharts';
 
 export type WipRow = {
-  stepId: number; stepName: string; capacity: number; waiting: number; inProgress: number; isBottleneck: boolean;
+  /** null: the station has no limit (ADR-34), so there is no tick. */
+  stepId: number; stepName: string; capacity: number | null; waiting: number; inProgress: number; isBottleneck: boolean;
 };
 
 /*
@@ -37,12 +38,13 @@ function labelWidth(names: string[]): number {
   return Math.min(LABEL_MAX, Math.max(LABEL_MIN, Math.ceil(longest * LABEL_PX_PER_CHAR) + LABEL_GAP));
 }
 
-type Datum = WipRow & { total: number };
+/** `mark` places the capacity tick, or just the total label when there is no limit. */
+type Datum = WipRow & { total: number; mark: number };
 
 /** Stacked horizontal bars (in progress + waiting) per step, capacity as a tick on each bar. */
 export function WipChart({ rows }: { rows: WipRow[] }) {
-  const data: Datum[] = rows.map((r) => ({ ...r, total: r.inProgress + r.waiting }));
-  const max = Math.max(1, ...data.map((d) => Math.max(d.total, d.capacity)));
+  const data: Datum[] = rows.map((r) => ({ ...r, total: r.inProgress + r.waiting, mark: r.capacity ?? r.inProgress + r.waiting }));
+  const max = Math.max(1, ...data.map((d) => Math.max(d.total, d.mark)));
   const bottleneck = rows.find((r) => r.isBottleneck);
   const axisWidth = labelWidth(rows.map((r) => r.stepName));
 
@@ -71,7 +73,7 @@ export function WipChart({ rows }: { rows: WipRow[] }) {
             <Bar dataKey="waiting" name="Waiting" stackId="wip" fill={WAITING}
               shape={(p: BarShapeProps) => <Segment {...p} roundEnd />}
               isAnimationActive={false} />
-            <Scatter dataKey="capacity" name="Capacity" shape={CapacityMark} isAnimationActive={false} />
+            <Scatter dataKey="mark" name="Capacity" shape={CapacityMark} isAnimationActive={false} />
           </ComposedChart>
         </ResponsiveContainer>
       </div>
@@ -91,7 +93,7 @@ export function WipChart({ rows }: { rows: WipRow[] }) {
           {rows.map((r) => (
             <tr key={r.stepId}>
               <th scope="row">{r.stepName}{r.isBottleneck ? ' (bottleneck)' : ''}</th>
-              <td>{r.inProgress}</td><td>{r.waiting}</td><td>{r.capacity}</td>
+              <td>{r.inProgress}</td><td>{r.waiting}</td><td>{r.capacity ?? 'No limit'}</td>
             </tr>
           ))}
         </tbody>
@@ -128,6 +130,9 @@ function CapacityMark({ cx, cy, payload }: ScatterShape) {
   const scale = useXAxisScale();
   if (cx === undefined || cy === undefined || !payload) return null;
   const barEnd = scale?.(payload.total) ?? cx;
+  if (payload.capacity === null) {
+    return <text x={barEnd + 6} y={cy} dy="0.35em" fontSize={12} fill={INK} fontWeight={500}>{payload.total}</text>;
+  }
   const labelX = cx >= barEnd - 2 && cx <= barEnd + 18 ? cx + 8 : barEnd + 6;
   return (
     <g>
@@ -167,7 +172,9 @@ function WipTooltip({ active, payload }: { active?: boolean; payload?: ReadonlyA
       <div className="font-medium">{d.stepName}{d.isBottleneck ? ' · bottleneck' : ''}</div>
       {line(IN_PROGRESS, 'in progress', d.inProgress)}
       {line(WAITING, 'waiting', d.waiting)}
-      {line(INK, 'capacity', d.capacity, false)}
+      {d.capacity === null
+        ? <div className="text-muted-foreground">No capacity limit</div>
+        : line(INK, 'capacity', d.capacity, false)}
     </div>
   );
 }

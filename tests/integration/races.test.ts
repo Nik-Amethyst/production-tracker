@@ -8,6 +8,7 @@ import { openDb, runMigrations, type Db } from '@/shared/db/client';
 import { orders } from '@/shared/db/schema';
 import { seedDemo } from '@/seed/seed';
 import { listStations } from '@/modules/catalog';
+import { capacityOf } from '@/modules/production';
 import { assertStockReconciles } from '../helpers/db';
 
 /**
@@ -65,15 +66,18 @@ describe(`${WORKERS} processes × ${OPS} commands on one database`, () => {
   it('really collided: some commands were refused as stale or taken, and work still got done', () => {
     const refused = (code: string) => outcomes.reduce((n, o) => n + (o.refused[code] ?? 0), 0);
     expect(outcomes.reduce((n, o) => n + o.ok, 0)).toBeGreaterThan(WORKERS * 10);
-    expect(refused('STALE_VERSION') + refused('LABOUR_UNAVAILABLE')).toBeGreaterThan(0);
+    expect(refused('STALE_VERSION') + refused('LABOUR_UNAVAILABLE') + refused('MACHINE_UNAVAILABLE')).toBeGreaterThan(0);
   });
 
-  it('no station is over capacity and no person is on two steps', () => {
+  it('no station is over capacity, and no person or machine is on two steps', () => {
     const working = db.select().from(orders)
       .where(and(eq(orders.status, 'ACTIVE'), eq(orders.stage, 'IN_PROGRESS'))).all();
     for (const s of listStations(db, { includeArchived: true })) {
-      expect(working.filter((o) => o.currentStepId === s.id).length, s.name).toBeLessThanOrEqual(s.capacity);
+      const cap = capacityOf(db, s);
+      if (cap !== null) expect(working.filter((o) => o.currentStepId === s.id).length, s.name).toBeLessThanOrEqual(cap);
     }
+    const machines = working.map((o) => o.machineId).filter((id) => id !== null);
+    expect(new Set(machines).size).toBe(machines.length);
     const people = working.map((o) => o.labourId).filter((id) => id !== null);
     expect(new Set(people).size).toBe(people.length);
     expect(working.every((o) => o.labourId !== null)).toBe(true);

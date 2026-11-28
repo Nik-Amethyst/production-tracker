@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { assertStockReconciles, createTestDb } from '../helpers/db';
-import { freeLabourFor, seedWorkflow } from '../helpers/fixtures';
+import { freeLabourFor, freeMachineFor, seedWorkflow } from '../helpers/fixtures';
 import { orderEvents, orderOperationLines, orders, resources, stockMovements } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
@@ -62,7 +62,7 @@ function planned(id: number): Line[] {
 }
 
 function start(id: number) {
-  return startStep(db, { orderId: id, version: order(id).version, labourId: freeLabourFor(db, id) }, ctx);
+  return startStep(db, { orderId: id, version: order(id).version, labourId: freeLabourFor(db, id), machineId: freeMachineFor(db, id) }, ctx);
 }
 function complete(id: number, actuals = planned(id)) {
   return completeStep(db, { orderId: id, version: order(id).version, actuals }, ctx);
@@ -373,7 +373,7 @@ describe('optimistic lock and not found', () => {
   it('refuses stale version with exact copy and no side effects', () => {
     const id = create();
     mustOk(start(id));
-    const r = startStep(db, { orderId: id, version: 0, labourId: freeLabourFor(db, id) }, ctx);
+    const r = startStep(db, { orderId: id, version: 0, labourId: freeLabourFor(db, id), machineId: freeMachineFor(db, id) }, ctx);
     expect(r.ok).toBe(false);
     expect(!r.ok && r.error).toEqual({ code: 'STALE_VERSION', message: 'This order changed — refreshed.' });
     const c = completeStep(db, { orderId: id, version: 0, actuals: planned(id) }, ctx);
@@ -446,6 +446,7 @@ describe('copied route', () => {
     expect(started).toMatchObject({ type: 'STARTED', stepId: st.PRINT, stepName: '3D Printing (SLM)' });
     expect(started.payload).toEqual({
       operationId: opAt(id, 'PRINT'), labourId: expect.any(Number), labourName: expect.any(String), labourRole: 'Technician',
+      machineId: expect.any(Number), machineCode: 'SLM-01', machineName: 'Metal printer A',
     });
     expect(movesOf(id, 'RESERVE').every((m) => m.stepId === st.PRINT)).toBe(true);
   });

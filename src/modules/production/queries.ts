@@ -1,6 +1,6 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
 import type { Db } from '@/shared/db/client';
-import { listStations, orderability, type Station } from '@/modules/catalog';
+import { listMachines, listStations, orderability, type Station } from '@/modules/catalog';
 import { getResourcesByIds } from '@/modules/inventory';
 import { timeline } from '@/modules/traceability';
 import { listLabour } from '@/modules/workforce';
@@ -10,11 +10,14 @@ import type { OrderStatus, Priority, Stage, StepDef } from './domain/machine';
 import { compareForColumn, isAtRisk, isLate } from './domain/status';
 import { findShortages, remainingNeeds, type Shortage } from './domain/shortage';
 import { orderShortages } from './service';
+import { capacityOf, isFull } from './capacity';
 
 /** An operation of an order's route without its recipe (stepper, progress). */
 export type StepInfo = Omit<RouteStep, 'recipe'>;
 /** A station as a board column or WIP row. `archived` columns only appear while they hold active orders. */
-export type StationInfo = Pick<Station, 'id' | 'code' | 'name' | 'sortOrder' | 'capacity' | 'isInspection' | 'description'> & {
+export type StationInfo = Pick<Station, 'id' | 'code' | 'name' | 'sortOrder' | 'capacityMode' | 'isInspection' | 'description'> & {
+  /** The in-progress limit now (ADR-34): machines, people or the typed number; null = no limit. */
+  capacity: number | null;
   archived: boolean;
 };
 /** An operation of the order's route, as a rework target. */
@@ -38,12 +41,16 @@ export type OrderCard = {
   shortages: Shortage[];
   /** Who is doing the current step (IN_PROGRESS only; null for steps started before ADR-32). */
   labour: { id: number; name: string } | null;
+  /** Which machine runs the current step (IN_PROGRESS only; ADR-34). */
+  machine: { id: number; code: string; name: string } | null;
 };
 /**
  * An active person as the Start dialog sees them: which stations their role works at, and the
  * order they are on now (null = free). The server checks all of it again on Start.
  */
 export type LabourOption = { id: number; name: string; roleName: string; stationIds: number[]; busyOn: string | null };
+/** An active machine at a station, as the Start dialog sees it (ADR-34); null busyOn = free. */
+export type MachineOption = { id: number; code: string; name: string; typeId: number; typeName: string; stationId: number; busyOn: string | null };
 export type BoardColumn = {
   step: StationInfo; inProgress: OrderCard[]; waiting: OrderCard[]; atCapacity: boolean; archived: boolean;
 };
@@ -62,7 +69,10 @@ function loadCards(db: Db, now: Date): OrderCard[] {
     remainingNeeds(routes.get(o.id) ?? [], o.currentOperationId, o.stage as Stage | null, o.quantity)]));
   const stock = getResourcesByIds(db, [...needsOf.values()].flat().map((l) => l.resourceId));
   const people = new Map(listLabour(db, { includeArchived: true }).map((p) => [p.id, p.name]));
+  const machines = new Map(listMachines(db, { includeArchived: true }).map((m) => [m.id, m]));
   return rows.map((o) => {
+    const working = o.stage === 'IN_PROGRESS' && o.status === 'ACTIVE';
+    const m = o.machineId === null ? undefined : machines.get(o.machineId);
     const route = routes.get(o.id) ?? [];
     const current = o.currentOperationId === null ? undefined : route.find((s) => s.id === o.currentOperationId);
     const status = o.status as OrderStatus;
@@ -76,8 +86,8 @@ function loadCards(db: Db, now: Date): OrderCard[] {
       late: isLate({ status, dueDate: o.dueDate }, now),
       atRisk: isAtRisk({ status, dueDate: o.dueDate, stepSequence: current?.sequence ?? null }, now, route.length),
       shortages: findShortages(needsOf.get(o.id) ?? [], stock),
-      labour: o.labourId !== null && o.stage === 'IN_PROGRESS' && status === 'ACTIVE'
-        ? { id: o.labourId, name: people.get(o.labourId) ?? 'Unknown' } : null,
+      labour: o.labourId !== null && working ? { id: o.labourId, name: people.get(o.labourId) ?? 'Unknown' } : null,
+      machine: m && working ? { id: m.id, code: m.code, name: m.name } : null,
     };
   });
 }
@@ -97,7 +107,7 @@ function boardStations(db: Db, active: OrderCard[]): StationInfo[] {
   return listStations(db, { includeArchived: true })
     .filter((s) => s.active || occupied.has(s.id))
     .map((s) => ({
-      id: s.id, code: s.code, name: s.name, sortOrder: s.sortOrder, capacity: s.capacity,
+      id: s.id, code: s.code, name: s.name, sortOrder: s.sortOrder, capacityMode: s.capacityMode, capacity: capacityOf(db, s),
       isInspection: s.isInspection, description: s.description, archived: !s.active,
     }));
 }
@@ -109,7 +119,7 @@ export function getBoard(db: Db, now: Date): BoardColumn[] {
     const inProgress = here.filter((o) => o.stage === 'IN_PROGRESS');
     return {
       step, inProgress, waiting: here.filter((o) => o.stage === 'WAITING'),
-      atCapacity: inProgress.length >= step.capacity, archived: step.archived,
+      atCapacity: isFull(inProgress.length, step.capacity), archived: step.archived,
     };
   });
 }
@@ -167,19 +177,21 @@ export function getKpis(db: Db, now: Date) {
 
 /** Work in progress per station (the board's columns), across all products. */
 export function getWip(db: Db): {
-  stepId: number; stepName: string; capacity: number; waiting: number; inProgress: number; isBottleneck: boolean;
+  stepId: number; stepName: string; capacity: number | null; waiting: number; inProgress: number; isBottleneck: boolean;
 }[] {
   const rows = db.select().from(orders).all().filter((o) => o.status === 'ACTIVE');
   const occupied = new Set(rows.map((o) => o.currentStepId));
   const wip = listStations(db, { includeArchived: true }).filter((s) => s.active || occupied.has(s.id)).map((s) => ({
-    stepId: s.id, stepName: s.name, capacity: s.capacity,
+    stepId: s.id, stepName: s.name, capacity: capacityOf(db, s),
     waiting: rows.filter((o) => o.currentStepId === s.id && o.stage === 'WAITING').length,
     inProgress: rows.filter((o) => o.currentStepId === s.id && o.stage === 'IN_PROGRESS').length,
     isBottleneck: false,
   }));
+  // Load per unit of capacity; a station without a limit is never the bottleneck.
+  const load = (w: (typeof wip)[number]) => (w.capacity === null ? 0 : (w.waiting + w.inProgress) / w.capacity);
   let best: (typeof wip)[number] | null = null;
   for (const w of wip) {
-    if (w.waiting > 0 && (!best || (w.waiting + w.inProgress) / w.capacity > (best.waiting + best.inProgress) / best.capacity)) best = w;
+    if (w.waiting > 0 && w.capacity !== null && (!best || load(w) > load(best))) best = w;
   }
   if (best) best.isBottleneck = true;
   return wip;
@@ -203,5 +215,16 @@ export function getLabourOptions(db: Db): LabourOption[] {
     .map((r) => [r.labourId!, r.code]));
   return listLabour(db).map((p) => ({
     id: p.id, name: p.name, roleName: p.roleName, stationIds: p.stationIds, busyOn: busy.get(p.id) ?? null,
+  }));
+}
+
+/** Every active machine at a station, with the order it is running (ADR-34). */
+export function getMachineOptions(db: Db): MachineOption[] {
+  const busy = new Map(db.select({ machineId: orders.machineId, code: orders.code }).from(orders)
+    .where(and(eq(orders.status, 'ACTIVE'), eq(orders.stage, 'IN_PROGRESS'), isNotNull(orders.machineId))).all()
+    .map((r) => [r.machineId!, r.code]));
+  return listMachines(db).filter((m) => m.stationId !== null).map((m) => ({
+    id: m.id, code: m.code, name: m.name, typeId: m.typeId, typeName: m.typeName, stationId: m.stationId!,
+    busyOn: busy.get(m.id) ?? null,
   }));
 }

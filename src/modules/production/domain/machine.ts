@@ -19,7 +19,9 @@ export type OrderState = {
  * not the order); `isInspection` and `recipe` come from the copy.
  */
 export type StepDef = {
-  id: number; stationId: number; code: string; name: string; sequence: number; capacity: number; isInspection: boolean;
+  id: number; stationId: number; code: string; name: string; sequence: number;
+  /** In-progress limit at the station now (ADR-34); null means no limit. */
+  capacity: number | null; isInspection: boolean;
   recipe: { resourceId: number; quantityPerUnit: number }[];
 };
 
@@ -35,7 +37,10 @@ export function decideStart(order: OrderState, step: StepDef, inProgressAtStep: 
   if (order.stage !== 'WAITING' || order.currentStepId !== step.id) {
     return err('WRONG_STAGE', 'Order must be waiting to start');
   }
-  if (inProgressAtStep >= step.capacity) {
+  if (step.capacity === 0) {
+    return err('AT_CAPACITY', `${step.name} has no capacity — add a machine or a person in Setup, or change how its capacity is set`);
+  }
+  if (step.capacity !== null && inProgressAtStep >= step.capacity) {
     return err('AT_CAPACITY', `${step.name} is at capacity (${inProgressAtStep}/${step.capacity})`);
   }
   return ok({ reserve: plannedLines(step, order.quantity) });

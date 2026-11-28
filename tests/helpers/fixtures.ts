@@ -3,11 +3,11 @@ import { orders, resources, uoms } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import { receive } from '@/modules/inventory';
-import { createProduct, createStation, saveDefinition } from '@/modules/catalog';
-import { getLabourOptions, type StepDef } from '@/modules/production';
+import { createMachine, createProduct, createStation, saveDefinition } from '@/modules/catalog';
+import { getLabourOptions, getMachineOptions, getOrderRoute, type StepDef } from '@/modules/production';
 import { createLabourer, createRole } from '@/modules/workforce';
 import {
-  LABOUR, PRODUCTS, RESOURCES, ROLES, STATIONS, STEPS, UOMS, productDefinition, type StationCode,
+  LABOUR, MACHINES, PRODUCTS, RESOURCES, ROLES, STATIONS, STEPS, UOMS, productDefinition, type StationCode,
 } from '@/seed/data';
 
 function must<T>(r: Result<T>): T {
@@ -37,6 +37,8 @@ export type Workflow = {
   /** Labour role code → id, and person name → id (the seed's roles and people, ADR-32). */
   role: Record<string, number>;
   person: Record<string, number>;
+  /** Machine ID → id (the seed's machines, ADR-34). Fixture stations keep a typed capacity (FIXED). */
+  machine: Record<string, number>;
 };
 
 /** §6 definitions: 13 resources, 8 stations, 8 products via the catalog commands; stock via receive. No orders. */
@@ -79,7 +81,11 @@ export function seedWorkflow(db: Db): Workflow {
   }
   const person: Record<string, number> = {};
   for (const p of LABOUR) person[p.name] = must(createLabourer(db, { name: p.name, roleId: role[p.role] })).id;
-  return { steps, res, st, prod, role, person };
+  const machine: Record<string, number> = {};
+  for (const m of MACHINES) {
+    machine[m.code] = must(createMachine(db, { code: m.code, name: m.name, typeId: res[m.type], stationId: m.station ? st[m.station] : null })).id;
+  }
+  return { steps, res, st, prod, role, person, machine };
 }
 
 /** The first free person who may work at the order's current station (what the Start dialog preselects). */
@@ -88,4 +94,16 @@ export function freeLabourFor(db: Db, orderId: number): number {
   const who = getLabourOptions(db).find((l) => l.busyOn === null && stationId != null && l.stationIds.includes(stationId));
   if (!who) throw new Error(`Nobody free for order ${orderId} at station ${stationId}`);
   return who.id;
+}
+
+/**
+ * The first free machine for the order's current step, of a type the step books (what the Start
+ * dialog preselects); null when the step uses no machine or none is free.
+ */
+export function freeMachineFor(db: Db, orderId: number): number | null {
+  const o = db.select({ op: orders.currentOperationId, s: orders.currentStepId }).from(orders).where(eq(orders.id, orderId)).get();
+  const step = o ? getOrderRoute(db, orderId).find((x) => x.id === o.op) : undefined;
+  if (!step) return null;
+  const types = new Set(step.recipe.map((r) => r.resourceId));
+  return getMachineOptions(db).find((m) => m.busyOn === null && m.stationId === o!.s && types.has(m.typeId))?.id ?? null;
 }

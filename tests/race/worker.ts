@@ -12,7 +12,7 @@ import { eq } from 'drizzle-orm';
 import { openDb } from '@/shared/db/client';
 import { orders } from '@/shared/db/schema';
 import {
-  completeStep, createOrder, getLabourOptions, getOrderRoute, startStep,
+  completeStep, createOrder, getLabourOptions, getMachineOptions, getOrderRoute, startStep,
 } from '@/modules/production';
 import { listProducts } from '@/modules/catalog';
 
@@ -41,7 +41,13 @@ function act() {
     // Prefer the first free person, like the dialog; sometimes pick a busy one on purpose.
     const free = qualified.filter((l) => l.busyOn === null);
     const who = free.length && rand(4) ? free[0] : qualified[rand(qualified.length)];
-    return startStep(db, { orderId: o.id, version: o.version, labourId: who.id }, ctx());
+    // Same for the machine (ADR-34): the first free one of the step's type, sometimes a busy one.
+    const step = getOrderRoute(db, o.id).find((s) => s.id === o.currentOperationId)!;
+    const types = new Set(step.recipe.map((r) => r.resourceId));
+    const fit = getMachineOptions(db).filter((m) => m.stationId === o.currentStepId && types.has(m.typeId));
+    const freeM = fit.filter((m) => m.busyOn === null);
+    const machine = fit.length === 0 ? null : (freeM.length && rand(4) ? freeM[0] : fit[rand(fit.length)]);
+    return startStep(db, { orderId: o.id, version: o.version, labourId: who.id, machineId: machine?.id ?? null }, ctx());
   }
   const step = getOrderRoute(db, o.id).find((s) => s.id === o.currentOperationId)!;
   const actuals = step.recipe.map((r) => ({ resourceId: r.resourceId, quantity: r.quantityPerUnit * o.quantity }));

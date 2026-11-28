@@ -6,6 +6,11 @@ export const stations = sqliteTable('stations', {
   name: text('name').notNull(),
   /** Column order on the board. */
   sortOrder: integer('sort_order').notNull(),
+  /**
+   * How many orders may be in progress here (ADR-34): the station's machines, the people who may
+   * work here, the number in `capacity`, or no limit. `capacity` counts only for FIXED.
+   */
+  capacityMode: text('capacity_mode', { enum: ['MACHINES', 'LABOUR', 'FIXED', 'UNLIMITED'] }).notNull().default('FIXED'),
   capacity: integer('capacity').notNull(),
   isInspection: integer('is_inspection', { mode: 'boolean' }).notNull().default(false),
   description: text('description').notNull().default(''),
@@ -13,6 +18,28 @@ export const stations = sqliteTable('stations', {
   /** Optimistic lock for edits (ADR-33): an edit names the version it saw; each write bumps it. */
   version: integer('version').notNull().default(0),
 });
+
+/**
+ * A physical machine (ADR-34): its ID, name, type (a MACHINE resource that product steps book
+ * hours on) and the station it stands at. Start picks one, so one machine runs one step at a time.
+ */
+export const machines = sqliteTable(
+  'machines',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /** The machine ID people read off the machine, e.g. CNC-01. */
+    code: text('code').notNull().unique(),
+    name: text('name').notNull(),
+    // No FK: crosses the module boundary into inventory.
+    typeId: integer('type_id').notNull(),
+    /** Null: not at any station, so it cannot be picked. */
+    stationId: integer('station_id').references(() => stations.id),
+    active: integer('active', { mode: 'boolean' }).notNull().default(true),
+    /** Optimistic lock for edits (ADR-33). */
+    version: integer('version').notNull().default(0),
+  },
+  (t) => [index('machines_station_idx').on(t.stationId)],
+);
 
 export const products = sqliteTable('products', {
   id: integer('id').primaryKey({ autoIncrement: true }),

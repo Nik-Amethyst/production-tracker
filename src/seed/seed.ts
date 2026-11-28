@@ -14,21 +14,21 @@ import { eq } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
   appMeta, orderEvents, orderOperationLines, orderOperations, orders, purchaseReceipts, receiptLines, resources,
-  stockMovements, uomConversions, uoms, lotHolds, labourers, labourRoles, labourRoleStations,
+  stockMovements, uomConversions, uoms, lotHolds, labourers, labourRoles, labourRoleStations, machines,
 } from '@/shared/db/schema';
 import {
   bomLines, products, sopOperationResources, sopOperations, stations as stationsTable,
 } from '@/shared/db/schema';
 import type { Result } from '@/shared/result';
 import { createReceipt, postReceipt } from '@/modules/purchasing';
-import { createProduct, createStation, saveDefinition } from '@/modules/catalog';
+import { createMachine, createProduct, createStation, saveDefinition } from '@/modules/catalog';
 import { createLabourer, createRole } from '@/modules/workforce';
 import { ensureDemoUsers } from '@/modules/identity';
 import {
-  cancelOrder, completeStep, createOrder, failInspection, getLabourOptions, getOrderRoute, startStep, type Ctx,
+  cancelOrder, completeStep, createOrder, failInspection, getLabourOptions, getMachineOptions, getOrderRoute, startStep, type Ctx,
 } from '@/modules/production';
 import {
-  ACTORS, CONVERSIONS, LABOUR, OPENING_LOTS, ORDERS, PRODUCTS, ROLES, RECEIPTS, RESOURCES, STATIONS, UOMS, actualPerUnit,
+  ACTORS, CONVERSIONS, LABOUR, MACHINES, OPENING_LOTS, ORDERS, PRODUCTS, ROLES, RECEIPTS, RESOURCES, STATIONS, UOMS, actualPerUnit,
   productDefinition, productLines, type SeedOrder, type SeedProduct, type SeedReceipt, type StationCode,
 } from './data';
 
@@ -80,8 +80,8 @@ export function insertDefinitions(db: Db): Defs {
     // Stations in board order: SLS sits right after PRINT.
     STATIONS.forEach((s, i) => {
       step[s.code] = must(createStation(db, {
-        code: s.code, name: s.name, capacity: s.capacity, isInspection: s.isInspection,
-        description: s.description, sortOrder: i + 1,
+        code: s.code, name: s.name, capacityMode: s.capacityMode ?? 'MACHINES', capacity: s.capacity,
+        isInspection: s.isInspection, description: s.description, sortOrder: i + 1,
       }, ctx), `station ${s.code}`).id;
     });
     const product: Record<string, number> = {};
@@ -98,6 +98,11 @@ export function insertDefinitions(db: Db): Defs {
       }), `role ${r.code}`).id;
     }
     for (const p of LABOUR) must(createLabourer(db, { name: p.name, roleId: role[p.role] }), `labour ${p.name}`);
+    for (const m of MACHINES) {
+      must(createMachine(db, {
+        code: m.code, name: m.name, typeId: res[m.type], stationId: m.station ? step[m.station] : null,
+      }), `machine ${m.code}`);
+    }
     return { res, uom, step, product };
   });
 }
@@ -180,6 +185,7 @@ function wipe(db: Db): void {
   db.delete(orderOperationLines).run();
   db.delete(orderOperations).run();
   db.delete(orders).run();
+  db.delete(machines).run();
   db.delete(labourers).run();
   db.delete(labourRoleStations).run();
   db.delete(labourRoles).run();
@@ -209,6 +215,7 @@ export function seedDemo(db: Db, now: Date): void {
 function seedInTransaction(db: Db, now: Date): void {
   wipe(db);
   const defs = insertDefinitions(db);
+  const MACHINE_TYPES = new Set(RESOURCES.filter((r) => r.kind === 'MACHINE').map((r) => defs.res[r.code]));
   const start = now.getTime() - HISTORY_DAYS * HOUR * 24;
 
   // PR-0001: the opening stock, one posted receipt with a lot per material.
@@ -259,10 +266,22 @@ function seedInTransaction(db: Db, now: Date): void {
         break;
       case 'start': {
         // The first free person who may work at the order's current station, like the dialog's default.
-        const stationId = db.select({ s: orders.currentStepId }).from(orders).where(eq(orders.id, ids[p.orderIndex])).get()!.s;
+        const cur = db.select({ s: orders.currentStepId, op: orders.currentOperationId }).from(orders)
+          .where(eq(orders.id, ids[p.orderIndex])).get()!;
+        const stationId = cur.s;
         const who = getLabourOptions(db).find((l) => l.busyOn === null && l.stationIds.includes(stationId!));
         if (!who) throw new Error(`Seed failed at ${what}: nobody free for station ${stationId}`);
-        must(startStep(db, { orderId: ids[p.orderIndex], version: version(p.orderIndex), labourId: who.id }, ctx), what);
+        // And the first free machine of a type the step books, when it books one (ADR-34).
+        const op = getOrderRoute(db, ids[p.orderIndex]).find((s) => s.id === cur.op)!;
+        const types = new Set(op.recipe.map((r) => r.resourceId));
+        const usesMachine = op.recipe.some((r) => MACHINE_TYPES.has(r.resourceId));
+        const machine = usesMachine
+          ? getMachineOptions(db).find((m) => m.busyOn === null && m.stationId === stationId && types.has(m.typeId))
+          : undefined;
+        if (usesMachine && !machine) throw new Error(`Seed failed at ${what}: no free machine at station ${stationId}`);
+        must(startStep(db, {
+          orderId: ids[p.orderIndex], version: version(p.orderIndex), labourId: who.id, machineId: machine?.id ?? null,
+        }, ctx), what);
         break;
       }
       case 'complete':

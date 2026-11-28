@@ -27,6 +27,8 @@ export const orders = sqliteTable(
      * No FK: workforce's labourers.id (module boundary).
      */
     labourId: integer('labour_id'),
+    /** Which machine runs the current step (ADR-34); same lifetime as labourId. No FK: catalog's machines.id. */
+    machineId: integer('machine_id'),
     reworkCount: integer('rework_count').notNull().default(0),
     version: integer('version').notNull().default(0),
     createdAt: text('created_at').notNull(),
@@ -37,6 +39,8 @@ export const orders = sqliteTable(
     index('orders_product_idx').on(t.productId),
     // One person, one step at a time — enforced by the database too, not only by startStep.
     uniqueIndex('orders_labour_busy_idx').on(t.labourId).where(sql`labour_id is not null`),
+    // One machine, one step at a time (ADR-34).
+    uniqueIndex('orders_machine_busy_idx').on(t.machineId).where(sql`machine_id is not null`),
   ],
 );
 

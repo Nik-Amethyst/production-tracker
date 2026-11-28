@@ -48,12 +48,12 @@ function Column({ col, resources, labour }: { col: BoardColumn; resources: Resou
         <h2 id={headingId} className="flex items-baseline justify-between gap-2 font-semibold leading-tight">
           <span>{step.name}</span>{' '}
           <span className={cn('text-[0.8125rem] font-medium tabular-nums', col.atCapacity ? 'text-foreground' : 'text-muted-foreground')}>
-            {busy}/{step.capacity}
+            {step.capacity === null ? `${busy} · no limit` : `${busy}/${step.capacity}`}
           </span>
         </h2>
         {/* Station pips: one per slot, filled when in use — the brand mark's stations, per step. */}
         <div aria-hidden className="flex gap-1">
-          {Array.from({ length: step.capacity }, (_, i) => (
+          {Array.from({ length: step.capacity ?? busy }, (_, i) => (
             <span key={i} className={cn('h-1 flex-1 rounded-full', i < busy ? 'bg-foreground/70' : 'bg-foreground/12')} />
           ))}
         </div>

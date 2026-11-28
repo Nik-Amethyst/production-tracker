@@ -61,6 +61,26 @@ export const ROLES: readonly SeedRole[] = [
   { code: 'QA', name: 'QA inspector', description: 'Inspects parts and releases batches.', stations: ['QC', 'PACK'] },
 ];
 
+/**
+ * The physical machines (ADR-34): ID, name, type (a MACHINE resource code) and station. Each
+ * MACHINES station has as many as its capacity; CNC-03 is a spare that stands at no station.
+ */
+export const MACHINES: readonly { code: string; name: string; type: string; station: StationCode | null }[] = [
+  { code: 'SLM-01', name: 'Metal printer A', type: 'SLM', station: 'PRINT' },
+  { code: 'SLM-02', name: 'Metal printer B', type: 'SLM', station: 'PRINT' },
+  { code: 'SLS-01', name: 'Polymer printer', type: 'SLS', station: 'SLS' },
+  { code: 'FURN-01', name: 'Vacuum furnace 1', type: 'FURNACE', station: 'POST' },
+  { code: 'FURN-02', name: 'Vacuum furnace 2', type: 'FURNACE', station: 'POST' },
+  { code: 'FURN-03', name: 'Vacuum furnace 3', type: 'FURNACE', station: 'POST' },
+  { code: 'CNC-01', name: '5-axis mill', type: 'CNC', station: 'CNC' },
+  { code: 'CNC-02', name: '3-axis mill', type: 'CNC', station: 'CNC' },
+  { code: 'CNC-03', name: 'Spare mill', type: 'CNC', station: null },
+  { code: 'CMM-01', name: 'Bridge CMM', type: 'CMM', station: 'QC' },
+  { code: 'CMM-02', name: 'Portable CMM arm', type: 'CMM', station: 'QC' },
+  { code: 'AUTO-01', name: 'Autoclave 1', type: 'STERI', station: 'CLEAN' },
+  { code: 'AUTO-02', name: 'Autoclave 2', type: 'STERI', station: 'CLEAN' },
+];
+
 /** The people who do the work, by role code. Names are unique. */
 export const LABOUR: readonly { name: string; role: string }[] = [
   { name: 'Kanya', role: 'ENG' }, { name: 'Pim', role: 'ENG' }, { name: 'Thanawat', role: 'ENG' },
@@ -96,6 +116,11 @@ export type StepCode = 'DESIGN' | 'PRINT' | 'POST' | 'CNC' | 'QC' | 'CLEAN' | 'P
 
 export type SeedStep = {
   code: StepCode; name: string; capacity: number; isInspection: boolean; description: string;
+  /**
+   * How the station's limit is set (ADR-34). Default MACHINES: the machines below, whose count
+   * per station equals `capacity`. Design Review counts its engineers; Packaging has a typed number.
+   */
+  capacityMode?: 'MACHINES' | 'LABOUR' | 'FIXED' | 'UNLIMITED';
   recipe: readonly (readonly [string, number])[];
   /** Typical duration in hours, used only to space back-dated demo history. */
   hours: number;
@@ -103,7 +128,7 @@ export type SeedStep = {
 
 export const STEPS: readonly SeedStep[] = [
   {
-    code: 'DESIGN', name: 'Design Review', capacity: 3, isInspection: false, hours: 4,
+    code: 'DESIGN', name: 'Design Review', capacity: 3, capacityMode: 'LABOUR', isInspection: false, hours: 4,
     description: 'Engineer reviews the patient-specific design against the CT data.',
     recipe: [],
   },
@@ -133,7 +158,7 @@ export const STEPS: readonly SeedStep[] = [
     recipe: [['STERI', 1]],
   },
   {
-    code: 'PACK', name: 'Packaging & Release', capacity: 3, isInspection: false, hours: 2,
+    code: 'PACK', name: 'Packaging & Release', capacity: 3, capacityMode: 'FIXED', isInspection: false, hours: 2,
     description: 'Sterile packaging, labelling and batch release.',
     recipe: [['PACK', 1]],
   },

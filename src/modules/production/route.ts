@@ -2,6 +2,7 @@ import { asc, inArray } from 'drizzle-orm';
 import { listStations } from '@/modules/catalog';
 import type { Db, Tx } from '@/shared/db/client';
 import { orderOperationLines, orderOperations } from './schema';
+import { capacityOf } from './capacity';
 import type { StepDef } from './domain/machine';
 
 /** One operation of an order's copied route, as the engine sees it, plus its instructions. */
@@ -31,11 +32,16 @@ export function loadRoutes(db: Db | Tx, orderIds?: number[]): Map<number, RouteS
     byOp.set(l.operationId, list);
   }
   const stations = new Map(listStations(db, { includeArchived: true }).map((s) => [s.id, s]));
+  const caps = new Map<number, number | null>();
+  const cap = (id: number) => {
+    if (!caps.has(id)) { const s = stations.get(id); caps.set(id, s ? capacityOf(db, s) : 1); }
+    return caps.get(id)!;
+  };
   for (const o of ops) {
     const s = stations.get(o.stationId);
     const step: RouteStep = {
       id: o.id, stationId: o.stationId, code: s?.code ?? '', name: o.stationName, sequence: o.sequence,
-      capacity: s?.capacity ?? 1, isInspection: o.isInspection, recipe: byOp.get(o.id) ?? [],
+      capacity: cap(o.stationId), isInspection: o.isInspection, recipe: byOp.get(o.id) ?? [],
       instructions: o.instructions,
     };
     const list = out.get(o.orderId) ?? [];

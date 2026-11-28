@@ -10,11 +10,12 @@ import {
   consume, getResourcesByIds, hasMovementsForStep, release, reserve,
   type Line, type MovementRef, type ResourceView,
 } from '@/modules/inventory';
-import { hasEventsForLabourer, hasEventsForStep, record, type EventType, type NewEvent } from '@/modules/traceability';
-import { listStations, orderability } from '@/modules/catalog';
+import { hasEventsForLabourer, hasEventsForMachine, hasEventsForStep, record, type EventType, type NewEvent } from '@/modules/traceability';
+import { getMachine, listStations, orderability } from '@/modules/catalog';
 import { getLabourer } from '@/modules/workforce';
 import { orderOperationLines, orderOperations, orders } from './schema';
 import { loadRoute } from './route';
+import { capacityOf } from './capacity';
 import { findShortages, formatShortages, type Shortage } from './domain/shortage';
 import {
   decideCancel, decideComplete, decideFail, decideStart, plannedLines,
@@ -92,7 +93,7 @@ const at = (step: StepDef) => ({ currentOperationId: step.id, currentStepId: ste
 /** Optimistic-locked update; 0 rows changed → STALE_VERSION (rolls back the command). */
 function saveOrder(
   tx: Tx, order: OrderState, ctx: Ctx,
-  patch: Partial<Pick<OrderRow, 'status' | 'currentStepId' | 'currentOperationId' | 'stage' | 'reworkCount' | 'labourId'>>,
+  patch: Partial<Pick<OrderRow, 'status' | 'currentStepId' | 'currentOperationId' | 'stage' | 'reworkCount' | 'labourId' | 'machineId'>>,
 ): Result<void> {
   const res = tx.update(orders)
     .set({ ...patch, version: order.version + 1, updatedAt: ctx.now.toISOString() })
@@ -194,7 +195,7 @@ function copyRoute(tx: Tx, orderId: number, p: Extract<ReturnType<typeof orderab
     if (recipe.length) tx.insert(orderOperationLines).values(recipe.map((r) => ({ operationId: id, ...r }))).run();
     return {
       id, stationId: o.stationId, code: o.stationCode, name: o.stationName, sequence: o.sequence,
-      capacity: station.capacity, isInspection: station.isInspection, recipe,
+      capacity: capacityOf(tx, station), isInspection: station.isInspection, recipe,
     };
   });
 }
@@ -255,6 +256,50 @@ export function isLabourerUsed(db: Db | Tx, labourerId: number): boolean {
     || hasEventsForLabourer(db, labourerId);
 }
 
+/** The order a machine is running now (ACTIVE, IN_PROGRESS), or null when it is free (ADR-34). */
+export function machineBusyOn(db: Db | Tx, machineId: number): string | null {
+  return db.select({ code: orders.code }).from(orders).where(and(
+    eq(orders.machineId, machineId), eq(orders.status, 'ACTIVE'), eq(orders.stage, 'IN_PROGRESS'),
+  )).get()?.code ?? null;
+}
+
+/** Has this machine ever run a step (now or in history)? Then it is archived, not deleted. */
+export function isMachineUsed(db: Db | Tx, machineId: number): boolean {
+  return !!db.select({ id: orders.id }).from(orders).where(eq(orders.machineId, machineId)).get()
+    || hasEventsForMachine(db, machineId);
+}
+
+/** The machine types (MACHINE resources) a step books hours on; empty for a step with no machine. */
+export function machineTypesOf(tx: Db | Tx, step: StepDef): ResourceView[] {
+  return getResourcesByIds(tx, step.recipe.map((r) => r.resourceId)).filter((r) => r.kind === 'MACHINE');
+}
+
+const CHOOSE_MACHINE = 'Choose which machine runs this step';
+
+/**
+ * Which machine runs the step (ADR-34): one is needed exactly when the step books machine hours.
+ * It must be active, at the step's station, of a type the step uses, and not running another step.
+ */
+function checkMachine(tx: Tx, machineId: unknown, step: StepDef): Result<{ id: number; code: string; name: string } | null> {
+  const types = machineTypesOf(tx, step);
+  const none = machineId === undefined || machineId === null;
+  if (types.length === 0) {
+    return none ? ok(null) : err('INVALID_INPUT', `${step.name} uses no machine for this order`, 'machineId');
+  }
+  if (none || !Number.isSafeInteger(machineId) || (machineId as number) < 1) return err('INVALID_INPUT', CHOOSE_MACHINE, 'machineId');
+  const m = getMachine(tx, machineId as number);
+  const gone = (why: string) => err('MACHINE_UNAVAILABLE', why, 'machineId');
+  if (!m) return gone('That machine is no longer on the list — choose another.');
+  if (!m.active) return gone(`${m.code} is archived — choose another machine.`);
+  if (m.stationId !== step.stationId) return gone(`${m.code} is not at ${step.name} — choose another machine.`);
+  if (!types.some((t) => t.id === m.typeId)) {
+    return gone(`${m.code} is a ${m.typeName}; this step needs ${types.map((t) => t.name).join(' or ')} — choose another machine.`);
+  }
+  const on = machineBusyOn(tx, m.id);
+  if (on) return gone(`${m.code} is already running ${on} — choose another machine.`);
+  return ok({ id: m.id, code: m.code, name: m.name });
+}
+
 const CHOOSE_LABOUR = 'Choose who does this step';
 
 /**
@@ -277,8 +322,8 @@ const isUniqueViolation = (e: unknown) =>
   typeof e === 'object' && e !== null && (e as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE';
 
 export function startStep(
-  db: Db, input: { orderId: number; version: number; labourId: number }, ctx: Ctx,
-): Result<{ code: string; labour: string }> {
+  db: Db, input: { orderId: number; version: number; labourId: number; machineId?: number | null }, ctx: Ctx,
+): Result<{ code: string; labour: string; machine: string | null }> {
   return runCommand(db, (tx) => {
     const l = load(tx, input.orderId, input.version);
     if (!l.ok) return l;
@@ -292,19 +337,29 @@ export function startStep(
     if (!d.ok) return d;
     const who = checkLabour(tx, input.labourId, step);
     if (!who.ok) return who;
+    const mc = checkMachine(tx, input.machineId, step);
+    if (!mc.ok) return mc;
+    const machine = mc.value;
     const reserved = reserve(tx, materialReservation(tx, step, order.quantity), refOf(order, step, ctx));
     if (!reserved.ok) return reserved;
-    record(tx, [event(order, 'STARTED', step, ctx, { labourId: who.value.id, labourName: who.value.name, labourRole: who.value.role })]);
+    record(tx, [event(order, 'STARTED', step, ctx, {
+      labourId: who.value.id, labourName: who.value.name, labourRole: who.value.role,
+      ...(machine ? { machineId: machine.id, machineCode: machine.code, machineName: machine.name } : {}),
+    })]);
     let saved: Result<void>;
     try {
-      saved = saveOrder(tx, order, ctx, { stage: 'IN_PROGRESS', labourId: who.value.id });
+      saved = saveOrder(tx, order, ctx, { stage: 'IN_PROGRESS', labourId: who.value.id, machineId: machine?.id ?? null });
     } catch (e) {
-      // The partial unique index (one person, one step) caught what the check above could not see.
-      if (isUniqueViolation(e)) return err('LABOUR_UNAVAILABLE', `${who.value.name} is already working on another order — choose someone else.`, 'labourId');
+      // The partial unique indexes (one person / one machine, one step) caught what the checks could not see.
+      if (isUniqueViolation(e)) {
+        return String((e as Error).message).includes('machine_id') && machine
+          ? err('MACHINE_UNAVAILABLE', `${machine.code} is already running another order — choose another machine.`, 'machineId')
+          : err('LABOUR_UNAVAILABLE', `${who.value.name} is already working on another order — choose someone else.`, 'labourId');
+      }
       throw e;
     }
     if (!saved.ok) return saved;
-    return ok({ code: order.code, labour: who.value.name });
+    return ok({ code: order.code, labour: who.value.name, machine: machine?.code ?? null });
   });
 }
 
@@ -325,8 +380,8 @@ export function completeStep(
     record(tx, events);
     const next = 'nextStepId' in d.value ? all.find((s) => s.id === (d.value as { nextStepId: number }).nextStepId)! : null;
     const saved = saveOrder(tx, order, ctx, next
-      ? { ...at(next), stage: 'WAITING', labourId: null }
-      : { status: 'COMPLETED', currentStepId: null, currentOperationId: null, stage: null, labourId: null });
+      ? { ...at(next), stage: 'WAITING', labourId: null, machineId: null }
+      : { status: 'COMPLETED', currentStepId: null, currentOperationId: null, stage: null, labourId: null, machineId: null });
     if (!saved.ok) return saved;
     return ok({ code: order.code, finished });
   });
@@ -355,7 +410,7 @@ export function failInspection(
       }),
     ]);
     const saved = saveOrder(tx, order, ctx, {
-      ...at(target), stage: 'WAITING', reworkCount: order.reworkCount + 1, labourId: null,
+      ...at(target), stage: 'WAITING', reworkCount: order.reworkCount + 1, labourId: null, machineId: null,
     });
     if (!saved.ok) return saved;
     return ok({ code: order.code });
@@ -379,7 +434,7 @@ export function cancelOrder(
       release(tx, released, refOf(order, step, ctx));
     }
     record(tx, [event(order, 'CANCELLED', step ?? null, ctx, { reason, releasedReservation: released })]);
-    const saved = saveOrder(tx, order, ctx, { status: 'CANCELLED', stage: null, labourId: null });
+    const saved = saveOrder(tx, order, ctx, { status: 'CANCELLED', stage: null, labourId: null, machineId: null });
     if (!saved.ok) return saved;
     return ok({ code: order.code });
   });
