@@ -64,6 +64,7 @@ function TraceResult({ order, query }: { order: OrderCard; query: string }) {
     ['Product', `${order.product} · revision ${order.productRevision}`],
     ['Customer', order.customer?.name ?? '–'],
     ['Case', order.caseRef.trim() || '–'],
+    ['Quantity', String(order.quantity)],
     [order.tracking === 'SERIAL' ? 'Serial numbers' : 'Lot number', (
       <span key="d" className="font-mono text-[0.8125rem]">
         {order.deviceIds.length === 0 ? '–' : order.deviceIds.map((d, i) => (
