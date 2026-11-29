@@ -44,6 +44,10 @@ More screens: [production board](docs/screenshots/board.png) ·
   lot that expires first, and an expired lot is blocked like a lot on hold. A product can have a
   shelf life (days, months or years) in its definition; when an order finishes it gets an expiry
   date, for example finished 29 Nov 2026 with 6 months expires 29 May 2027.
+- **Customers and device numbers.** Every order names a customer (Setup → Customers). Each product
+  is tracked by serial number (one per unit) or lot number (one per order), assigned when the order
+  finishes, for example `SN-CRANIAL-261129-01`. **Trace** turns a serial, lot or order code into
+  the customer, who made it on which machine, and the material lots that went in.
 - **Master data CRUD** for units and conversions, materials, machines, labour, stations and
   products. Archive anything; delete only what history does not reference.
 - **Traceability.** Append-only order events and a stock ledger with receipt code and lot.
@@ -232,6 +236,7 @@ src/
     traceability/ append-only order event log
     identity/     users, sessions, roles and permissions
     workforce/    labour roles, the stations each works at, and the people
+    customers/    the hospitals and clinics orders are made for
   shared/         DB client, formatting, common helpers
   seed/           demo data
 drizzle/          SQL migrations

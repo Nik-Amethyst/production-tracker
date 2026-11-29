@@ -955,3 +955,37 @@ already recorded, and they still block.
 
 **When we'd revisit.** Operators choosing a lot by hand, expiry warnings ahead of the date (for
 example 30 days), shelf life that depends on storage conditions, or UDI labels that print the date.
+
+## ADR-36 Customers on orders; every finished device carries a serial or lot number
+
+**Context.** Orders had a free-text case reference but no customer, and finished devices had no
+number of their own, so a device in a hospital could not be traced back to how it was made. The
+request: customers maintained in Setup and chosen on each order, and a serial or lot on every
+product to trace back.
+
+**Decision.**
+- **A `customers` module** (code, name, contact, phone, email, address, active, version) that
+  imports no other module; production reads it. Setup → Customers; a customer an order names is
+  archived, not deleted.
+- **A customer is required** on every new order (decided with the user) and must be active. It is
+  fixed once the order exists, like the product. The CREATED event records its code and name; the
+  card, order page, orders list, device history record and lot recall show it.
+- **Tracking is part of the product definition**: `SERIAL` (one number per unit, the default for
+  patient-specific implants) or `LOT` (one number for the order). The order copies it.
+- **Numbers are assigned automatically** when the order finishes (decided with the user):
+  `SN-<product>-<YYMMDD>-<NN>` or `LOT-<product>-<YYMMDD>-<NN>`, counting per product, kind and
+  day, in `device_ids` with a unique index, and on the FINISHED event.
+- **Trace** (Operations): a serial, device lot or order code leads to the order, its customer, who
+  did each step on which machine (ADR-32, ADR-34), the material lots that went in (ADR-26) and the
+  device history record. A material lot's page lists the customers and device numbers it reached,
+  which is the recall list.
+
+**Alternatives.** Numbers typed by the operator (an external label system; the user chose
+automatic). Customer optional (the user chose required). A free-text customer on the order (no
+single list to recall against). Numbers at order creation (cancelled orders would burn numbers).
+
+**Consequences.** Orders made before this have no customer and no numbers. Every test or script
+that creates an order names a customer.
+
+**When we'd revisit.** UDI (GS1 device identifier plus production identifiers) on labels, customer
+addresses for shipping, or several deliveries per order.

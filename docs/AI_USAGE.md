@@ -158,6 +158,9 @@ ADR-19 to ADR-24 record them).
   unit) and built the rest. One of its own calls was wrong and corrected before commit: requiring
   the expiry date when a draft is saved broke the Receive stock shortcut, so the date is now
   required when the receipt is posted (ADR-35).
+- **Customers round.** Two questions (numbers automatic or typed; customer required or optional),
+  then built unattended. The AI's calls (number format, metal implants by serial, the customer
+  fixed once the order exists, fictional seed customers) are in ADR-36.
 - **Concurrency checked by one machine.** The race test runs 4 processes on one laptop; it proves
   the design refuses collisions cleanly, not how the app behaves under real multi-site load
   (`docs/CONCURRENCY.md`).
