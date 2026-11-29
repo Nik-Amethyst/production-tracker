@@ -7,7 +7,7 @@ const axePath = path.join(process.cwd(), 'node_modules/axe-core/axe.min.js');
 const PAGES = [
   '/', '/board', '/orders', '/orders/ORD-0007', '/resources', '/resources/ARGON', '/lots', '/lots?lot=AR-2611-A', '/orders/ORD-0008/record',
   '/receipts', '/receipts/new', '/receipts/PR-0003', '/receipts/PR-0001',
-  '/setup/units', '/setup/materials', '/setup/machines', '/setup/labour', '/setup/stations',
+  '/setup/units', '/setup/materials', '/setup/machines', '/setup/labour', '/setup/stations', '/setup/customers', '/trace',
   '/setup/products', '/setup/products/CRANIAL', '/setup/products/CRANIAL/edit', '/users',
 ];
 
@@ -59,6 +59,7 @@ test('no serious accessibility violations in the main dialogs', async ({ page })
   expect(await violations(page), 'new order').toEqual([]);
   const dialog = page.getByRole('dialog', { name: 'New order' });
   await dialog.getByLabel('Product').selectOption({ label: 'Cranial plate' });
+  await dialog.getByLabel('Customer').selectOption({ index: 1 });
   await dialog.getByLabel('Quantity').fill('50');
   await dialog.getByRole('button', { name: 'Create order' }).click();
   await expect(page.getByRole('region', { name: 'Not enough material' })).toBeVisible();

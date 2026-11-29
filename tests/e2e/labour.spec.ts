@@ -74,6 +74,7 @@ test('two users pick the same person: the second is told and offered someone els
   await page.getByRole('button', { name: 'New order' }).click();
   const create = page.getByRole('dialog', { name: 'New order' });
   await create.getByLabel('Product').selectOption({ label: 'Cranial plate' });
+  await create.getByLabel('Customer').selectOption({ index: 1 });
   await create.getByRole('button', { name: 'Create order' }).click();
   await expect(create).toBeHidden();
   await page.goto('/board');

@@ -17,6 +17,8 @@ export type EditorDefinition = {
   bom: { resourceId: number; quantityPerUnit: number; operationIndex: number }[];
   /** ADR-35: a finished device expires this long after it finished; null = no expiry date. */
   shelfLife: { amount: number; unit: 'DAY' | 'MONTH' | 'YEAR' } | null;
+  /** ADR-36: how finished devices are numbered. */
+  tracking: 'SERIAL' | 'LOT';
 };
 
 type Line = { key: number; resourceId: string; qty: string };
@@ -64,6 +66,7 @@ export function DefinitionEditor({
   const [expires, setExpires] = useState(initial.shelfLife !== null);
   const [shelfAmount, setShelfAmount] = useState(String(initial.shelfLife?.amount ?? 6));
   const [shelfUnit, setShelfUnit] = useState<string>(initial.shelfLife?.unit ?? 'MONTH');
+  const [tracking, setTracking] = useState<string>(initial.tracking);
 
   const patchOp = (key: number, f: (o: Op) => Op) => setOps((all) => all.map((o) => (o.key === key ? f(o) : o)));
   const move = (i: number, d: -1 | 1) => setOps((all) => {
@@ -100,6 +103,7 @@ export function DefinitionEditor({
         operationSeq: ops.findIndex((o) => o.key === b.opKey) + 1,
       })),
       shelfLife: expires ? { amount: num(shelfAmount), unit: shelfUnit } : null,
+      tracking,
     };
     startTransition(async () => {
       const res = await saveDefinitionAction(productId, revision, definition);
@@ -220,6 +224,18 @@ export function DefinitionEditor({
           <Button type="button" variant="outline" size="sm" onClick={() => setBom((all) => [...all, { key: nextKey(), resourceId: '', qty: '1', opKey: ops[0]?.key ?? null }])}>
             <Plus aria-hidden />Add material
           </Button>
+        </div>
+      </section>
+
+      <section aria-labelledby={`${uid}-tracking`} className="grid gap-3">
+        <h2 id={`${uid}-tracking`} className="text-base font-semibold">Traceability</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={`${uid}-track`} className="font-medium">Tracked by</label>
+          <select id={`${uid}-track`} className={cn(selectClass, 'w-auto')} value={tracking} onChange={(e) => setTracking(e.currentTarget.value)}>
+            <option value="SERIAL">Serial number (one per unit)</option>
+            <option value="LOT">Lot number (one per order)</option>
+          </select>
+          <span className="text-muted-foreground">assigned when an order finishes</span>
         </div>
       </section>
 

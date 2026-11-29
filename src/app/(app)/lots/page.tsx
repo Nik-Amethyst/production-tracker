@@ -152,12 +152,14 @@ function LotTrace({ lot }: { lot: string }) {
             ) : (
               <div role="region" aria-label="Used in orders table" tabIndex={0}
                 className="relative overflow-x-auto rounded-lg border border-border bg-card outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-                <table aria-label="Used in orders" className="w-full min-w-[52rem] text-sm">
+                <table aria-label="Used in orders" className="w-full min-w-[68rem] text-sm">
                   <thead className="border-b border-border text-xs text-muted-foreground">
                     <tr>
                       <th scope="col" className={cn(th, 'text-left')}>Order</th>
                       <th scope="col" className={cn(th, 'text-left')}>Product</th>
+                      <th scope="col" className={cn(th, 'text-left')}>Customer</th>
                       <th scope="col" className={cn(th, 'text-left')}>Case</th>
+                      <th scope="col" className={cn(th, 'text-left')}>Devices</th>
                       <th scope="col" className={cn(th, 'text-left')}>Material</th>
                       <th scope="col" className={cn(th, 'text-right')}>Used</th>
                       <th scope="col" className={cn(th, 'text-left')}>First used</th>
@@ -173,7 +175,9 @@ function LotTrace({ lot }: { lot: string }) {
                             <Link href={`/orders/${encodeURIComponent(u.orderCode)}`} className={cn(textLink, 'font-medium')}>{u.orderCode}</Link>
                           </td>
                           <td className="px-3 py-2.5">{o?.product ?? '–'}</td>
+                          <td className="px-3 py-2.5">{o?.customer?.name ?? <span className="text-muted-foreground">–</span>}</td>
                           <td className="px-3 py-2.5 whitespace-nowrap">{o?.caseRef.trim() || <span className="text-muted-foreground">–</span>}</td>
+                          <td className="px-3 py-2.5 font-mono text-[0.8125rem]">{o?.deviceIds.join(', ') || <span className="font-sans text-muted-foreground">–</span>}</td>
                           <td className="px-3 py-2.5">{u.resourceName}</td>
                           <td className="px-3 py-2.5 text-right tabular-nums">{formatQty(u.quantity, u.unit)}</td>
                           <td className="px-3 py-2.5 whitespace-nowrap tabular-nums"><time dateTime={u.firstAt}>{formatDateTime(u.firstAt)}</time></td>

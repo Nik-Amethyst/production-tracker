@@ -137,6 +137,19 @@ const eslintConfig = [
       ],
     },
   },
+  // customers imports no other module (ADR-36); production may import it.
+  {
+    files: ["src/modules/customers/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [productionBan, ...banOf("traceability", "purchasing", "inventory", "catalog", "workforce", "identity")],
+          patterns: [deepImportPattern],
+        },
+      ],
+    },
+  },
   // catalog may import only inventory.
   {
     files: ["src/modules/catalog/**"],

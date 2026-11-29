@@ -48,7 +48,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       <form method="get" action="/orders" role="search" aria-label="Filter orders" className="mb-3 flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
           Search
-          <input type="search" name="q" defaultValue={q ?? ''} placeholder="Code, product or case" className={cn(field, 'w-56')} />
+          <input type="search" name="q" defaultValue={q ?? ''} placeholder="Code, product, case, customer, serial or lot" className={cn(field, 'w-72')} />
         </label>
         <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
           Status
@@ -99,11 +99,12 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         </div>
       ) : (
       <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
-        <table className="w-full min-w-[62rem] text-sm">
+        <table className="w-full min-w-[70rem] text-sm">
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>
               <th scope="col" className={th}>Order</th>
               <th scope="col" className={th}>Product</th>
+              <th scope="col" className={th}>Customer</th>
               <th scope="col" className={th}>Step</th>
               <th scope="col" className={th}>Stage</th>
               <th scope="col" className={th}>Priority</th>
@@ -123,6 +124,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     </Link>
                   </td>
                   <td className="px-3 py-2.5">{o.product}</td>
+                  <td className="px-3 py-2.5">{o.customer?.name ?? <span className="text-muted-foreground">–</span>}</td>
                   <td className="px-3 py-2.5">
                     <span className="flex flex-wrap items-center gap-1.5">
                       {o.stepName ?? <span className="text-muted-foreground">—</span>}

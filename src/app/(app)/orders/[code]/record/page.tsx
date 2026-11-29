@@ -52,6 +52,8 @@ export default async function DeviceHistoryRecordPage({ params }: { params: Prom
   const facts: [string, string][] = [
     ['Order', order.code],
     ['Product', `${order.product} · revision ${order.productRevision}`],
+    ['Customer', order.customer?.name ?? '–'],
+    [order.tracking === 'SERIAL' ? 'Serial numbers' : 'Lot number', order.deviceIds.join(', ') || 'Assigned when finished'],
     ['Case', order.caseRef.trim() || '–'],
     ['Quantity', String(order.quantity)],
     ['Status', STATUS[order.status]],

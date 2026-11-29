@@ -6,6 +6,7 @@ import { receive } from '@/modules/inventory';
 import { createMachine, createProduct, createStation, saveDefinition } from '@/modules/catalog';
 import { getLabourOptions, getMachineOptions, getOrderRoute, type StepDef } from '@/modules/production';
 import { createLabourer, createRole } from '@/modules/workforce';
+import { createCustomer } from '@/modules/customers';
 import {
   LABOUR, MACHINES, PRODUCTS, RESOURCES, ROLES, STATIONS, STEPS, UOMS, productDefinition, type StationCode,
 } from '@/seed/data';
@@ -14,6 +15,9 @@ function must<T>(r: Result<T>): T {
   if (!r.ok) throw new Error(`${r.error.code}: ${r.error.message}`);
   return r.value;
 }
+
+/** seedWorkflow's customer: every test order is for it (ADR-36). */
+export const CUSTOMER_ID = 1;
 
 /** The seed's units, inserted; returns code → id. */
 export function seedUoms(db: Db): Record<string, number> {
@@ -81,6 +85,8 @@ export function seedWorkflow(db: Db): Workflow {
   }
   const person: Record<string, number> = {};
   for (const p of LABOUR) person[p.name] = must(createLabourer(db, { name: p.name, roleId: role[p.role] })).id;
+  // One customer for every test order (ADR-36): the first row of a fresh database, CUSTOMER_ID.
+  if (must(createCustomer(db, { code: 'TEST', name: 'Test Hospital' })).id !== CUSTOMER_ID) throw new Error('fixture customer id');
   const machine: Record<string, number> = {};
   for (const m of MACHINES) {
     machine[m.code] = must(createMachine(db, { code: m.code, name: m.name, typeId: res[m.type], stationId: m.station ? st[m.station] : null })).id;

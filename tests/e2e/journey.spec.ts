@@ -63,6 +63,7 @@ test('reviewer journey: create, fail once at QC, redo, pass, finish', async ({ p
   await page.getByRole('button', { name: 'New order' }).click();
   const newOrder = page.getByRole('dialog', { name: 'New order' });
   await newOrder.getByLabel('Product').selectOption({ label: 'Cranial plate' });
+  await newOrder.getByLabel('Customer').selectOption({ index: 1 });
   await newOrder.getByLabel('Quantity').fill('1');
   await newOrder.getByRole('button', { name: 'Create order' }).click();
   const toast = page.getByText(/^ORD-\d{4} created$/);

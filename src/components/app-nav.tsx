@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  Boxes, Cog, KeyRound, LayoutDashboard, ListOrdered, Package, Receipt, Ruler, ScanSearch, SquareKanban, Users, Warehouse, Workflow,
+  Boxes, Building2, Cog, Fingerprint, KeyRound, LayoutDashboard, ListOrdered, Package, Receipt, Ruler, ScanSearch, SquareKanban, Users, Warehouse, Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -20,12 +20,14 @@ const GROUPS: { label: string; links: NavLink[] }[] = [
       { href: '/receipts', label: 'Receipts', icon: Receipt },
       { href: '/resources', label: 'Stock', icon: Warehouse },
       { href: '/lots', label: 'Lots', icon: ScanSearch },
+      { href: '/trace', label: 'Trace', icon: Fingerprint },
     ],
   },
   {
     label: 'Setup',
     links: [
       { href: '/setup/products', label: 'Products', icon: Package },
+      { href: '/setup/customers', label: 'Customers', icon: Building2 },
       { href: '/setup/materials', label: 'Materials', icon: Boxes },
       { href: '/setup/machines', label: 'Machines', icon: Cog },
       { href: '/setup/labour', label: 'Labour', icon: Users },

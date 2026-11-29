@@ -4,7 +4,7 @@ import Database from 'better-sqlite3';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '../helpers/db';
-import { freeLabourFor, freeMachineFor, seedWorkflow } from '../helpers/fixtures';
+import { freeLabourFor, freeMachineFor, CUSTOMER_ID, seedWorkflow } from '../helpers/fixtures';
 import { orders } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
@@ -44,7 +44,7 @@ const fail = <T>(r: Result<T>) => (r.ok ? { code: 'ok', message: '', field: unde
 const order = (id: number) => db.select().from(orders).where(eq(orders.id, id)).get()!;
 const station = (code: StationCode) => listStations(db, { includeArchived: true }).find((s) => s.id === st[code])!;
 const create = (product = 'CRANIAL') =>
-  must(createOrder(db, { productId: prod[product], caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-03-20', acceptShortage: true }, ctx)).id;
+  must(createOrder(db, { customerId: CUSTOMER_ID, productId: prod[product], caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-03-20', acceptShortage: true }, ctx)).id;
 const start = (id: number, machineId: number | null | undefined = freeMachineFor(db, id), labourId = freeLabourFor(db, id)) =>
   startStep(db, { orderId: id, version: order(id).version, labourId, machineId }, ctx);
 const planned = (id: number) => {

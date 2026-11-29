@@ -50,7 +50,7 @@ export default async function EditDefinitionPage({ params }: { params: Promise<{
             resources: o.resources.map((r) => ({ resourceId: r.resourceId, quantityPerUnit: r.quantityPerUnit })),
           })),
           bom: p.bom.map((b) => ({ resourceId: b.resourceId, quantityPerUnit: b.quantityPerUnit, operationIndex: index.get(b.operationSeq) ?? -1 })),
-          shelfLife: p.shelfLife,
+          shelfLife: p.shelfLife, tracking: p.tracking,
         }} />
     </>
   );

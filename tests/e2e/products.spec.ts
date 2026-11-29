@@ -49,6 +49,7 @@ test('create RIB-PLATE with a route and BOM, order it, and see it at Design Revi
   await page.getByRole('button', { name: 'New order' }).click();
   const order = page.getByRole('dialog', { name: 'New order' });
   await order.getByLabel('Product').selectOption({ label: 'Rib plate' });
+  await order.getByLabel('Customer').selectOption({ index: 1 });
   await order.getByRole('button', { name: 'Create order' }).click();
   await expect(page.getByText('ORD-0016 created')).toBeVisible();
   await page.goto('/board');

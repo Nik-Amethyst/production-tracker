@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '../helpers/db';
-import { freeLabourFor, freeMachineFor, seedWorkflow } from '../helpers/fixtures';
+import { freeLabourFor, freeMachineFor, CUSTOMER_ID, seedWorkflow } from '../helpers/fixtures';
 import { orders } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
@@ -129,7 +129,7 @@ describe('use by expiry first, and expired lots are blocked', () => {
 
   it('consumption takes the earliest-expiring lot first and never an expired one', () => {
     packLots();
-    const id = must(createOrder(db, { productId: prod.CRANIAL, caseRef: '', quantity: 5, priority: 'NORMAL', dueDate: '2026-12-20', acceptShortage: true }, ctx)).id;
+    const id = must(createOrder(db, { customerId: CUSTOMER_ID, productId: prod.CRANIAL, caseRef: '', quantity: 5, priority: 'NORMAL', dueDate: '2026-12-20', acceptShortage: true }, ctx)).id;
     const order = () => db.select().from(orders).where(eq(orders.id, id)).get()!;
     while (order().status === 'ACTIVE') {
       if (order().stage === 'WAITING') must(startStep(db, { orderId: id, version: order().version, labourId: freeLabourFor(db, id), machineId: freeMachineFor(db, id) }, ctx));
@@ -157,7 +157,7 @@ describe('use by expiry first, and expired lots are blocked', () => {
 describe('product shelf life', () => {
   function finish(product: string, at: Date) {
     const c = { actor: 'Nok', now: at };
-    const id = must(createOrder(db, { productId: prod[product], caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-20', acceptShortage: true }, c)).id;
+    const id = must(createOrder(db, { customerId: CUSTOMER_ID, productId: prod[product], caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-20', acceptShortage: true }, c)).id;
     const order = () => db.select().from(orders).where(eq(orders.id, id)).get()!;
     while (order().status === 'ACTIVE') {
       if (order().stage === 'WAITING') must(startStep(db, { orderId: id, version: order().version, labourId: freeLabourFor(db, id), machineId: freeMachineFor(db, id) }, c));

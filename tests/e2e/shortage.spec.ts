@@ -11,6 +11,7 @@ async function openShortOrder(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'New order' }).click();
   const dialog = page.getByRole('dialog', { name: 'New order' });
   await dialog.getByLabel('Product').selectOption({ label: 'Cranial plate' });
+  await dialog.getByLabel('Customer').selectOption({ index: 1 });
   await dialog.getByLabel('Quantity').fill('50');
   await dialog.getByRole('button', { name: 'Create order' }).click();
   return dialog;
@@ -56,6 +57,7 @@ test('an order with enough material is created without asking', async ({ page })
   await page.getByRole('button', { name: 'New order' }).click();
   const dialog = page.getByRole('dialog', { name: 'New order' });
   await dialog.getByLabel('Product').selectOption({ label: 'Cranial plate' });
+  await dialog.getByLabel('Customer').selectOption({ index: 1 });
   await dialog.getByRole('button', { name: 'Create order' }).click();
   await expect(page.getByText('ORD-0016 created')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Not enough material' })).toHaveCount(0);

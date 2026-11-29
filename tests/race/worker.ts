@@ -15,6 +15,7 @@ import {
   completeStep, createOrder, getLabourOptions, getMachineOptions, getOrderRoute, startStep,
 } from '@/modules/production';
 import { listProducts } from '@/modules/catalog';
+import { listCustomers } from '@/modules/customers';
 
 const [dbPath, workerNo, opsArg] = process.argv.slice(2);
 const db = openDb(dbPath);
@@ -31,7 +32,7 @@ function act() {
   if (roll === 0 || active.length === 0) {
     const products = listProducts(db).filter((p) => p.orderable);
     const p = products[rand(products.length)];
-    return createOrder(db, { productId: p.id, caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2030-01-01', acceptShortage: true }, ctx());
+    return createOrder(db, { productId: p.id, customerId: listCustomers(db)[0].id, caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2030-01-01', acceptShortage: true }, ctx());
   }
   // Everyone works the oldest orders first, so the workers collide on the same rows and people.
   const o = active.sort((a, b) => a.id - b.id)[rand(Math.min(3, active.length))];

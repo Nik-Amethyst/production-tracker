@@ -12,7 +12,9 @@ test('every nav link loads its page and marks itself current', async ({ page }) 
     ['Orders', '/orders'],
     ['Receipts', '/receipts'],
     ['Stock', '/resources'],
+    ['Trace', '/trace'],
     ['Products', '/setup/products'],
+    ['Customers', '/setup/customers'],
     ['Materials', '/setup/materials'],
     ['Machines', '/setup/machines'],
     ['Labour', '/setup/labour'],
@@ -30,8 +32,8 @@ test('every nav link loads its page and marks itself current', async ({ page }) 
 
 test('the nav has Operations and Setup groups, and /workflow redirects to Stations', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main' });
-  await expect(nav.getByRole('list', { name: 'Operations' }).getByRole('link')).toHaveText(['Dashboard', 'Production board', 'Orders', 'Receipts', 'Stock', 'Lots']);
-  await expect(nav.getByRole('list', { name: 'Setup' }).getByRole('link')).toHaveText(['Products', 'Materials', 'Machines', 'Labour', 'Stations', 'Units']);
+  await expect(nav.getByRole('list', { name: 'Operations' }).getByRole('link')).toHaveText(['Dashboard', 'Production board', 'Orders', 'Receipts', 'Stock', 'Lots', 'Trace']);
+  await expect(nav.getByRole('list', { name: 'Setup' }).getByRole('link')).toHaveText(['Products', 'Customers', 'Materials', 'Machines', 'Labour', 'Stations', 'Units']);
   await page.goto('/workflow');
   await expect(page).toHaveURL('/setup/stations');
 });
@@ -50,6 +52,7 @@ test('New order shows inline errors, then creates an order', async ({ page }) =>
   // The picker lists the 8 orderable products (plus its placeholder).
   await expect(dialog.getByLabel('Product').locator('option')).toHaveCount(9);
   await dialog.getByLabel('Product').selectOption({ label: 'Mandible reconstruction plate' });
+  await dialog.getByLabel('Customer').selectOption({ index: 1 });
   await dialog.getByLabel('Case reference').fill('CASE-2291');
   await dialog.getByLabel('Quantity').fill('2');
   await dialog.getByLabel('Urgent').check();
@@ -67,6 +70,7 @@ test('an order without a case reference shows no empty "Case" label', async ({ p
   await page.getByRole('button', { name: 'New order' }).click();
   const dialog = page.getByRole('dialog', { name: 'New order' });
   await dialog.getByLabel('Product').selectOption({ label: 'Talus replacement' });
+  await dialog.getByLabel('Customer').selectOption({ index: 1 });
   await dialog.getByRole('button', { name: 'Create order' }).click();
   await expect(page.getByText('ORD-0016 created')).toBeVisible();
   await page.goto('/orders/ORD-0016');

@@ -34,6 +34,10 @@ export const orders = sqliteTable(
     shelfLifeUnit: text('shelf_life_unit', { enum: ['DAY', 'MONTH', 'YEAR'] }),
     /** Set when the order finishes: the finish date (server local) plus the shelf life. */
     expiresOn: text('expires_on'),
+    /** Who the order is for (ADR-36); null only for orders made before customers. No FK: customers module. */
+    customerId: integer('customer_id'),
+    /** Copied from the product at creation (ADR-36): serial per unit or one lot. */
+    tracking: text('tracking', { enum: ['SERIAL', 'LOT'] }).notNull().default('LOT'),
     reworkCount: integer('rework_count').notNull().default(0),
     version: integer('version').notNull().default(0),
     createdAt: text('created_at').notNull(),
@@ -82,4 +86,19 @@ export const orderOperationLines = sqliteTable(
     index('order_operation_lines_op_idx').on(t.operationId),
     index('order_operation_lines_resource_idx').on(t.resourceId),
   ],
+);
+
+/**
+ * The numbers a finished order's devices carry (ADR-36): one SERIAL per unit or one LOT for the
+ * order, assigned when it finishes. Unique, so a number always leads back to one order.
+ */
+export const deviceIds = sqliteTable(
+  'device_ids',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    orderId: integer('order_id').notNull().references(() => orders.id),
+    kind: text('kind', { enum: ['SERIAL', 'LOT'] }).notNull(),
+    code: text('code').notNull().unique(),
+  },
+  (t) => [index('device_ids_order_idx').on(t.orderId)],
 );

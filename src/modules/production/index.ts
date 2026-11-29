@@ -9,7 +9,7 @@ export type { Shortage } from './domain/shortage';
 export type { StepInfo, StationInfo, RouteRef, OrderCard, BoardColumn, OrderFilter, LabourOption, MachineOption } from './queries';
 export {
   getBoard, getOrderByCode, getOrderProgress, getOrderRoute, listOrders, getKpis, getWip, checkOrderMaterials,
-  isAtInspection, getLabourOptions, getMachineOptions,
+  isAtInspection, getLabourOptions, getMachineOptions, findOrdersForTrace, isCustomerUsed,
 } from './queries';
 export { isStationUsed, isResourceUsed, isProductUsed, busyOn, isLabourerUsed, machineBusyOn, isMachineUsed } from './service';
 export { capacityOf } from './capacity';

@@ -15,6 +15,7 @@ import * as inventory from '@/modules/inventory';
 import * as production from '@/modules/production';
 import * as purchasing from '@/modules/purchasing';
 import * as workforce from '@/modules/workforce';
+import * as customers from '@/modules/customers';
 import type { ActionResult } from '@/app/actions';
 
 const UNEXPECTED = 'Something went wrong on the server. Try again.';
@@ -254,6 +255,39 @@ function machinesOf(input: Raw): { id: number; here: boolean }[] {
     .filter(([k]) => k.startsWith('machine:'))
     .map(([k, v]) => ({ id: Number(k.slice('machine:'.length)), here: v === true || v === 'on' }))
     .filter((m) => isId(m.id));
+}
+
+// ---------- customers (ADR-36) ----------
+
+export async function saveCustomerAction(input: unknown): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
+  if (!isRecord(input)) return bad();
+  const common = {
+    name: text(input.name), contactName: text(input.contactName), phone: text(input.phone),
+    email: text(input.email), address: text(input.address),
+  };
+  const id = idOf(input.id);
+  if (id !== undefined) {
+    const version = versionOf(input);
+    if (!isId(id) || version === null) return bad();
+    return run('updateCustomer', () => customers.updateCustomer(getDb(), { id, ...common, version }), 'Customer saved');
+  }
+  return run('createCustomer', () => customers.createCustomer(getDb(), { code: text(input.code), ...common }), 'Customer created');
+}
+
+export async function setCustomerActiveAction(id: number, active: boolean): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
+  if (!isId(id)) return bad();
+  return run('setCustomerActive', () => customers.setCustomerActive(getDb(), { id, active }), active ? 'Customer restored' : 'Customer archived');
+}
+
+export async function deleteCustomerAction(id: number): Promise<ActionResult> {
+  const auth = await authCtx('setup.manage');
+  if ('refused' in auth) return auth.refused;
+  if (!isId(id)) return bad();
+  return run('deleteCustomer', () => customers.deleteCustomer(getDb(), { id }, (tx, cid) => production.isCustomerUsed(tx, cid)), 'Customer deleted');
 }
 
 // ---------- machines (ADR-34) ----------

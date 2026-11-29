@@ -1,4 +1,4 @@
-import type { ShelfLife } from './service';
+import type { ShelfLife, Tracking } from './service';
 import { asc, eq } from 'drizzle-orm';
 import { bomLines, products, sopOperationResources, sopOperations, stations } from './schema';
 import { err, ok, type Result } from '@/shared/result';
@@ -26,6 +26,8 @@ export type ProductHeader = {
   version: number;
   /** Part of the definition (ADR-35); null = no expiry date. */
   shelfLife: ShelfLife | null;
+  /** Part of the definition (ADR-36). */
+  tracking: Tracking;
 };
 
 export type OperationView = {
@@ -90,8 +92,13 @@ const shelfLifeOf = (p: ProductRow): ShelfLife | null =>
 
 const header = (p: ProductRow): ProductHeader => ({
   id: p.id, code: p.code, name: p.name, description: p.description, active: p.active,
-  revision: p.revision, updatedAt: p.updatedAt, version: p.version, shelfLife: shelfLifeOf(p),
+  revision: p.revision, updatedAt: p.updatedAt, version: p.version, shelfLife: shelfLifeOf(p), tracking: p.tracking,
 });
+
+/** A product's code by id (numbering finished devices, ADR-36). */
+export function getProductCode(db: Reader, id: number): string | null {
+  return db.select({ code: products.code }).from(products).where(eq(products.id, id)).get()?.code ?? null;
+}
 
 export function getProductByCode(db: Reader, code: string): ProductDetail | null {
   const p = db.select().from(products).where(eq(products.code, code)).get();
@@ -119,7 +126,7 @@ export function listProducts(db: Reader, opts: { includeArchived?: boolean } = {
 }
 
 export type OrderableProduct = {
-  product: { id: number; code: string; name: string; revision: number; shelfLife: ShelfLife | null };
+  product: { id: number; code: string; name: string; revision: number; shelfLife: ShelfLife | null; tracking: Tracking };
   operations: { sequence: number; stationId: number; stationCode: string; stationName: string; instructions: string;
     resources: { resourceId: number; quantityPerUnit: number }[] }[];
   bom: { resourceId: number; quantityPerUnit: number; operationSeq: number }[];
@@ -134,7 +141,7 @@ export function orderability(tx: Reader, productId: number): Result<OrderablePro
   const reason = notOrderableReason(p, ops.map((o) => ({ name: o.stationName, active: o.stationActive })), bom.length);
   if (reason) return err('NOT_ORDERABLE', `${p.name} cannot be ordered: ${reason}`);
   return ok({
-    product: { id: p.id, code: p.code, name: p.name, revision: p.revision, shelfLife: shelfLifeOf(p) },
+    product: { id: p.id, code: p.code, name: p.name, revision: p.revision, shelfLife: shelfLifeOf(p), tracking: p.tracking },
     operations: ops.map((o) => ({
       sequence: o.sequence, stationId: o.stationId, stationCode: o.stationCode, stationName: o.stationName,
       instructions: o.instructions,

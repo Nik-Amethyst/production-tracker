@@ -191,6 +191,8 @@ export type SeedProduct = {
   recipe?: Partial<Record<StationCode, readonly (readonly [string, number])[]>>;
   /** ADR-35: a finished device expires this long after it finished. */
   shelfLife?: { amount: number; unit: 'DAY' | 'MONTH' | 'YEAR' };
+  /** ADR-36: patient-specific implants carry a serial per unit; default LOT. */
+  tracking?: 'SERIAL' | 'LOT';
 };
 
 const METAL: readonly StationCode[] = ['DESIGN', 'PRINT', 'POST', 'CNC', 'QC', 'CLEAN', 'PACK'];
@@ -198,15 +200,15 @@ const metal = (powder: number) => ({ PRINT: [['TI64', powder], ['ARGON', 2], ['S
 
 /** 8 products (§6): their SOP and BOM are derived from STEPS recipes plus the overrides here. */
 export const PRODUCTS: readonly SeedProduct[] = [
-  { code: 'CRANIAL', name: 'Cranial plate', description: 'Patient-specific titanium cranial plate.', shelfLife: { amount: 5, unit: 'YEAR' }, route: METAL, recipe: metal(0.6) },
-  { code: 'MANDIBLE', name: 'Mandible reconstruction plate', description: 'Titanium plate for mandibular reconstruction.', shelfLife: { amount: 5, unit: 'YEAR' }, route: METAL, recipe: metal(0.8) },
-  { code: 'ACETAB', name: 'Acetabular cup', description: 'Patient-specific titanium acetabular cup.', shelfLife: { amount: 5, unit: 'YEAR' }, route: METAL, recipe: metal(1.2) },
-  { code: 'SPINE', name: 'Spinal cage', description: 'Titanium interbody fusion cage.', shelfLife: { amount: 5, unit: 'YEAR' }, route: METAL, recipe: metal(0.4) },
-  { code: 'TALUS', name: 'Talus replacement', description: 'Patient-specific titanium talus.', shelfLife: { amount: 5, unit: 'YEAR' }, route: METAL, recipe: metal(0.9) },
-  { code: 'HEMIPELVIS', name: 'Hemipelvis reconstruction implant', description: 'Large titanium pelvic reconstruction implant.', shelfLife: { amount: 5, unit: 'YEAR' }, route: METAL, recipe: metal(2.5) },
+  { code: 'CRANIAL', name: 'Cranial plate', description: 'Patient-specific titanium cranial plate.', shelfLife: { amount: 5, unit: 'YEAR' }, tracking: 'SERIAL', route: METAL, recipe: metal(0.6) },
+  { code: 'MANDIBLE', name: 'Mandible reconstruction plate', description: 'Titanium plate for mandibular reconstruction.', shelfLife: { amount: 5, unit: 'YEAR' }, tracking: 'SERIAL', route: METAL, recipe: metal(0.8) },
+  { code: 'ACETAB', name: 'Acetabular cup', description: 'Patient-specific titanium acetabular cup.', shelfLife: { amount: 5, unit: 'YEAR' }, tracking: 'SERIAL', route: METAL, recipe: metal(1.2) },
+  { code: 'SPINE', name: 'Spinal cage', description: 'Titanium interbody fusion cage.', shelfLife: { amount: 5, unit: 'YEAR' }, tracking: 'SERIAL', route: METAL, recipe: metal(0.4) },
+  { code: 'TALUS', name: 'Talus replacement', description: 'Patient-specific titanium talus.', shelfLife: { amount: 5, unit: 'YEAR' }, tracking: 'SERIAL', route: METAL, recipe: metal(0.9) },
+  { code: 'HEMIPELVIS', name: 'Hemipelvis reconstruction implant', description: 'Large titanium pelvic reconstruction implant.', shelfLife: { amount: 5, unit: 'YEAR' }, tracking: 'SERIAL', route: METAL, recipe: metal(2.5) },
   {
     code: 'ORBITAL', name: 'Orbital floor implant', description: 'Titanium orbital floor implant; no CNC finishing.',
-    route: ['DESIGN', 'PRINT', 'POST', 'QC', 'CLEAN', 'PACK'], recipe: metal(0.6), shelfLife: { amount: 5, unit: 'YEAR' },
+    route: ['DESIGN', 'PRINT', 'POST', 'QC', 'CLEAN', 'PACK'], recipe: metal(0.6), shelfLife: { amount: 5, unit: 'YEAR' }, tracking: 'SERIAL',
   },
   {
     code: 'KNEE-GUIDE', name: 'Knee cutting guide', description: 'Patient-specific polymer knee cutting guide.',
@@ -237,6 +239,7 @@ export function productDefinition(
   operations: { sequence: number; stationId: number; instructions: string; resources: { resourceId: number; quantityPerUnit: number }[] }[];
   bom: { resourceId: number; quantityPerUnit: number; operationSeq: number }[];
   shelfLife: { amount: number; unit: 'DAY' | 'MONTH' | 'YEAR' } | null;
+  tracking: 'SERIAL' | 'LOT';
 } {
   const kind = (c: string) => RESOURCES.find((r) => r.code === c)!.kind;
   const operations = p.route.map((code, i) => ({
@@ -246,7 +249,7 @@ export function productDefinition(
   }));
   const bom = p.route.flatMap((code, i) => productLines(p, code).filter(([c]) => kind(c) === 'MATERIAL')
     .map(([c, q]) => ({ resourceId: res[c], quantityPerUnit: q, operationSeq: i + 1 })));
-  return { operations, bom, shelfLife: p.shelfLife ?? null };
+  return { operations, bom, shelfLife: p.shelfLife ?? null, tracking: p.tracking ?? 'LOT' };
 }
 
 export const ACTORS = ['Ploy', 'Arthit', 'Nok', 'Somchai'] as const;
@@ -256,6 +259,16 @@ export type SeedEnd =
   | { kind: 'COMPLETED' }
   | { kind: 'AT'; step: StationCode; stage: 'WAITING' | 'IN_PROGRESS' }
   | { kind: 'CANCELLED'; step: StationCode; reason: string };
+
+/** Fictional customers (ADR-36); seed orders go to them in turn. */
+export const CUSTOMERS: readonly { code: string; name: string; contactName: string; phone: string; email: string; address: string }[] = [
+  { code: 'NGH', name: 'Northgate General Hospital', contactName: 'Dr. Arun', phone: '02 555 0101', email: 'ortho@northgate.example', address: '12 River Road, Bangkok' },
+  { code: 'LSMC', name: 'Lakeside Medical Centre', contactName: 'Dr. Mali', phone: '02 555 0102', email: 'theatre@lakeside.example', address: '88 Lake Avenue, Nonthaburi' },
+  { code: 'HCC', name: 'Hillcrest Cranio Clinic', contactName: 'Dr. Krit', phone: '053 555 0103', email: 'cases@hillcrest.example', address: '5 Hill Street, Chiang Mai' },
+  { code: 'SBH', name: 'Seabreeze Hospital', contactName: 'Dr. Nida', phone: '038 555 0104', email: 'implants@seabreeze.example', address: '201 Beach Road, Chonburi' },
+  { code: 'EVO', name: 'East Valley Orthopaedics', contactName: 'Dr. Ploen', phone: '043 555 0105', email: 'orders@eastvalley.example', address: '9 Valley Lane, Khon Kaen' },
+  { code: 'CPS', name: 'Central Paediatric Surgery', contactName: 'Dr. Wan', phone: '02 555 0106', email: 'surgery@centralpaeds.example', address: '40 Park Road, Bangkok' },
+];
 
 export type SeedOrder = {
   /** A product code from PRODUCTS. */

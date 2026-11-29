@@ -14,7 +14,7 @@ import { eq } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
   appMeta, orderEvents, orderOperationLines, orderOperations, orders, purchaseReceipts, receiptLines, resources,
-  stockMovements, uomConversions, uoms, lotHolds, labourers, labourRoles, labourRoleStations, machines, lotExpiries,
+  stockMovements, uomConversions, uoms, lotHolds, labourers, labourRoles, labourRoleStations, machines, lotExpiries, deviceIds, customers,
 } from '@/shared/db/schema';
 import {
   bomLines, products, sopOperationResources, sopOperations, stations as stationsTable,
@@ -23,12 +23,13 @@ import type { Result } from '@/shared/result';
 import { createReceipt, postReceipt } from '@/modules/purchasing';
 import { createMachine, createProduct, createStation, saveDefinition } from '@/modules/catalog';
 import { createLabourer, createRole } from '@/modules/workforce';
+import { createCustomer } from '@/modules/customers';
 import { ensureDemoUsers } from '@/modules/identity';
 import {
   cancelOrder, completeStep, createOrder, failInspection, getLabourOptions, getMachineOptions, getOrderRoute, startStep, type Ctx,
 } from '@/modules/production';
 import {
-  ACTORS, CONVERSIONS, LABOUR, MACHINES, OPENING_LOTS, ORDERS, PRODUCTS, ROLES, RECEIPTS, RESOURCES, STATIONS, UOMS, actualPerUnit,
+  ACTORS, CONVERSIONS, CUSTOMERS, LABOUR, MACHINES, OPENING_LOTS, ORDERS, PRODUCTS, ROLES, RECEIPTS, RESOURCES, STATIONS, UOMS, actualPerUnit,
   productDefinition, productLines, type SeedOrder, type SeedProduct, type SeedReceipt, type StationCode,
 } from './data';
 
@@ -51,7 +52,7 @@ function localYmd(now: Date, plusDays: number): string {
 
 type Defs = {
   res: Record<string, number>; uom: Record<string, number>; step: Record<StationCode, number>;
-  product: Record<string, number>;
+  product: Record<string, number>; customer: Record<string, number>;
 };
 
 /**
@@ -99,12 +100,14 @@ export function insertDefinitions(db: Db): Defs {
       }), `role ${r.code}`).id;
     }
     for (const p of LABOUR) must(createLabourer(db, { name: p.name, roleId: role[p.role] }), `labour ${p.name}`);
+    const customer: Record<string, number> = {};
+    for (const c of CUSTOMERS) customer[c.code] = must(createCustomer(db, c), `customer ${c.code}`).id;
     for (const m of MACHINES) {
       must(createMachine(db, {
         code: m.code, name: m.name, typeId: res[m.type], stationId: m.station ? step[m.station] : null,
       }), `machine ${m.code}`);
     }
-    return { res, uom, step, product };
+    return { res, uom, step, product, customer };
   });
 }
 
@@ -187,7 +190,9 @@ function wipe(db: Db): void {
   db.delete(purchaseReceipts).run();
   db.delete(orderOperationLines).run();
   db.delete(orderOperations).run();
+  db.delete(deviceIds).run();
   db.delete(orders).run();
+  db.delete(customers).run();
   db.delete(machines).run();
   db.delete(labourers).run();
   db.delete(labourRoleStations).run();
@@ -265,7 +270,7 @@ function seedInTransaction(db: Db, now: Date): void {
     switch (a.type) {
       case 'create':
         ids[p.orderIndex] = must(createOrder(db, {
-          productId: defs.product[o.product], caseRef: o.caseRef, quantity: o.quantity, priority: o.priority,
+          productId: defs.product[o.product], customerId: defs.customer[CUSTOMERS[p.orderIndex % CUSTOMERS.length].code], caseRef: o.caseRef, quantity: o.quantity, priority: o.priority,
           dueDate: localYmd(now, o.dueInDays),
           // History replays what people did: an order created while short was accepted then.
           acceptShortage: true,

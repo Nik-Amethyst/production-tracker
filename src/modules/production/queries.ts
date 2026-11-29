@@ -1,11 +1,12 @@
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, eq, isNotNull } from 'drizzle-orm';
 import type { Db } from '@/shared/db/client';
 import { listMachines, listStations, orderability, type ShelfLife, type Station } from '@/modules/catalog';
 import { isExpired } from '@/shared/dates';
 import { getResourcesByIds } from '@/modules/inventory';
 import { timeline } from '@/modules/traceability';
 import { listLabour } from '@/modules/workforce';
-import { orderOperations, orders } from './schema';
+import { deviceIds, orderOperations, orders } from './schema';
+import { listCustomers } from '@/modules/customers';
 import { loadRoute, loadRoutes, type RouteStep } from './route';
 import type { OrderStatus, Priority, Stage, StepDef } from './domain/machine';
 import { compareForColumn, isAtRisk, isLate } from './domain/status';
@@ -46,6 +47,10 @@ export type OrderCard = {
   machine: { id: number; code: string; name: string } | null;
   /** ADR-35: the shelf life copied from the product, and the device's expiry once finished. */
   shelfLife: ShelfLife | null; expiresOn: string | null; expired: boolean;
+  /** ADR-36: who the order is for (null for orders made before customers). */
+  customer: { id: number; code: string; name: string } | null;
+  /** ADR-36: serial per unit or one lot; `deviceIds` are assigned when the order finishes. */
+  tracking: 'SERIAL' | 'LOT'; deviceIds: string[];
 };
 /**
  * An active person as the Start dialog sees them: which stations their role works at, and the
@@ -73,6 +78,11 @@ function loadCards(db: Db, now: Date): OrderCard[] {
   const stock = getResourcesByIds(db, [...needsOf.values()].flat().map((l) => l.resourceId));
   const people = new Map(listLabour(db, { includeArchived: true }).map((p) => [p.id, p.name]));
   const machines = new Map(listMachines(db, { includeArchived: true }).map((m) => [m.id, m]));
+  const clients = new Map(listCustomers(db, { includeArchived: true }).map((c) => [c.id, c]));
+  const numbers = new Map<number, string[]>();
+  for (const d of db.select().from(deviceIds).orderBy(asc(deviceIds.id)).all()) {
+    numbers.set(d.orderId, [...(numbers.get(d.orderId) ?? []), d.code]);
+  }
   return rows.map((o) => {
     const working = o.stage === 'IN_PROGRESS' && o.status === 'ACTIVE';
     const m = o.machineId === null ? undefined : machines.get(o.machineId);
@@ -93,6 +103,8 @@ function loadCards(db: Db, now: Date): OrderCard[] {
       machine: m && working ? { id: m.id, code: m.code, name: m.name } : null,
       shelfLife: o.shelfLifeAmount && o.shelfLifeUnit ? { amount: o.shelfLifeAmount, unit: o.shelfLifeUnit } : null,
       expiresOn: o.expiresOn, expired: isExpired(o.expiresOn, now),
+      customer: (() => { const c = o.customerId === null ? undefined : clients.get(o.customerId); return c ? { id: c.id, code: c.code, name: c.name } : null; })(),
+      tracking: o.tracking, deviceIds: numbers.get(o.id) ?? [],
     };
   });
 }
@@ -161,7 +173,8 @@ export function getOrderProgress(
 export function listOrders(db: Db, filter: OrderFilter, now: Date): OrderCard[] {
   const q = filter.q?.trim().toLowerCase();
   return loadCards(db, now)
-    .filter((o) => !q || [o.code, o.product, o.caseRef].some((f) => f.toLowerCase().includes(q)))
+    // Search also finds an order by its customer or a device's serial or lot (ADR-36).
+    .filter((o) => !q || [o.code, o.product, o.caseRef, o.customer?.name ?? '', ...o.deviceIds].some((f) => f.toLowerCase().includes(q)))
     .filter((o) => !filter.status || o.status === filter.status)
     .filter((o) => filter.stepId === undefined || o.stepId === filter.stepId)
     .filter((o) => !filter.priority || o.priority === filter.priority)
@@ -232,4 +245,19 @@ export function getMachineOptions(db: Db): MachineOption[] {
     id: m.id, code: m.code, name: m.name, typeId: m.typeId, typeName: m.typeName, stationId: m.stationId!,
     busyOn: busy.get(m.id) ?? null,
   }));
+}
+
+/**
+ * Trace (ADR-36): the orders a search names, by device serial or lot (exact, any case) or order
+ * code. A serial or lot leads to exactly one order.
+ */
+export function findOrdersForTrace(db: Db, query: string, now: Date): OrderCard[] {
+  const q = query.trim().toUpperCase();
+  if (!q) return [];
+  return loadCards(db, now).filter((o) => o.code.toUpperCase() === q || o.deviceIds.some((d) => d.toUpperCase() === q));
+}
+
+/** Does any order name this customer? Then it is archived, not deleted. */
+export function isCustomerUsed(db: Pick<Db, 'select'>, customerId: number): boolean {
+  return !!db.select({ id: orders.id }).from(orders).where(eq(orders.customerId, customerId)).get();
 }

@@ -62,6 +62,7 @@ export function OrderCardView({ order, resources, labour, machines, atCapacity, 
       </div>
 
       <p className="line-clamp-2 leading-snug">{order.product}</p>
+      {order.customer && <p className="-mt-1 truncate text-[0.8125rem] text-muted-foreground" data-testid="card-customer">{order.customer.name}</p>}
 
       <p className="flex flex-wrap items-center gap-x-1.5 text-[0.8125rem] text-muted-foreground tabular-nums">
         <span>Qty {order.quantity}</span>

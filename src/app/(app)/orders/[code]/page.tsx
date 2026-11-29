@@ -139,6 +139,12 @@ function OrderMeta({ order }: { order: OrderCard }) {
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1.5 tabular-nums">
       <span className="text-foreground">{order.product}</span>
       <span aria-hidden>·</span>
+      {order.customer && (
+        <>
+          <span data-testid="order-customer">{order.customer.name}</span>
+          <span aria-hidden>·</span>
+        </>
+      )}
       {order.caseRef.trim() !== '' && (
         <>
           <span>Case {order.caseRef}</span>
@@ -153,6 +159,15 @@ function OrderMeta({ order }: { order: OrderCard }) {
         Due <time dateTime={order.dueDate}>{formatDate(order.dueDate)}</time>
         {due && <span className="ml-1.5 font-medium">{due === 'late' ? 'Late' : 'At risk'}</span>}
       </span>
+      {order.deviceIds.length > 0 && (
+        <>
+          <span aria-hidden>·</span>
+          <span data-testid="device-ids">
+            {order.tracking === 'SERIAL' ? (order.deviceIds.length === 1 ? 'Serial ' : 'Serials ') : 'Lot '}
+            <span className="font-mono text-[0.8125rem]">{order.deviceIds.join(', ')}</span>
+          </span>
+        </>
+      )}
       {order.expiresOn ? (
         <>
           <span aria-hidden>·</span>

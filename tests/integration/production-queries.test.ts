@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb } from '../helpers/db';
-import { freeLabourFor, freeMachineFor, seedWorkflow } from '../helpers/fixtures';
+import { freeLabourFor, freeMachineFor, CUSTOMER_ID, seedWorkflow } from '../helpers/fixtures';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import { setStationActive } from '@/modules/catalog';
@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(() => { if (origTz === undefined) delete process.env.TZ; else process.env.TZ = origTz; });
 
 function create(over: Record<string, unknown> = {}) {
-  const r = createOrder(db, {
+  const r = createOrder(db, { customerId: CUSTOMER_ID,
     productId: prod.CRANIAL, caseRef: 'C-1', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-20', ...over,
   }, ctx);
   if (!r.ok) throw new Error(r.error.message);

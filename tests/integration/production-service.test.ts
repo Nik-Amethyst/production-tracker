@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { assertStockReconciles, createTestDb } from '../helpers/db';
-import { freeLabourFor, freeMachineFor, seedWorkflow } from '../helpers/fixtures';
+import { freeLabourFor, freeMachineFor, CUSTOMER_ID, seedWorkflow } from '../helpers/fixtures';
 import { orderEvents, orderOperationLines, orders, resources, stockMovements } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
@@ -27,12 +27,12 @@ let prod: Record<string, number>;
 const ctx = { actor: 'alice', now: new Date('2026-03-10T10:00:00.000Z') };
 
 /** CRANIAL's route is the original 7-step metal workflow with the original recipes. */
-let baseInput: { productId: number | string; caseRef: string; quantity: number | string; priority: string; dueDate: string };
+let baseInput: { productId: number | string; customerId?: number | string; caseRef: string; quantity: number | string; priority: string; dueDate: string };
 
 beforeEach(() => {
   db = createTestDb();
   ({ steps, res, st, prod } = seedWorkflow(db));
-  baseInput = { productId: prod.CRANIAL, caseRef: 'C-1', quantity: 1, priority: 'NORMAL', dueDate: '2026-03-20' };
+  baseInput = { productId: prod.CRANIAL, customerId: CUSTOMER_ID, caseRef: 'C-1', quantity: 1, priority: 'NORMAL', dueDate: '2026-03-20' };
 });
 
 const order = (id: number) => db.select().from(orders).where(eq(orders.id, id)).get()!;
@@ -44,7 +44,7 @@ const movesOf = (orderId: number, type?: string) =>
 const events = (id: number) => orderTimeline(db, id);
 
 function create(over: Partial<typeof baseInput> = {}): number {
-  const r = createOrder(db, { ...baseInput, ...over }, ctx);
+  const r = createOrder(db, { customerId: CUSTOMER_ID, ...baseInput, ...over }, ctx);
   if (!r.ok) throw new Error(r.error.message);
   return r.value.id;
 }
@@ -99,12 +99,12 @@ describe('createOrder', () => {
   });
 
   it('accepts form strings for quantity and productId', () => {
-    const v = mustOk(createOrder(db, { ...baseInput, quantity: '3', productId: ` ${prod['KNEE-GUIDE']} ` }, ctx));
+    const v = mustOk(createOrder(db, { customerId: CUSTOMER_ID, ...baseInput, quantity: '3', productId: ` ${prod['KNEE-GUIDE']} ` }, ctx));
     expect(order(v.id)).toMatchObject({ quantity: 3, productId: prod['KNEE-GUIDE'], product: 'Knee cutting guide' });
   });
 
   it('refuses an unknown product as INVALID_INPUT on productId', () => {
-    const r = createOrder(db, { ...baseInput, productId: 9999 }, ctx);
+    const r = createOrder(db, { customerId: CUSTOMER_ID, ...baseInput, productId: 9999 }, ctx);
     expect(!r.ok && r.error).toEqual({ code: 'INVALID_INPUT', message: 'Choose a product', field: 'productId' });
     expect(db.select().from(orders).all()).toHaveLength(0);
   });
@@ -114,7 +114,7 @@ describe('createOrder', () => {
     ['quantity', ''], ['quantity', 101], ['productId', ''], ['productId', 'abc'], ['productId', 1.5], ['productId', undefined],
     ['caseRef', 'x'.repeat(41)], ['priority', 'HIGH'], ['dueDate', '2026-02-30'], ['dueDate', '2026-3-1'],
   ])('rejects %s = %j with INVALID_INPUT and no order row', (field, value) => {
-    const r = createOrder(db, { ...baseInput, [field]: value }, ctx);
+    const r = createOrder(db, { customerId: CUSTOMER_ID, ...baseInput, [field]: value }, ctx);
     expect(r.ok).toBe(false);
     expect(!r.ok && r.error.code).toBe('INVALID_INPUT');
     expect(!r.ok && r.error.field).toBe(field);
@@ -124,7 +124,7 @@ describe('createOrder', () => {
   });
 
   it('allows past due dates', () => {
-    expect(createOrder(db, { ...baseInput, dueDate: '2020-01-01' }, ctx).ok).toBe(true);
+    expect(createOrder(db, { customerId: CUSTOMER_ID, ...baseInput, dueDate: '2020-01-01' }, ctx).ok).toBe(true);
   });
 });
 
@@ -191,7 +191,7 @@ describe('start rules', () => {
       { resourceId: res.SLM, quantity: 6 },
     ]));
     expect(resource('TI64').onHand).toBe(1.1);
-    const big = mustOk(createOrder(db, { ...baseInput, quantity: 4, acceptShortage: true }, ctx)).id;
+    const big = mustOk(createOrder(db, { customerId: CUSTOMER_ID, ...baseInput, quantity: 4, acceptShortage: true }, ctx)).id;
     advanceTo(big, 1);
     const r = start(big);
     expect(!r.ok && r.error.code).toBe('INSUFFICIENT_STOCK');
@@ -550,13 +550,13 @@ describe('archived station with an order at it', () => {
 describe('ordering checks', () => {
   it('refuses a non-orderable product with NOT_ORDERABLE and the exact copy, creating nothing', () => {
     must(setProductActive(db, { id: prod['KNEE-GUIDE'], active: false }, ctx));
-    const r = createOrder(db, { ...baseInput, productId: prod['KNEE-GUIDE'] }, ctx);
+    const r = createOrder(db, { customerId: CUSTOMER_ID, ...baseInput, productId: prod['KNEE-GUIDE'] }, ctx);
     expect(!r.ok && r.error).toMatchObject({ code: 'NOT_ORDERABLE', message: 'Knee cutting guide cannot be ordered: it is archived' });
     must(setStationActive(db, { id: st.CNC, active: false }));
-    const r2 = createOrder(db, { ...baseInput, productId: prod.SPINE }, ctx);
+    const r2 = createOrder(db, { customerId: CUSTOMER_ID, ...baseInput, productId: prod.SPINE }, ctx);
     expect(!r2.ok && r2.error).toMatchObject({ code: 'NOT_ORDERABLE', message: 'Spinal cage cannot be ordered: station CNC Finishing is archived' });
     const empty = must(createProduct(db, { code: 'EMPTY', name: 'Blank', description: '' }, ctx)).id;
-    const r3 = createOrder(db, { ...baseInput, productId: empty }, ctx);
+    const r3 = createOrder(db, { customerId: CUSTOMER_ID, ...baseInput, productId: empty }, ctx);
     expect(!r3.ok && r3.error).toMatchObject({ code: 'NOT_ORDERABLE', message: 'Blank cannot be ordered: it has no SOP operations' });
     expect(db.select().from(orders).all()).toHaveLength(0);
     expect(create({ productId: prod.ORBITAL })).toBeGreaterThan(0);
@@ -619,7 +619,7 @@ describe('deleting master data that history points to', () => {
       operations: [{ sequence: 1, stationId: st.DESIGN, instructions: '', resources: [] }], bom,
     });
     must(saveDefinition(db, { id: p, revision: 0, definition: def([{ resourceId: glue, quantityPerUnit: 1, operationSeq: 1 }]) }, ctx));
-    mustOk(createOrder(db, { ...baseInput, productId: p, acceptShortage: true }, ctx)); // no glue in stock yet
+    mustOk(createOrder(db, { customerId: CUSTOMER_ID, ...baseInput, productId: p, acceptShortage: true }, ctx)); // no glue in stock yet
     // The product switches to another material; only the order's copy still names the glue.
     must(saveDefinition(db, { id: p, revision: 1, definition: def([{ resourceId: res.PACK, quantityPerUnit: 1, operationSeq: 1 }]) }, ctx));
     expect(catalogUsesResource(db, glue)).toBe(false);
@@ -645,7 +645,7 @@ describe('a created but never started order', () => {
 
 it('order events table keeps no rows from refused commands', () => {
   const before = db.select().from(orderEvents).all().length;
-  createOrder(db, { ...baseInput, productId: 'nope' }, ctx);
+  createOrder(db, { customerId: CUSTOMER_ID, ...baseInput, productId: 'nope' }, ctx);
   expect(db.select().from(orderEvents).all()).toHaveLength(before);
 });
 
@@ -698,7 +698,7 @@ describe('material shortage on create (ADR-25)', () => {
   });
 
   it('creates it when the user accepts, marked out of stock, and says so in the timeline', () => {
-    const id = mustOk(createOrder(db, { ...input(), acceptShortage: true }, ctx)).id;
+    const id = mustOk(createOrder(db, { customerId: CUSTOMER_ID, ...input(), acceptShortage: true }, ctx)).id;
     expect(cardOf(id).shortages).toEqual([{ resourceId: res.TI64, name: 'Ti-6Al-4V powder', unit: 'kg', need: 12, available: 10 }]);
     expect(listOrders(db, { short: true }, ctx.now).map((o) => o.id)).toEqual([id]);
     const created = events(id)[0];
@@ -713,7 +713,7 @@ describe('material shortage on create (ADR-25)', () => {
   });
 
   it('clears by itself when stock arrives, and comes back when other work uses it up', () => {
-    const id = mustOk(createOrder(db, { ...input(), acceptShortage: true }, ctx)).id;
+    const id = mustOk(createOrder(db, { customerId: CUSTOMER_ID, ...input(), acceptShortage: true }, ctx)).id;
     mustOk(restock('TI64', 2));
     expect(cardOf(id).shortages).toEqual([]);
     expect(listOrders(db, { short: false }, ctx.now).map((o) => o.id)).toContain(id);

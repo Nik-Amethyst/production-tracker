@@ -1,3 +1,4 @@
+import { listCustomers } from '@/modules/customers';
 import Link from 'next/link';
 import { getDb } from '@/shared/db/client';
 import { formatDateTime } from '@/shared/format';
@@ -21,6 +22,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
   const orderable = listProducts(db)
     .filter((p) => p.orderable)
     .map(({ id, code, name }) => ({ id, code, name }));
+  const customers = listCustomers(db).map(({ id, name }) => ({ id, name }));
   return (
     <PermissionsProvider allowed={permissionsOf(user.role)}>
       <div className="min-h-dvh md:grid md:grid-cols-[232px_minmax(0,1fr)] print:block">
@@ -37,7 +39,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
               </span>
             </Link>
             {can(user.role, 'orders.manage') && (
-              <NewOrderDialog className="w-auto md:w-full" products={orderable} />
+              <NewOrderDialog className="w-auto md:w-full" products={orderable} customers={customers} />
             )}
           </div>
 

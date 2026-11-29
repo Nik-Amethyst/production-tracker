@@ -46,8 +46,10 @@ function Field({
 
 /** An orderable product, for the picker. */
 export type ProductOption = { id: number; code: string; name: string };
+/** An active customer, for the picker (ADR-36). */
+export type CustomerOption = { id: number; name: string };
 
-function NewOrderDialogInner({ className, products }: { className?: string; products: ProductOption[] }) {
+function NewOrderDialogInner({ className, products, customers }: { className?: string; products: ProductOption[]; customers: CustomerOption[] }) {
   const [open, setOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
   return (
@@ -67,13 +69,13 @@ function NewOrderDialogInner({ className, products }: { className?: string; prod
           <DialogTitle>New order</DialogTitle>
           <DialogDescription>It copies the product&apos;s route and waits at its first operation.</DialogDescription>
         </DialogHeader>
-        <NewOrderForm key={formKey} products={products} onCreated={() => { setOpen(false); setFormKey((k) => k + 1); }} />
+        <NewOrderForm key={formKey} products={products} customers={customers} onCreated={() => { setOpen(false); setFormKey((k) => k + 1); }} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function NewOrderForm({ products, onCreated }: { products: ProductOption[]; onCreated: () => void }) {
+function NewOrderForm({ products, customers, onCreated }: { products: ProductOption[]; customers: CustomerOption[]; onCreated: () => void }) {
   const uid = useId();
   const id = (name: string) => `${uid}-${name}`;
   const [errors, setErrors] = useState<Errors>(null);
@@ -90,6 +92,7 @@ function NewOrderForm({ products, onCreated }: { products: ProductOption[]; onCr
     const data = new FormData(form);
     const input: Record<string, unknown> = {
       productId: String(data.get('productId') ?? ''),
+      customerId: String(data.get('customerId') ?? ''),
       caseRef: String(data.get('caseRef') ?? ''),
       quantity: String(data.get('quantity') ?? ''),
       priority: String(data.get('priority') ?? ''),
@@ -118,7 +121,7 @@ function NewOrderForm({ products, onCreated }: { products: ProductOption[]; onCr
     });
   }
 
-  const known = ['productId', 'caseRef', 'quantity', 'priority', 'dueDate'];
+  const known = ['productId', 'customerId', 'caseRef', 'quantity', 'priority', 'dueDate'];
   const formError = errors && (!errors.field || !known.includes(errors.field)) ? errors.message : null;
 
   return (
@@ -143,6 +146,15 @@ function NewOrderForm({ products, onCreated }: { products: ProductOption[]; onCr
           {...invalid('productId')}>
           <option value="" disabled>Select a product…</option>
           {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </Field>
+
+      <Field id={id('customerId')} label="Customer" error={fieldError('customerId')}>
+        <select id={id('customerId')} name="customerId" defaultValue=""
+          className="h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20"
+          {...invalid('customerId')}>
+          <option value="" disabled>Select a customer…</option>
+          {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </Field>
 

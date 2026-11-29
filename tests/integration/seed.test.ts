@@ -8,6 +8,7 @@ import {
   cancelOrder, createOrder, getBoard, getKpis, getLabourOptions, getOrderProgress, listOrders, startStep,
 } from '@/modules/production';
 import { listLabour, listRoles } from '@/modules/workforce';
+import { listCustomers } from '@/modules/customers';
 import { eventsOfType, timeline } from '@/modules/traceability';
 import { getResourceByCode, getLowStock, listResources } from '@/modules/inventory';
 import { getReceiptByCode, listReceipts } from '@/modules/purchasing';
@@ -106,7 +107,7 @@ describe('seedDemo end state', () => {
 
   it('gives the next created order code ORD-0016', () => {
     const r = createOrder(db, {
-      productId: getProductByCode(db, 'CRANIAL')!.id, caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-31',
+      productId: getProductByCode(db, 'CRANIAL')!.id, customerId: listCustomers(db)[0].id, caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-31',
     }, { actor: 'Tester', now });
     expect(r.ok && r.value.code).toBe('ORD-0016');
   });
@@ -246,7 +247,7 @@ describe('seedDemo idempotence and bootstrap', () => {
       const r = startStep(db, { orderId: ord.id, version: ord.version + 99, labourId: 1 }, { actor: 'x', now });
       expect(!r.ok && r.error.code).toBe('STALE_VERSION');
       const c = createOrder(db, {
-        productId: getProductByCode(db, 'SPINE')!.id, caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-31',
+        productId: getProductByCode(db, 'SPINE')!.id, customerId: listCustomers(db)[0].id, caseRef: '', quantity: 1, priority: 'NORMAL', dueDate: '2026-12-31',
       }, { actor: 'x', now });
       expect(c.ok).toBe(true);
       // A failing command after a successful one: its own writes roll back, the earlier ones stay.

@@ -1,4 +1,4 @@
-import { and, count, eq, sql } from 'drizzle-orm';
+import { and, count, eq, like, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { err, ok, type Result } from '@/shared/result';
 import { roundQty } from '@/shared/qty';
@@ -11,9 +11,10 @@ import {
   type Line, type MovementRef, type ResourceView,
 } from '@/modules/inventory';
 import { hasEventsForLabourer, hasEventsForMachine, hasEventsForStep, record, type EventType, type NewEvent } from '@/modules/traceability';
-import { getMachine, listStations, orderability } from '@/modules/catalog';
+import { getMachine, getProductCode, listStations, orderability } from '@/modules/catalog';
+import { getCustomer } from '@/modules/customers';
 import { getLabourer } from '@/modules/workforce';
-import { orderOperationLines, orderOperations, orders } from './schema';
+import { deviceIds, orderOperationLines, orderOperations, orders } from './schema';
 import { loadRoute } from './route';
 import { capacityOf } from './capacity';
 import { addPeriod, localYmd } from '@/shared/dates';
@@ -43,12 +44,18 @@ const PRODUCT_MSG = 'Choose a product';
 /** Form posts send strings: accept only whole-number strings, never '' / '1.5' / 'abc'. */
 const wholeNumber = (v: unknown) => (typeof v === 'string' && /^\s*-?\d+\s*$/.test(v) ? Number(v) : v);
 
+const CUSTOMER_MSG = 'Choose a customer';
+
 export const createOrderSchema: z.ZodType<{
-  productId: number; caseRef: string; quantity: number; priority: Priority; dueDate: string; acceptShortage?: boolean;
+  productId: number; customerId: number; caseRef: string; quantity: number; priority: Priority; dueDate: string; acceptShortage?: boolean;
 }> = z.object({
   productId: z.preprocess(
     wholeNumber,
     z.number({ error: PRODUCT_MSG }).int({ error: PRODUCT_MSG }).min(1, { error: PRODUCT_MSG }),
+  ),
+  customerId: z.preprocess(
+    wholeNumber,
+    z.number({ error: CUSTOMER_MSG }).int({ error: CUSTOMER_MSG }).min(1, { error: CUSTOMER_MSG }),
   ),
   caseRef: z.string({ error: 'Case reference must be text' }).trim()
     .max(40, { error: 'Case reference must be 40 characters or fewer' }),
@@ -217,6 +224,10 @@ export function createOrder(db: Db, input: unknown, ctx: Ctx): Result<{ id: numb
         : err(product.error.code, product.error.message, 'productId');
     }
     const p = product.value;
+    // An active customer (ADR-36): archived ones keep their orders but take no new ones.
+    const customer = getCustomer(tx, v.customerId);
+    if (!customer) return err('INVALID_INPUT', CUSTOMER_MSG, 'customerId');
+    if (!customer.active) return err('INVALID_INPUT', `${customer.name} is archived — choose another customer`, 'customerId');
     // Every material the whole route needs, against what is available now (ADR-25).
     const shortages = orderShortages(tx, p.bom, v.quantity);
     if (shortages.length > 0 && v.acceptShortage !== true) {
@@ -230,6 +241,7 @@ export function createOrder(db: Db, input: unknown, ctx: Ctx): Result<{ id: numb
       code, productId: p.product.id, productRevision: p.product.revision, product: p.product.name,
       caseRef: v.caseRef, quantity: v.quantity, priority: v.priority, dueDate: v.dueDate,
       shelfLifeAmount: p.product.shelfLife?.amount ?? null, shelfLifeUnit: p.product.shelfLife?.unit ?? null,
+      customerId: customer.id, tracking: p.product.tracking,
       status: 'ACTIVE', currentStepId: null, currentOperationId: null, stage: 'WAITING', reworkCount: 0, version: 0,
       createdAt: ts, updatedAt: ts,
     }).returning().get();
@@ -239,10 +251,29 @@ export function createOrder(db: Db, input: unknown, ctx: Ctx): Result<{ id: numb
     record(tx, [event(toState(row), 'CREATED', first, ctx, {
       productId: p.product.id, productCode: p.product.code, product: p.product.name, productRevision: p.product.revision,
       caseRef: v.caseRef, quantity: v.quantity, priority: v.priority, dueDate: v.dueDate,
+      customerId: customer.id, customerCode: customer.code, customer: customer.name,
       ...(shortages.length > 0 ? { materialShort: true } : {}),
     })]);
     return ok({ id: row.id, code });
   });
+}
+
+/**
+ * Number a finished order's devices (ADR-36): `SN-<product>-<YYMMDD>-<NN>` per unit, or one
+ * `LOT-<product>-<YYMMDD>-<NN>` for the order. NN counts that product's numbers of that kind that
+ * day; the unique index on the code is the backstop.
+ */
+function assignDeviceIds(tx: Tx, o: OrderRow, now: Date): { kind: 'SERIAL' | 'LOT'; codes: string[] } {
+  const productCode = getProductCode(tx, o.productId) ?? `P${o.productId}`;
+  const day = localYmd(now).slice(2).replace(/-/g, '');
+  const prefix = `${o.tracking === 'SERIAL' ? 'SN' : 'LOT'}-${productCode}-${day}-`;
+  const taken = tx.select({ code: deviceIds.code }).from(deviceIds).where(like(deviceIds.code, `${prefix}%`)).all()
+    .map((r) => Number(r.code.slice(prefix.length))).filter(Number.isFinite);
+  let next = taken.length ? Math.max(...taken) + 1 : 1;
+  const count = o.tracking === 'SERIAL' ? o.quantity : 1;
+  const codes = Array.from({ length: count }, () => `${prefix}${String(next++).padStart(2, '0')}`);
+  tx.insert(deviceIds).values(codes.map((code) => ({ orderId: o.id, kind: o.tracking, code }))).run();
+  return { kind: o.tracking, codes };
 }
 
 /** The order a person is working on now (ACTIVE, IN_PROGRESS), or null when they are free. */
@@ -378,10 +409,18 @@ export function completeStep(
     if (!lines.ok) return lines;
     const finished = 'finished' in d.value;
     // A finished device expires its shelf life after today's (server local) date (ADR-35).
-    const row = tx.select({ amount: orders.shelfLifeAmount, unit: orders.shelfLifeUnit }).from(orders).where(eq(orders.id, order.id)).get()!;
-    const expiresOn = finished && row.amount && row.unit ? addPeriod(localYmd(ctx.now), row.amount, row.unit) : null;
+    const row = tx.select().from(orders).where(eq(orders.id, order.id)).get()!;
+    const expiresOn = finished && row.shelfLifeAmount && row.shelfLifeUnit
+      ? addPeriod(localYmd(ctx.now), row.shelfLifeAmount, row.shelfLifeUnit) : null;
+    // Every finished device gets its serial, or the order its lot, to trace it back (ADR-36).
+    const ids = finished ? assignDeviceIds(tx, row, ctx.now) : null;
     const events = [event(order, 'COMPLETED_STEP', step!, ctx, { lines: lines.value })];
-    if (finished) events.push(event(order, 'FINISHED', step!, ctx, expiresOn ? { expiresOn } : undefined));
+    if (finished) {
+      events.push(event(order, 'FINISHED', step!, ctx, {
+        ...(expiresOn ? { expiresOn } : {}),
+        ...(ids!.kind === 'SERIAL' ? { serials: ids!.codes } : { lot: ids!.codes[0] }),
+      }));
+    }
     record(tx, events);
     const next = 'nextStepId' in d.value ? all.find((s) => s.id === (d.value as { nextStepId: number }).nextStepId)! : null;
     const saved = saveOrder(tx, order, ctx, next
