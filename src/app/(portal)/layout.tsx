@@ -2,6 +2,10 @@ import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { getDb } from '@/shared/db/client';
 import { getCustomer } from '@/modules/customers';
+import { hasGoogle } from '@/modules/identity';
+import { googleConfig } from '@/lib/google-oauth';
+import { GoogleLinkNotice } from '@/components/portal/google-link';
+import { Suspense } from 'react';
 import { requireCustomer } from '@/lib/session';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { BrandMark } from '@/components/brand-mark';
@@ -16,7 +20,10 @@ import { cn } from '@/lib/utils';
  */
 export default async function PortalLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const user = await requireCustomer();
-  const customer = getCustomer(getDb(), user.customerId);
+  const db = getDb();
+  const customer = getCustomer(db, user.customerId);
+  // Google sign-in (ADR-44): offer to connect it while it is set up here and not linked yet.
+  const google = googleConfig() ? (hasGoogle(db, user.id) ? 'linked' : 'offer') : null;
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[232px_minmax(0,1fr)] print:block">
       <aside className="print:hidden flex flex-col gap-3 border-b border-sidebar-border bg-sidebar p-3 md:sticky md:top-0 md:h-dvh md:overflow-y-auto md:gap-5 md:border-r md:border-b-0 md:p-4">
@@ -38,6 +45,13 @@ export default async function PortalLayout({ children }: Readonly<{ children: Re
 
         <div className="flex items-center justify-between gap-2 border-t border-sidebar-border pt-3 md:mt-auto md:flex-col md:items-stretch md:gap-3">
           <UserMenu user={user} className="md:w-full" />
+          {google === 'offer' && (
+            <a href="/auth/google?mode=link" data-testid="connect-google"
+              className="rounded-md px-1 text-xs font-medium text-primary underline-offset-3 hover:underline focus-visible:ring-3 focus-visible:ring-ring/30 outline-none md:px-0">
+              Connect Google sign-in
+            </a>
+          )}
+          {google === 'linked' && <span className="px-1 text-xs text-muted-foreground md:px-0" data-testid="google-linked">Signs in with Google</span>}
         </div>
       </aside>
 
@@ -45,6 +59,7 @@ export default async function PortalLayout({ children }: Readonly<{ children: Re
         <div className="mx-auto max-w-[1280px] has-[[data-wide]]:max-w-none">{children}</div>
       </main>
       <AutoRefresh />
+      <Suspense><GoogleLinkNotice /></Suspense>
     </div>
   );
 }

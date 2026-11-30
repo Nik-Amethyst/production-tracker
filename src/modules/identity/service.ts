@@ -18,11 +18,11 @@ export type UserView = SessionUser & { active: boolean; createdAt: string; lastS
 
 const WRONG = 'Wrong username or password.';
 
-const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 const usernameSchema = z.string().transform((s) => s.trim().toLowerCase())
   .pipe(z.string().regex(/^[a-z0-9._-]{3,32}$/, 'Username must be 3–32 characters: a–z, 0–9, dot, dash or underscore'));
-const displayNameSchema = z.string().transform((s) => s.trim())
+export const displayNameSchema = z.string().transform((s) => s.trim())
   .pipe(z.string().min(1, 'Name is required').max(40, 'Name must be 40 characters or fewer'));
 /** New and changed passwords (OWASP A07). The seeded demo accounts keep the short `demo`. */
 export const MIN_PASSWORD = 8;
@@ -80,28 +80,42 @@ export function signIn(
     logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: typed, detail: reason }, now);
     return err('INVALID_INPUT', WRONG);
   }
+  // The password was checked before the write lock: if an admin changed it or deactivated the
+  // user in between (another process), the old password must not open a session (ADR-33).
+  const opened = openSession(db, u, now, (still) => still.passwordHash === u.passwordHash);
+  if (!opened) {
+    logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: typed, detail: 'changed during sign-in' }, now);
+    return err('INVALID_INPUT', WRONG);
+  }
+  return ok(opened);
+}
+
+export type OpenedSession = { token: string; expiresAt: Date; user: SessionUser };
+
+/**
+ * Open a session for a user whose credential was already checked, if they are still active and
+ * `unchanged` still holds under the write lock. Shared by password and Google sign-in (ADR-44).
+ */
+export function openSession(
+  db: Db, u: typeof users.$inferSelect, now: Date, unchanged: (still: typeof users.$inferSelect) => boolean, via?: string,
+): OpenedSession | null {
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(now.getTime() + SESSION_HOURS * 3_600_000);
   const opened = db.transaction((tx) => {
-    // The password was checked before the write lock: if an admin changed it or deactivated the
-    // user in between (another process), the old password must not open a session (ADR-33).
     const still = tx.select().from(users).where(eq(users.id, u.id)).get();
-    if (!still || !still.active || still.passwordHash !== u.passwordHash) return false;
+    if (!still || !still.active || !unchanged(still)) return false;
     // Housekeeping: expired sessions are useless; drop them rather than keep them forever.
     tx.delete(sessions).where(lte(sessions.expiresAt, now.toISOString())).run();
     tx.insert(sessions).values({
       tokenHash: hashToken(token), userId: u.id, createdAt: now.toISOString(), expiresAt: expiresAt.toISOString(),
     }).run();
     tx.update(users).set({ lastSignInAt: now.toISOString() }).where(eq(users.id, u.id)).run();
-    logSecurityEvent(tx, { type: 'SIGN_IN', actor: u.username }, now);
+    logSecurityEvent(tx, { type: 'SIGN_IN', actor: u.username, ...(via ? { detail: via } : {}) }, now);
     return true;
   }, { behavior: 'immediate' });
-  if (!opened) {
-    logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: typed, detail: 'changed during sign-in' }, now);
-    return err('INVALID_INPUT', WRONG);
-  }
+  if (!opened) return null;
   const { id, name, role, customerId } = toView(u);
-  return ok({ token, expiresAt, user: { id, username: u.username, name, role, customerId } });
+  return { token, expiresAt, user: { id, username: u.username, name, role, customerId } };
 }
 
 export function signOut(db: Db, token: string, now: Date): void {

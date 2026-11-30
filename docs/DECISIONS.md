@@ -1198,3 +1198,44 @@ operations already copied, so in an existing database orders reaching the end of
 start asking. The seed approves each order an hour after its design, as its customer, and leaves
 ORD-0014 (Lakeside, the demo customer) waiting. The prototype has no design file to look at; a real
 portal would attach the design (PDF or 3D model) to the approval.
+
+## ADR-44 Customers sign in with Google
+
+**Context.** The user asked for Google sign-in for customers. Surgeons and hospital buyers already
+have a Google (Workspace) account; one less password lowers the bar to the portal (ADR-38).
+
+**Decision.**
+- **OpenID Connect authorization-code flow with PKCE, written out** (`src/lib/google-oauth.ts`, two
+  route handlers under `/auth/google`), not a library: it is three small steps, and the code shows
+  each check. `state` (CSRF), `nonce` (replay) and the PKCE verifier wait in a 10-minute httpOnly
+  cookie scoped to `/auth/google`. The code is exchanged server to server with the client secret.
+  The ID token comes straight from Google's token endpoint over TLS, so (OpenID Connect Core
+  3.1.3.7) its signature is not checked; issuer, audience, expiry, nonce and `email_verified` are.
+- **The Google account is the `sub`, not the email** (`users.google_sub`, unique). Emails change and
+  are reused; `sub` never is.
+- **No linking by email.** Sign-up (ADR-38) does not verify email, so anyone could have made an
+  account with a surgeon's address; linking Google to it by email would hand the surgeon's Google
+  sign-in to that account. A Google account is linked only (a) when it signs up, or (b) when a
+  signed-in customer presses **Connect Google sign-in** in the portal.
+- **First time with Google:** the callback keeps who Google said it is for 15 minutes
+  (`google_sign_ups`, the browser holds the token, the table its SHA-256) and asks only for the
+  hospital, name and phone. The email is Google's verified one; the username comes from it; the
+  account has no usable password and signs in with Google.
+- **Customers only.** Staff keep username and password; `linkGoogle` refuses staff; a linked account
+  is always `CUSTOMER`. A deactivated account is refused and logged.
+- **Off until configured.** No button shows without `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+  `APP_URL` fixes the redirect URI behind a proxy. `GOOGLE_AUTH_URL` and `GOOGLE_TOKEN_URL` point the
+  e2e run at a stand-in Google (`tests/e2e/support/fake-google.mjs`), so the full round trip is tested
+  offline.
+
+**Alternatives.** Auth.js / NextAuth (another session system beside ADR-30's, for one provider).
+Google Identity Services' one-tap button (loads Google's script: the CSP would need widening).
+Linking by verified email (the takeover above).
+
+**Consequences.** One outbound request (to Google's token endpoint), so SSRF is now in scope; its
+URL comes from configuration only. A Google-only account cannot use **Change password** (it has no
+password to give); it has nothing to change. The demo needs a Google OAuth client to show the
+button; the README says how.
+
+**When we'd revisit.** More providers (Microsoft for hospitals on Entra ID): a small provider table.
+Verifying the token's signature against Google's keys if the token ever came through the browser.

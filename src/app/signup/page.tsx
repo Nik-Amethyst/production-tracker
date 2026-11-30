@@ -6,6 +6,8 @@ import { currentUser } from '@/lib/session';
 import { homeFor } from '@/lib/home';
 import { BrandMark } from '@/components/brand-mark';
 import { SignUpForm } from '@/components/signup-form';
+import { GoogleButton } from '@/components/google-button';
+import { googleConfig } from '@/lib/google-oauth';
 
 export const metadata: Metadata = { title: 'Create a customer account' };
 
@@ -28,6 +30,12 @@ export default async function SignUpPage() {
           <p className="mt-1 text-sm text-muted-foreground">
             For hospitals and clinics: order implants and follow each order through production.
           </p>
+          {googleConfig() && (
+            <div className="mt-5 grid gap-3">
+              <GoogleButton href="/auth/google" label="Sign up with Google" />
+              <p className="text-center text-xs text-muted-foreground">or with a username and password</p>
+            </div>
+          )}
           <SignUpForm minPassword={MIN_PASSWORD} />
           <p className="mt-5 border-t border-border pt-4 text-sm text-muted-foreground">
             Already have an account?{' '}

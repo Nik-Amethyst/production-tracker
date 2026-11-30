@@ -31,6 +31,12 @@ cpSync('drizzle', path.join(out, 'drizzle'), { recursive: true });
 // server.js chdirs to its own directory, so resolve a relative DB_PATH against the project root.
 // With no DB_PATH, use the project's data/app.db: the server's own default would land inside
 // .next/standalone, which every build replaces.
+// Settings such as GOOGLE_CLIENT_ID (ADR-44) can live in .env.local (git-ignored); the shell wins.
+if (existsSync('.env.local')) {
+  const shell = { ...process.env };
+  process.loadEnvFile('.env.local');
+  Object.assign(process.env, shell);
+}
 const env = { ...process.env, DB_PATH: process.env.DB_PATH ?? 'data/app.db' };
 if (env.DB_PATH && env.DB_PATH !== ':memory:') env.DB_PATH = path.resolve(env.DB_PATH);
 

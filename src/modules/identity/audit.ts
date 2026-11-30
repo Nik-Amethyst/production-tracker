@@ -16,6 +16,7 @@ export const SECURITY_EVENT_LABEL = {
   USER_REACTIVATED: 'User reactivated',
   USER_DELETED: 'User deleted',
   PASSWORD_CHANGED: 'Password changed',
+  GOOGLE_LINKED: 'Google account linked',
 } as const;
 export type SecurityEventType = keyof typeof SECURITY_EVENT_LABEL;
 

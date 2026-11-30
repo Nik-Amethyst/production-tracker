@@ -24,7 +24,7 @@ closed.
 | Identity never from the client | The actor is the session user; the browser no longer sends a name | ADR-30 |
 | Open redirect | **Fixed in review:** `?next=/%09/evil.example` passed the old check (browsers drop the tab). Now parsed as a URL and kept only on this origin | `src/lib/safe-next.ts`; `tests/unit/safe-next.test.ts`; `auth.spec.ts` |
 | CSRF | Server actions are POST with Next's Origin/Host check; session cookie is `SameSite=Lax`; no `allowedOrigins` widening. Next 15.5 is not affected by CVE-2026-27978 (16.x only) | `next.config.ts` |
-| SSRF | The server makes no outbound requests | n/a |
+| SSRF | One outbound request: the Google token exchange (ADR-44), to a URL from configuration only, never from the request; 10-second timeout | `src/lib/google-oauth.ts` (`exchangeCode`) |
 | Customer accounts see only their own data (ADR-38) | `CUSTOMER` holds only `portal.order` and `portal.approve`, so every staff action refuses it; staff layouts and the lot CSV send customers away; the portal filters by the session's customer, never a form value; another customer's order is a 404 | `src/lib/session.ts` (`requireStaff`, `requireCustomer`); `tests/e2e/portal.spec.ts`; `tests/integration/customer-portal.test.ts` |
 | A customer approves only their own orders (ADR-43) | `decideApprovalAction` loads the order by code and refuses it unless its customer is the session's, with the same answer as a missing order; the version check refuses a stale page | `src/app/(portal)/portal/actions.ts`; `tests/e2e/portal.spec.ts`; `tests/integration/customer-approval.test.ts` |
 | Public sign-up cannot make staff | `signUpAction` is public like sign-in, but `addCustomerAccount` always writes role `CUSTOMER`; staff cannot edit a customer account's role | `src/modules/identity/service.ts`; `server-actions-guarded.test.ts` lists it as public |
@@ -87,6 +87,7 @@ closed.
 | Change password | **Added:** needs the current password; ends the user's other sessions | `changeOwnPassword`; `users.spec.ts` |
 | Session lifetime | 12 hours absolute; sign-out deletes the session; role or password change and deactivation end sessions; expired rows are purged at sign-in | identity tests |
 | Session fixation | A new random token on every sign-in | `signIn` |
+| Sign in with Google (ADR-44) | Authorization code with PKCE; `state` and `nonce` from a 10-minute httpOnly cookie; ID token checked for issuer, audience, expiry, nonce and a verified email; accounts keyed by Google's `sub`, never linked by email (sign-up does not verify email, so that would be a takeover); customers only; deactivated accounts refused and logged | `src/lib/google-oauth.ts`; `src/modules/identity/google.ts`; `tests/unit/google-oauth.test.ts`; `tests/integration/google-sign-in.test.ts`; `tests/e2e/google.spec.ts` |
 
 ## A08 Software or Data Integrity Failures
 

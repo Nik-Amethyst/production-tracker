@@ -24,11 +24,19 @@ export default defineConfig({
       dependencies: ['setup'],
     },
   ],
-  webServer: {
-    command: 'npm run build && npm run start:standalone',
-    url: 'http://localhost:3000/api/health',
-    reuseExistingServer: false,
-    timeout: 240_000,
-    env: { DB_PATH: './data/e2e.db', SEED_MODE: 'always', PORT: '3000' },
-  },
+  webServer: [
+    // Stands in for Google's sign-in (ADR-44), so the whole round trip runs offline.
+    { command: 'node tests/e2e/support/fake-google.mjs', url: 'http://localhost:3999/health', reuseExistingServer: false },
+    {
+      command: 'npm run build && npm run start:standalone',
+      url: 'http://localhost:3000/api/health',
+      reuseExistingServer: false,
+      timeout: 240_000,
+      env: {
+        DB_PATH: './data/e2e.db', SEED_MODE: 'always', PORT: '3000',
+        GOOGLE_CLIENT_ID: 'e2e-client', GOOGLE_CLIENT_SECRET: 'e2e-secret',
+        GOOGLE_AUTH_URL: 'http://localhost:3999/auth', GOOGLE_TOKEN_URL: 'http://localhost:3999/token',
+      },
+    },
+  ],
 });

@@ -178,6 +178,11 @@ ADR-19 to ADR-24 record them).
   left out. The AI chose the model itself (a station flag copied onto routes, a held stage,
   approve or ask for changes, staff recording answers by email) and changed one seeded order so the
   demo customer has a design to approve; ADR-43 records the calls.
+- **Google sign-in round.** The human asked for Google login for customers. The AI wrote the
+  OpenID Connect flow by hand rather than add Auth.js, chose not to link accounts by email (open
+  sign-up does not verify email, so it would allow a takeover), and built a stand-in Google server
+  so the e2e run covers the whole round trip offline. It has not been tried against real Google:
+  that needs the human's OAuth client (ADR-44).
 - **Concurrency checked by one machine.** The race test runs 4 processes on one laptop; it proves
   the design refuses collisions cleanly, not how the app behaves under real multi-site load
   (`docs/CONCURRENCY.md`).

@@ -13,6 +13,8 @@ export const users = sqliteTable('users', {
   customerId: integer('customer_id'),
   /** Optimistic lock for an admin's edits (ADR-33). Sign-in does not bump it. */
   version: integer('version').notNull().default(0),
+  /** The Google account (OpenID `sub`) that may sign in as this customer (ADR-44); null if none. */
+  googleSub: text('google_sub').unique(),
 });
 
 /** One row per signed-in browser. The cookie holds the token; only its SHA-256 is stored. */
@@ -20,6 +22,18 @@ export const sessions = sqliteTable('sessions', {
   tokenHash: text('token_hash').primaryKey(),
   userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   createdAt: text('created_at').notNull(),
+  expiresAt: text('expires_at').notNull(),
+});
+
+/**
+ * A Google sign-in with no account yet (ADR-44): who Google says they are, kept for 15 minutes
+ * while they name their hospital. The browser holds the token in a cookie; only its SHA-256 is here.
+ */
+export const googleSignUps = sqliteTable('google_sign_ups', {
+  tokenHash: text('token_hash').primaryKey(),
+  sub: text('sub').notNull(),
+  email: text('email').notNull(),
+  name: text('name').notNull(),
   expiresAt: text('expires_at').notNull(),
 });
 

@@ -136,6 +136,12 @@ changes requested**. Which stations ask is a setting on the station (**Customer 
 step**). In the demo, ORD-0014 for Lakeside waits for Dr. Mali. Customers see only
 their own orders; staff see customer orders like any other and the accounts on the Users page.
 
+**Sign in with Google** (customers). When Google sign-in is set up (see Run), the sign-in and
+sign-up pages show **Continue with Google**. Someone new chooses their Google account, then names
+their hospital or clinic once; after that it is one click. An existing customer (e.g. `customer`)
+can press **Connect Google sign-in** at the bottom of the portal sidebar and sign in either way
+from then on. Staff keep their username and password.
+
 **Manage users** (admin). **Users** in the sidebar: **New user** with a username, name, role and
 password; **Edit** to change the name, role or password (blank keeps it). Changing someone's role
 or password, or **Deactivate**, signs them out at once. Only a user who has never signed in can be
@@ -240,6 +246,20 @@ and seeded on the first start (it keeps your data after that; a database from an
 
 Use **Reset demo data** in the sidebar (admin) any time to start over. It keeps users and
 sessions; starting with `SEED_MODE=always` (as Docker does) also restores the demo accounts.
+**Google sign-in for customers (optional, ADR-44).** In the Google Cloud console, create an
+OAuth client ID (type *Web application*) with the authorised redirect URI
+`http://localhost:3000/auth/google/callback` (or your host's), then put its ID and secret in
+`.env.local` (git-ignored; `npm run dev` and `npm run start:standalone` read it):
+
+```bash
+GOOGLE_CLIENT_ID=…apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=…
+# Behind a proxy, the address people use, so the redirect URI matches:
+# APP_URL=https://tracker.example.com
+```
+
+Without them the Google button does not show and nothing else changes.
+
 Behind HTTPS, the session cookie is marked `Secure` when the proxy sends `X-Forwarded-Proto:
 https`; set `COOKIE_SECURE=true` to force it.
 
