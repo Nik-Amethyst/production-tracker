@@ -37,7 +37,7 @@ function PasswordForm({ minLength, onDone }: { minLength: number; onDone: () => 
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const aria = (f: string) => (error?.field === f ? { 'aria-invalid': true, 'aria-describedby': `${uid}-${f}-err` } : {});
-  const msg = (f: string) => error?.field === f && <p id={`${uid}-${f}-err`} className="text-[0.8125rem] text-destructive">{error.message}</p>;
+  const msg = (f: string) => error?.field === f && <p id={`${uid}-${f}-err`} role="alert" className="text-[0.8125rem] text-destructive">{error.message}</p>;
   return (
     <form noValidate className="grid gap-4" onSubmit={(e) => {
       e.preventDefault();
