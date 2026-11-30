@@ -1239,3 +1239,25 @@ button; the README says how.
 
 **When we'd revisit.** More providers (Microsoft for hospitals on Entra ID): a small provider table.
 Verifying the token's signature against Google's keys if the token ever came through the browser.
+
+## ADR-45 Slow down repeated sign-in failures, never lock out
+
+**Context.** ADR-39 removed ADR-31's lockout (5 failures locked a username for 15 minutes) because
+it locked the admin out of the demo. That left password guessing unlimited (OWASP A07), which the
+code review of 1 Dec flagged, now that open sign-up (ADR-38) and Google sign-in (ADR-44) bring the
+sign-in page to more people.
+
+**Decision.** After 5 failed sign-ins for a username within 15 minutes, each next attempt must come
+at least 5 seconds after the latest failure; earlier ones are refused with "Too many failed
+sign-ins. Wait N seconds and try again." without checking the password, and logged as
+`SIGN_IN_THROTTLED`. Counted from the security log (no new table; survives restarts). Per typed
+username, so unknown names behave the same (no enumeration). The same cooldown guards the current
+password on Change password, so a stolen session cannot guess either.
+
+**Alternatives.** The old lockout (what ADR-39 removed). Per-IP limits (belong at the proxy; the app
+sees the proxy's address). An exponential delay (better against a patient attacker, but a mistyping
+user could wait long; 5 seconds is the most a person ever waits).
+
+**Consequences.** Guessing is capped at about 720 tries an hour per username, still too many for a
+weak password: the 8-character minimum and, before production, rate limits at the proxy matter.
+Nobody is locked out: the right password works 5 seconds after the last failure.

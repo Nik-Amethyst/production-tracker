@@ -26,6 +26,8 @@ closed.
 | CSRF | Server actions are POST with Next's Origin/Host check; session cookie is `SameSite=Lax`; no `allowedOrigins` widening. Next 15.5 is not affected by CVE-2026-27978 (16.x only) | `next.config.ts` |
 | SSRF | One outbound request: the Google token exchange (ADR-44), to a URL from configuration only, never from the request; 10-second timeout | `src/lib/google-oauth.ts` (`exchangeCode`) |
 | Customer accounts see only their own data (ADR-38) | `CUSTOMER` holds only `portal.order` and `portal.approve`, so every staff action refuses it; staff layouts and the lot CSV send customers away; the portal filters by the session's customer, never a form value; another customer's order is a 404 | `src/lib/session.ts` (`requireStaff`, `requireCustomer`); `tests/e2e/portal.spec.ts`; `tests/integration/customer-portal.test.ts` |
+| Customers are not sent staff data in the page source | **Fixed in the 1 Dec review:** the portal board passed whole order cards (worker, machine, stock shortages) to a client component, and props travel in the RSC payload even when hidden. The portal now passes `forCustomer(order)` and only id, code and version to the approval panel | `src/lib/portal-orders.ts`; `tests/e2e/customer.spec.ts` (checks the raw page source); `tests/unit/item-progress.test.ts` |
+| Every staff action refuses a customer | Each of the 45 staff server actions is called with a real customer session: refused, nothing changed, the refusal logged; a test fails if a new action is not in the list | `tests/integration/customer-actions.test.ts` |
 | A customer approves only their own orders (ADR-43) | `decideApprovalAction` loads the order by code and refuses it unless its customer is the session's, with the same answer as a missing order; the version check refuses a stale page | `src/app/(portal)/portal/actions.ts`; `tests/e2e/portal.spec.ts`; `tests/integration/customer-approval.test.ts` |
 | Public sign-up cannot make staff | `signUpAction` is public like sign-in, but `addCustomerAccount` always writes role `CUSTOMER`; staff cannot edit a customer account's role | `src/modules/identity/service.ts`; `server-actions-guarded.test.ts` lists it as public |
 
@@ -81,7 +83,7 @@ closed.
 
 | Check | In the app | Evidence |
 |---|---|---|
-| Brute force | **Open gap (ADR-39):** the 5-failures/15-minutes lockout was removed at the user's request; each failure is still in the security log. Every attempt still costs one scrypt | `service.ts` (`signIn`); identity tests |
+| Brute force | **Fixed in the 1 Dec review (ADR-45):** ADR-39 had left guessing unlimited. Now, after 5 failures for a username in 15 minutes, each try must wait 5 seconds after the last failure (no lockout: the right password works after 5 seconds); refused tries are logged as throttled. Also guards Change password. Every attempt still costs one scrypt | `signInCooldown` in `service.ts`; `tests/integration/identity.test.ts` |
 | Username enumeration | One message for unknown user, wrong password and deactivated user. **Fixed in review:** an unknown username skipped scrypt, so timing told them apart; it now verifies against a dummy hash | `service.ts` (`signIn`) |
 | Password policy | **Raised in review:** 8 characters minimum for new and changed passwords (the seeded demo accounts keep `demo`) | `MIN_PASSWORD` |
 | Change password | **Added:** needs the current password; ends the user's other sessions | `changeOwnPassword`; `users.spec.ts` |

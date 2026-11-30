@@ -16,6 +16,7 @@ import * as production from '@/modules/production';
 import * as purchasing from '@/modules/purchasing';
 import * as workforce from '@/modules/workforce';
 import * as customers from '@/modules/customers';
+import { hasCustomerAccounts } from '@/modules/identity';
 import type { ActionResult } from '@/app/actions';
 
 const UNEXPECTED = 'Something went wrong on the server. Try again.';
@@ -288,7 +289,7 @@ export async function deleteCustomerAction(id: number): Promise<ActionResult> {
   const auth = await authCtx('setup.manage');
   if ('refused' in auth) return auth.refused;
   if (!isId(id)) return bad();
-  return run('deleteCustomer', () => customers.deleteCustomer(getDb(), { id }, (tx, cid) => production.isCustomerUsed(tx, cid)), 'Customer deleted');
+  return run('deleteCustomer', () => customers.deleteCustomer(getDb(), { id }, (tx, cid) => production.isCustomerUsed(tx, cid), (tx, cid) => hasCustomerAccounts(tx, cid)), 'Customer deleted');
 }
 
 // ---------- machines (ADR-34) ----------

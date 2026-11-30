@@ -20,7 +20,7 @@ export function GoogleLinkNotice() {
   const path = usePathname();
   const code = params.get('google');
   useEffect(() => {
-    const m = code ? MESSAGES[code] : undefined;
+    const m = code && Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : undefined;
     if (!m) return;
     if (m.ok) toast.success(m.text); else toast.error(m.text);
     router.replace(path);

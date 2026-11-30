@@ -68,6 +68,11 @@ test('the portal shows no staff or line worker names, stock levels or staff cont
     await page.goto(path);
     const text = await page.locator('main').innerText();
     for (const name of STAFF_NAMES) expect(text, `${path} shows ${name}`).not.toMatch(new RegExp(`\\b${name}\\b`));
+    // Nor in the page source: props of client components travel in the RSC payload even when hidden.
+    const source = (await (await page.request.get(path)).text()).replace(/\\"/g, '"');
+    expect(source, `${path} sends a worker`).not.toMatch(/"labour":\{/);
+    expect(source, `${path} sends a machine`).not.toMatch(/"machine":\{/);
+    expect(source, `${path} sends stock`).not.toMatch(/"available":\d/);
     expect(text, path).not.toMatch(/\bon hand\b|\breserved\b|out of stock/i);
     await expect(page.getByRole('button', { name: /^(Start|Complete|Cancel order|Fail inspection)\b/ }), path).toHaveCount(0);
   }
@@ -168,4 +173,15 @@ test('the customer approval is recorded on their order history as the customer, 
   await expect(page.getByText('Changes sent — ORD-0014 goes back to Design Review')).toBeVisible();
   await expect(page.locator('main')).toContainText('Customer asked for changes to Design Review — Move the screw holes 2 mm');
   await expect(page.getByTestId('approval-panel')).toHaveCount(0);
+});
+
+test('crafted ?error= and ?google= values cannot break the sign-in page or the portal', async ({ page }) => {
+  for (const v of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+    const res = await page.goto(`/login?error=${v}`);
+    expect(res?.status(), v).toBe(200);
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true }), v).toBeVisible();
+  }
+  await signInAs(page, 'Customer');
+  await page.goto('/portal?google=__proto__');
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
 });

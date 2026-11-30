@@ -49,7 +49,12 @@ export async function GET(req: NextRequest) {
       const user = await currentUser();
       if (!user) return NextResponse.redirect(new URL('/login', origin));
       const r = linkGoogle(db, { userId: user.id, sub: who.value.sub }, now);
-      return NextResponse.redirect(new URL(r.ok ? `${PORTAL_HOME}?google=linked` : `${PORTAL_HOME}?google=google-taken`, origin));
+      if (r.ok) return NextResponse.redirect(new URL(`${PORTAL_HOME}?google=linked`, origin));
+      // Say what actually went wrong: no longer signed in, a staff account (no Google for staff, and
+      // their app has no Connect link), or taken by someone else.
+      if (r.error.code === 'NOT_FOUND') return NextResponse.redirect(new URL('/login', origin));
+      if (r.error.code === 'FORBIDDEN') return NextResponse.redirect(new URL('/', origin));
+      return NextResponse.redirect(new URL(`${PORTAL_HOME}?google=google-taken`, origin));
     }
     const s = signInWithGoogle(db, who.value.sub, now);
     if (s.ok) {

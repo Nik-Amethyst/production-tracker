@@ -91,14 +91,19 @@ export function setCustomerActive(db: Db, input: { id: number; active: boolean }
   });
 }
 
-/** Only a customer no order names; otherwise archive (production says, via the callback). */
+/**
+ * Only a customer no order names and no portal account belongs to; otherwise archive (production and
+ * identity say, via the callbacks). An account left without its customer could still sign in.
+ */
 export function deleteCustomer(
   db: Db, input: { id: number }, isReferencedElsewhere: (tx: Tx, customerId: number) => boolean,
+  hasAccounts: (tx: Tx, customerId: number) => boolean = () => false,
 ): Result<void> {
   return runCommand(db, (tx) => {
     const c = tx.select().from(customers).where(eq(customers.id, input.id)).get();
     if (!c) return err('NOT_FOUND', NOT_FOUND);
     if (isReferencedElsewhere(tx, c.id)) return err('IN_USE', `${c.name} has orders — archive them instead.`);
+    if (hasAccounts(tx, c.id)) return err('IN_USE', `${c.name} has a portal account — delete it on Users first, or archive the customer.`);
     tx.delete(customers).where(eq(customers.id, c.id)).run();
     return ok(undefined);
   });

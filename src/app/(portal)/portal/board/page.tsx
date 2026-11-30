@@ -3,6 +3,7 @@ import { getBoard, type OrderCard } from '@/modules/production';
 import { requireCustomer } from '@/lib/session';
 import { PageHeader } from '@/components/page-header';
 import { OrderCardView } from '@/components/order-card';
+import { forCustomer } from '@/lib/portal-orders';
 
 export const metadata = { title: 'Production board' };
 
@@ -53,7 +54,7 @@ function Group({ label, orders }: { label: string; orders: OrderCard[] }) {
         <ul aria-label={label} className="grid gap-2">
           {orders.map((o) => (
             <li key={o.id}>
-              <OrderCardView order={o} href={`/portal/orders/${encodeURIComponent(o.code)}`} customerView
+              <OrderCardView order={forCustomer(o)} href={`/portal/orders/${encodeURIComponent(o.code)}`} customerView
                 resources={[]} labour={[]} machines={[]} atCapacity={false} inProgressCount={0} />
             </li>
           ))}

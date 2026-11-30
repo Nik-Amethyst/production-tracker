@@ -1,7 +1,7 @@
 export { ROLES, ROLE_LABEL, can, isRole, isStaff, permissionsOf, refusal, type Permission, type Role, type StaffRole } from './permissions';
 export { hashPassword, verifyPassword } from './password';
 export {
-  addCustomerAccount, changeOwnPassword, DEMO_CUSTOMER, DEMO_PASSWORD, DEMO_USERS, ensureDemoCustomer, resetCustomerAccounts, MIN_PASSWORD, SESSION_HOURS, createUser, deleteUser, ensureDemoUsers, listUsers, setUserActive,
+  addCustomerAccount, changeOwnPassword, hasCustomerAccounts, DEMO_CUSTOMER, DEMO_PASSWORD, DEMO_USERS, ensureDemoCustomer, resetCustomerAccounts, MIN_PASSWORD, SESSION_HOURS, createUser, deleteUser, ensureDemoUsers, listUsers, setUserActive,
   signIn, signOut, updateUser, userForSession, type OpenedSession, type SessionUser, type UserView,
 } from './service';
 export { SECURITY_EVENT_LABEL, listSecurityEvents, logSecurityEvent, type By, type SecurityEvent, type SecurityEventType } from './audit';

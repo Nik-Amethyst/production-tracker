@@ -36,7 +36,9 @@ export async function requireStaff(): Promise<SessionUser> {
 /** For portal pages: a signed-in customer account with its customer; staff go to their app. */
 export async function requireCustomer(): Promise<SessionUser & { customerId: number }> {
   const user = await requireUser();
-  if (user.role !== 'CUSTOMER' || user.customerId === null) redirect('/');
+  if (user.role !== 'CUSTOMER') redirect('/');
+  // A customer account always has its customer (userForSession refuses one without): never loop.
+  if (user.customerId === null) redirect('/login');
   return { ...user, customerId: user.customerId };
 }
 

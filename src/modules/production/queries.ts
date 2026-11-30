@@ -217,20 +217,26 @@ export function getKpis(db: Db, now: Date) {
 /** Work in progress per station (the board's columns), across all products. */
 export function getWip(db: Db): {
   stepId: number; stepName: string; capacity: number | null; waiting: number; inProgress: number; isBottleneck: boolean;
+  /** Of `waiting`, those done and waiting for the customer's approval (ADR-43): no slot, no queue. */
+  awaitingApproval: number;
 }[] {
   const rows = db.select().from(orders).all().filter((o) => o.status === 'ACTIVE');
   const occupied = new Set(rows.map((o) => o.currentStepId));
+  const at = (stepId: number, stage: string) => rows.filter((o) => o.currentStepId === stepId && o.stage === stage).length;
   const wip = listStations(db, { includeArchived: true }).filter((s) => s.active || occupied.has(s.id)).map((s) => ({
     stepId: s.id, stepName: s.name, capacity: capacityOf(db, s),
-    waiting: rows.filter((o) => o.currentStepId === s.id && o.stage === 'WAITING').length,
-    inProgress: rows.filter((o) => o.currentStepId === s.id && o.stage === 'IN_PROGRESS').length,
+    // An order held for approval is still at this step, waiting, as the customer's portal shows it.
+    waiting: at(s.id, 'WAITING') + at(s.id, 'APPROVAL'),
+    inProgress: at(s.id, 'IN_PROGRESS'),
+    awaitingApproval: at(s.id, 'APPROVAL'),
     isBottleneck: false,
   }));
-  // Load per unit of capacity; a station without a limit is never the bottleneck.
-  const load = (w: (typeof wip)[number]) => (w.capacity === null ? 0 : (w.waiting + w.inProgress) / w.capacity);
+  // Load per unit of capacity, from the orders that need the station; one without a limit is never the bottleneck.
+  const queued = (w: (typeof wip)[number]) => w.waiting - w.awaitingApproval;
+  const load = (w: (typeof wip)[number]) => (w.capacity === null ? 0 : (queued(w) + w.inProgress) / w.capacity);
   let best: (typeof wip)[number] | null = null;
   for (const w of wip) {
-    if (w.waiting > 0 && w.capacity !== null && (!best || load(w) > load(best))) best = w;
+    if (queued(w) > 0 && w.capacity !== null && (!best || load(w) > load(best))) best = w;
   }
   if (best) best.isBottleneck = true;
   return wip;

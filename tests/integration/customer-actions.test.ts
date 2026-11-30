@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { openDb, type Db } from '@/shared/db/client';
 import { customerOrders, orders, products, securityEvents, users } from '@/shared/db/schema';
 import { bootstrap } from '@/seed/seed';
-import { DEMO_PASSWORD, signIn } from '@/modules/identity';
+import { DEMO_PASSWORD } from '@/modules/identity';
 import { listCustomers } from '@/modules/customers';
 import { getOrderByCode } from '@/modules/production';
 import { signUpCustomer } from '@/lib/customer-signup';
@@ -265,6 +265,19 @@ describe('a customer session and the staff actions', () => {
   });
 });
 
+describe('staff and customer accounts', () => {
+  it('a customer that has a portal account cannot be deleted, even with no orders yet', async () => {
+    const { customerId } = riverside();
+    signInAs(db, 'admin', DEMO_PASSWORD);
+    expect(await setup.deleteCustomerAction(customerId)).toMatchObject({
+      ok: false, error: 'Riverside Bone Clinic has a portal account — delete it on Users first, or archive the customer.',
+    });
+    const pim = db.select().from(users).where(eq(users.username, 'pim')).get()!;
+    expect((await usersA.deleteUserAction(pim.id)).ok).toBe(true);
+    expect(await setup.deleteCustomerAction(customerId)).toMatchObject({ ok: true });
+  });
+});
+
 describe('what the portal reads', () => {
   it("lists only this customer's orders, and none for a customer with none", () => {
     const now = new Date();
@@ -272,6 +285,15 @@ describe('what the portal reads', () => {
     expect(mine.length).toBeGreaterThan(0);
     expect(mine.flatMap((o) => o.items).every((i) => i.customer?.id === lsmc)).toBe(true);
     expect(portalOrders(db, riverside().customerId, now)).toEqual([]);
+  });
+
+  it('newest first, whether the customer ordered it or staff entered it for them', async () => {
+    const placed = await portal.placeOrderAction({ dueDate: inAWeek(), items: [{ productId: productId('CRANIAL'), quantity: 1 }] });
+    if (!placed.ok) throw new Error(placed.error);
+    signInAs(db, 'planner', DEMO_PASSWORD);
+    const staffMade = await staff.createOrderAction({ productId: productId('KNEE-GUIDE'), customerId: lsmc, quantity: 1, priority: 'NORMAL', dueDate: inAWeek(), caseRef: '', acceptShortage: true });
+    if (!staffMade.ok) throw new Error(staffMade.error);
+    expect(portalOrders(db, lsmc, new Date()).slice(0, 2).map((o) => o.code)).toEqual([staffMade.code, placed.code]);
   });
 
   it("searching another customer's order code or name finds nothing", () => {

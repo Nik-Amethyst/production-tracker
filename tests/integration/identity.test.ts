@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { createTestDb } from '../helpers/db';
 import { sessions, users } from '@/shared/db/schema';
 import {
-  changeOwnPassword, listSecurityEvents, createUser, deleteUser, ensureDemoUsers, listUsers, setUserActive, signIn, signOut, updateUser, userForSession,
+  changeOwnPassword, hashPassword, listSecurityEvents, createUser, deleteUser, ensureDemoUsers, listUsers, setUserActive, signIn, signOut, updateUser, userForSession,
 } from '@/modules/identity';
 import type { Db } from '@/shared/db/client';
 
@@ -140,11 +140,49 @@ describe('an admin acting on themselves', () => {
   });
 });
 
-describe('no sign-in lockout (ADR-39)', () => {
-  it('signs in with the right password after any number of failures, and logs each failure', () => {
-    for (let i = 0; i < 10; i++) expect(login('planner', 'wrong').ok).toBe(false);
-    expect(login('planner').ok).toBe(true);
-    expect(listSecurityEvents(db).filter((e) => e.type === 'SIGN_IN_FAILED' && e.actor === 'planner')).toHaveLength(10);
+describe('no lockout, a short cooldown (ADR-39, ADR-45)', () => {
+  const at = (s: number) => new Date(now.getTime() + s * 1000);
+  const tryAt = (s: number, password = 'wrong') => signIn(db, { username: 'planner', password }, at(s));
+
+  it('after 5 failures, the next try waits 5 seconds after the last one; then the right password works', () => {
+    for (let i = 0; i < 5; i++) expect(tryAt(i)).toMatchObject({ ok: false, error: { message: 'Wrong username or password.' } });
+    // Even the right password is refused inside the cooldown, without checking it.
+    expect(tryAt(6, 'demo')).toMatchObject({ ok: false, error: { message: 'Too many failed sign-ins. Wait 3 seconds and try again.' } });
+    expect(listSecurityEvents(db)[0]).toMatchObject({ type: 'SIGN_IN_THROTTLED', actor: 'planner' });
+    expect(tryAt(9, 'demo').ok).toBe(true);
+  });
+
+  it('caps guessing at one try per 5 seconds, however fast the requests come', () => {
+    let tried = 0;
+    for (let s = 0; s < 60; s += 0.5) {
+      const r = tryAt(s);
+      if (!r.ok && r.error.message === 'Wrong username or password.') tried++;
+    }
+    expect(tried).toBeLessThanOrEqual(5 + 60 / 5);
+  });
+
+  it('is per username, also for names that do not exist (so it says nothing about which do)', () => {
+    for (let i = 0; i < 5; i++) signIn(db, { username: 'nobody', password: 'x' }, at(i));
+    expect(signIn(db, { username: 'nobody', password: 'x' }, at(5))).toMatchObject({ ok: false, error: { message: expect.stringMatching(/^Too many/) } });
+    expect(signIn(db, { username: 'admin', password: 'demo' }, at(5)).ok).toBe(true);
+  });
+
+  it('forgets failures older than 15 minutes', () => {
+    for (let i = 0; i < 5; i++) tryAt(i);
+    expect(tryAt(15 * 60 + 5, 'demo').ok).toBe(true);
+  });
+});
+
+describe('a customer account without its customer', () => {
+  it('cannot sign in, and its open sessions stop working (no redirect loop between portal and app)', () => {
+    const id = db.insert(users).values({ username: 'lost', name: 'Lost', role: 'CUSTOMER', customerId: 7, passwordHash: hashPassword('a-good-password'), createdAt: now.toISOString() })
+      .returning({ id: users.id }).get().id;
+    const s = signIn(db, { username: 'lost', password: 'a-good-password' }, now);
+    if (!s.ok) throw new Error();
+    db.update(users).set({ customerId: null }).where(eq(users.id, id)).run();
+    expect(userForSession(db, s.value.token, now)).toBeNull();
+    expect(signIn(db, { username: 'lost', password: 'a-good-password' }, now)).toMatchObject({ ok: false, error: { message: 'Wrong username or password.' } });
+    expect(listSecurityEvents(db)[0]).toMatchObject({ type: 'SIGN_IN_FAILED', detail: 'customer account without a customer' });
   });
 });
 
@@ -178,7 +216,8 @@ describe('security log', () => {
       ['SIGN_IN_FAILED', 'planner', null, 'wrong password'],
       ['SIGN_OUT', 'admin', null, ''],
     ]);
-    login('planner');
+    // After the 5-second cooldown (ADR-45).
+    signIn(db, { username: 'planner', password: 'demo' }, new Date(now.getTime() + 6000));
     expect(log().at(-1)).toEqual(['SIGN_IN', 'planner', null, '']);
     expect(JSON.stringify(listSecurityEvents(db))).not.toContain('hunter2');
   });
@@ -225,14 +264,14 @@ describe('changing your own password', () => {
     expect(listSecurityEvents(db).some((e) => e.type === 'PASSWORD_CHANGED' && e.actor === 'qa')).toBe(true);
   });
 
-  it('a wrong current password is refused and logged, without locking the account', () => {
+  it('a wrong current password is refused and logged; after 5, the cooldown applies, never a lockout', () => {
     const s = login('planner');
     if (!s.ok) throw new Error();
-    for (let i = 0; i < 6; i++) {
-      expect(changeOwnPassword(db, { userId: idOf('planner'), currentToken: s.value.token, current: 'x', next: 'long-enough' }, now))
-        .toMatchObject({ ok: false, error: { field: 'current' } });
-    }
-    expect(changeOwnPassword(db, { userId: idOf('planner'), currentToken: s.value.token, current: 'demo', next: 'long-enough' }, now).ok).toBe(true);
+    const change = (current: string, sec: number) =>
+      changeOwnPassword(db, { userId: idOf('planner'), currentToken: s.value.token, current, next: 'long-enough' }, new Date(now.getTime() + sec * 1000));
+    for (let i = 0; i < 5; i++) expect(change('x', i)).toMatchObject({ ok: false, error: { field: 'current', message: 'Current password is wrong.' } });
+    expect(change('demo', 5)).toMatchObject({ ok: false, error: { field: 'current', message: expect.stringMatching(/^Too many failed/) } });
+    expect(change('demo', 10).ok).toBe(true);
   });
 
 });

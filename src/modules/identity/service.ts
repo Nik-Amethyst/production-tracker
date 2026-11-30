@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, lte, ne } from 'drizzle-orm';
+import { and, count, eq, gt, lte, max, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { securityEvents, sessions, users } from './schema';
 import { hashPassword, verifyPassword } from './password';
@@ -56,13 +56,36 @@ function toView(u: typeof users.$inferSelect): UserView {
 
 // ---------- sessions ----------
 
+/**
+ * Slow down, never lock out (ADR-45, replacing ADR-31's lockout that ADR-39 removed). After
+ * `COOLDOWN_AFTER` failed sign-ins for a username within `COOLDOWN_WINDOW_MIN` minutes, the next
+ * attempt must wait `COOLDOWN_SECONDS` after the latest failure. That caps password guessing at
+ * about 720 tries an hour per username, while a person who mistyped waits seconds, not minutes.
+ * Counted from the security log, so it needs no table of its own and holds across restarts.
+ */
+export const COOLDOWN_AFTER = 5;
+export const COOLDOWN_SECONDS = 5;
+const COOLDOWN_WINDOW_MIN = 15;
+const tooFast = (s: number) => `Too many failed sign-ins. Wait ${s} second${s === 1 ? '' : 's'} and try again.`;
+
+/** Seconds this username must still wait before another try (0: go ahead). */
+export function signInCooldown(db: Db, actor: string, now: Date): number {
+  const since = new Date(now.getTime() - COOLDOWN_WINDOW_MIN * 60_000).toISOString();
+  const r = db.select({ n: count(), last: max(securityEvents.at) }).from(securityEvents)
+    .where(and(eq(securityEvents.type, 'SIGN_IN_FAILED'), eq(securityEvents.actor, actor), gt(securityEvents.at, since))).get();
+  if (!r || r.n < COOLDOWN_AFTER || !r.last) return 0;
+  const left = new Date(r.last).getTime() + COOLDOWN_SECONDS * 1000 - now.getTime();
+  return left > 0 ? Math.ceil(left / 1000) : 0;
+}
+
 /** Verified against when the username does not exist, so every attempt costs one scrypt. */
 let dummyHash: string | undefined;
 
 /**
  * Check the password and open a session. A missing user, a deactivated one and a wrong password
  * all get the same message and take the same work (one scrypt), so neither the answer nor its
- * timing reveals which usernames exist. There is no lockout (ADR-39): failures are logged only.
+ * timing reveals which usernames exist. No lockout (ADR-39), but a few seconds' wait after repeated
+ * failures (ADR-45).
  */
 export function signIn(
   db: Db, input: { username: unknown; password: unknown }, now: Date,
@@ -72,11 +95,16 @@ export function signIn(
   if (!username || !password) return err('INVALID_INPUT', 'Enter your username and password.');
   // Usernames are logged as typed (capped): never the password.
   const typed = username.slice(0, 32);
+  const wait = signInCooldown(db, typed, now);
+  if (wait > 0) {
+    logSecurityEvent(db, { type: 'SIGN_IN_THROTTLED', actor: typed, detail: `wait ${wait}s` }, now);
+    return err('INVALID_INPUT', tooFast(wait));
+  }
   const u = db.select().from(users).where(eq(users.username, username)).get();
   const matches = verifyPassword(password, u?.passwordHash ?? (dummyHash ??= hashPassword(randomBytes(16).toString('hex'))));
-  if (!u || !matches || !u.active) {
-    // The reason is for the admin's log only; the form gives one message for all three.
-    const reason = !u ? 'unknown username' : !matches ? 'wrong password' : 'deactivated user';
+  if (!u || !matches || !u.active || orphaned(u)) {
+    // The reason is for the admin's log only; the form gives one message for all of them.
+    const reason = !u ? 'unknown username' : !matches ? 'wrong password' : !u.active ? 'deactivated user' : 'customer account without a customer';
     logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: typed, detail: reason }, now);
     return err('INVALID_INPUT', WRONG);
   }
@@ -89,6 +117,9 @@ export function signIn(
   }
   return ok(opened);
 }
+
+/** A customer account must belong to a customer; one that does not cannot use the portal or the staff app. */
+const orphaned = (u: { role: string; customerId: number | null }) => u.role === 'CUSTOMER' && u.customerId === null;
 
 export type OpenedSession = { token: string; expiresAt: Date; user: SessionUser };
 
@@ -131,7 +162,7 @@ export function userForSession(db: Db, token: string | undefined, now: Date): Se
   const row = db.select({ s: sessions, u: users }).from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(eq(sessions.tokenHash, hashToken(token))).get();
-  if (!row || !row.u.active || row.s.expiresAt <= now.toISOString()) return null;
+  if (!row || !row.u.active || orphaned(row.u) || row.s.expiresAt <= now.toISOString()) return null;
   return { id: row.u.id, username: row.u.username, name: row.u.name, role: row.u.role as Role, customerId: row.u.customerId };
 }
 
@@ -225,6 +256,11 @@ export function addCustomerAccount(
   return ok({ id });
 }
 
+/** Whether any account belongs to this customer (ADR-38), so the customer cannot be deleted under it. */
+export function hasCustomerAccounts(db: Pick<Db, 'select'>, customerId: number): boolean {
+  return !!db.select({ id: users.id }).from(users).where(eq(users.customerId, customerId)).get();
+}
+
 /** Deactivating signs the user out at once; their history keeps their name. */
 export function setUserActive(db: Db, input: { id: number; active: boolean }, by?: By, now = new Date()): Result<void> {
   return runCommand(db, (tx) => {
@@ -264,6 +300,12 @@ export function changeOwnPassword(
 ): Result<void> {
   const u = db.select().from(users).where(eq(users.id, input.userId)).get();
   if (!u || !u.active) return err('NOT_FOUND', 'User not found');
+  // The same cooldown as sign-in: a stolen session must not become a password-guessing machine.
+  const wait = signInCooldown(db, u.username, now);
+  if (wait > 0) {
+    logSecurityEvent(db, { type: 'SIGN_IN_THROTTLED', actor: u.username, detail: `password change, wait ${wait}s` }, now);
+    return err('INVALID_INPUT', tooFast(wait), 'current');
+  }
   if (typeof input.current !== 'string' || !verifyPassword(input.current, u.passwordHash)) {
     logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: u.username, detail: 'wrong current password on password change' }, now);
     return err('INVALID_INPUT', 'Current password is wrong.', 'current');

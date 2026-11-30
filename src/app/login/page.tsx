@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: 'Sign in' };
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
   const next = safeNext(params.next);
-  const googleError = typeof params.error === 'string' && params.error in GOOGLE_ERRORS
+  const googleError = typeof params.error === 'string' && Object.hasOwn(GOOGLE_ERRORS, params.error)
     ? GOOGLE_ERRORS[params.error as keyof typeof GOOGLE_ERRORS] : null;
   const google = googleConfig() !== null;
   const user = await currentUser();

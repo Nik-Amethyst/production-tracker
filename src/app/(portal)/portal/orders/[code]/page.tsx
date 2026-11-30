@@ -85,7 +85,7 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ co
       </header>
 
       {order.status === 'ACTIVE' && order.stage === 'APPROVAL' && order.operation && (
-        <ApprovalPanel order={order} stepName={order.operation.name} mode="customer" />
+        <ApprovalPanel order={{ id: order.id, code: order.code, version: order.version }} stepName={order.operation.name} mode="customer" />
       )}
 
       {/* The answer to "where is it?" first (ADR-42): the step, how far along, and the route at a glance. */}
@@ -93,7 +93,9 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ co
         <p className="flex flex-wrap items-baseline justify-between gap-x-3">
           <span data-testid="portal-where" className="font-medium">{where}</span>
           {order.status === 'ACTIVE' && order.route.length > 0 && (
-            <span className="text-[0.8125rem] text-muted-foreground tabular-nums">Step {done + 1} of {order.route.length}</span>
+            <span className="text-[0.8125rem] text-muted-foreground tabular-nums">
+              {order.stage === 'APPROVAL' ? `${done} of ${order.route.length} steps done` : `Step ${done + 1} of ${order.route.length}`}
+            </span>
           )}
         </p>
         <StepPips order={order} />
@@ -211,7 +213,7 @@ function CustomerOrderPage({ group }: { group: CustomerOrderView }) {
 
       {/* ADR-43: approve each item's design here, without opening the items one by one. */}
       {group.items.filter((o) => o.status === 'ACTIVE' && o.stage === 'APPROVAL' && o.operation).map((o) => (
-        <ApprovalPanel key={o.id} order={o} stepName={o.operation!.name} mode="customer"
+        <ApprovalPanel key={o.id} order={{ id: o.id, code: o.code, version: o.version }} stepName={o.operation!.name} mode="customer"
           item={`Item ${o.customerOrder?.item ?? ''} · ${o.product} × ${o.quantity}`} />
       ))}
 
