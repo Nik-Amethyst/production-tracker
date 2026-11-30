@@ -40,7 +40,10 @@ COPY --from=build --chown=node:node /app/drizzle ./drizzle
 
 RUN mkdir -p /data && chown node:node /data
 VOLUME /data
-USER node
+# Starts as root only to give /data to `node` (a hosted volume arrives root-owned), then runs the
+# app as `node`; see docker-entrypoint.sh.
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+ENTRYPOINT ["docker-entrypoint.sh"]
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

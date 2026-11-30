@@ -1,0 +1,36 @@
+# Fly.io: one machine with the SQLite database on a volume (ADR-2, ADR-9). Interview demo.
+app = "production-tracker-d979"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  # Keep what reviewers change between restarts; Reset demo data (admin) starts over.
+  SEED_MODE = "if-empty"
+  COOKIE_SECURE = "true"
+  APP_URL = "https://production-tracker-d979.fly.dev"
+
+[mounts]
+  source = "tracker_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  # Always on: a reviewer never waits for a cold start. One machine only: SQLite has one writer.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/api/health"
+
+[[vm]]
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 1

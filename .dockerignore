@@ -7,3 +7,7 @@ test-results
 playwright-report
 *.pdf
 docs
+# Local secrets and private notes never go into an image (Google client secret, ADR-44).
+.env*
+interview-prep.md
+playwright
