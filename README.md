@@ -65,7 +65,7 @@ More screens: [production board](docs/screenshots/board.png) ·
   receipts and setup; **Operator** runs production steps; **QA** runs inspection steps and holds
   lots. Controls a role cannot use are hidden. The sign-in page has one-click demo accounts.
 - **Security.** Reviewed against the OWASP Top 10:2025 ([docs/SECURITY.md](docs/SECURITY.md)):
-  nonce Content Security Policy and security headers, sign-in throttling, a security log on the
+  nonce Content Security Policy and security headers, a security log on the
   Users page, change your own password, and a test that every server action checks the role.
 - **Production board, orders list, dashboard and stock pages** as before: capacity per station,
   rework loops, planned vs actual consumption, late and at-risk orders.
@@ -105,8 +105,8 @@ one to sign in with a click, or type it (password `demo` for each):
 
 Everyone can view every page. Your name is recorded on everything you change. Next to your name
 in the sidebar: the key button changes your password (at least 8 characters; your other browsers
-are signed out), and **Sign out**. A session lasts 12 hours. Five wrong passwords for one username
-within 15 minutes lock that username until the 15 minutes are up.
+are signed out), and **Sign out**. A session lasts 12 hours. Wrong passwords never lock an account;
+each one is listed in the security log on the Users page.
 
 **Simple view.** Operators and QA open it after signing in; anyone can reach it with **Simple
 view** in the sidebar and go back with **Full view**. **Overview** shows order counts, what each

@@ -5,6 +5,7 @@ import type { Db, Tx } from '@/shared/db/client';
 export const SECURITY_EVENT_LABEL = {
   SIGN_IN: 'Signed in',
   SIGN_IN_FAILED: 'Sign-in failed',
+  /** No longer written (ADR-39 removed the lockout); kept so older log rows still read. */
   SIGN_IN_THROTTLED: 'Sign-in throttled',
   SIGN_OUT: 'Signed out',
   REFUSED: 'Refused',

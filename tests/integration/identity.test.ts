@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { createTestDb } from '../helpers/db';
 import { sessions, users } from '@/shared/db/schema';
 import {
-  changeOwnPassword, listSecurityEvents, resetThrottle, createUser, deleteUser, ensureDemoUsers, listUsers, setUserActive, signIn, signOut, updateUser, userForSession,
+  changeOwnPassword, listSecurityEvents, createUser, deleteUser, ensureDemoUsers, listUsers, setUserActive, signIn, signOut, updateUser, userForSession,
 } from '@/modules/identity';
 import type { Db } from '@/shared/db/client';
 
@@ -14,7 +14,6 @@ const idOf = (username: string) => db.select().from(users).where(eq(users.userna
 const login = (username: string, password = 'demo') => signIn(db, { username, password }, now);
 
 beforeEach(() => {
-  resetThrottle();
   db = createTestDb();
   ensureDemoUsers(db, now);
 });
@@ -141,26 +140,11 @@ describe('an admin acting on themselves', () => {
   });
 });
 
-describe('sign-in throttle', () => {
-  it('refuses a username after five failures in 15 minutes, even with the right password', () => {
-    for (let i = 0; i < 5; i++) expect(login('planner', 'wrong').ok).toBe(false);
-    expect(login('planner')).toMatchObject({ ok: false, error: { message: 'Too many failed sign-ins. Try again in 15 minutes.' } });
-    expect(signIn(db, { username: 'planner', password: 'demo' }, later(14.9 / 60))).toMatchObject({ ok: false });
-    expect(signIn(db, { username: 'planner', password: 'demo' }, later(15.1 / 60)).ok).toBe(true);
-  });
-
-  it('counts unknown usernames too, and a success clears the count', () => {
-    for (let i = 0; i < 5; i++) login('ghost', 'x');
-    expect(login('ghost', 'x')).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
-    for (let i = 0; i < 4; i++) login('qa', 'wrong');
-    expect(login('qa').ok).toBe(true);
-    expect(login('qa', 'wrong').ok).toBe(false);
-    expect(login('qa').ok).toBe(true);
-  });
-
-  it('only counts failures for that username', () => {
-    for (let i = 0; i < 5; i++) login('planner', 'wrong');
-    expect(login('admin').ok).toBe(true);
+describe('no sign-in lockout (ADR-39)', () => {
+  it('signs in with the right password after any number of failures, and logs each failure', () => {
+    for (let i = 0; i < 10; i++) expect(login('planner', 'wrong').ok).toBe(false);
+    expect(login('planner').ok).toBe(true);
+    expect(listSecurityEvents(db).filter((e) => e.type === 'SIGN_IN_FAILED' && e.actor === 'planner')).toHaveLength(10);
   });
 });
 
@@ -176,7 +160,7 @@ describe('security log', () => {
   const log = () => listSecurityEvents(db).map((e) => [e.type, e.actor, e.target, e.detail]).reverse();
   const by = (u: string) => ({ id: idOf(u), username: u });
 
-  it('records sign-ins, failures with their reason, throttling and sign-out, never the password', () => {
+  it('records sign-ins, failures with their reason and sign-out, never the password', () => {
     const r = login('admin');
     login('admin', 'hunter2-secret');
     login('nobody');
@@ -195,7 +179,7 @@ describe('security log', () => {
       ['SIGN_OUT', 'admin', null, ''],
     ]);
     login('planner');
-    expect(log().at(-1)).toEqual(['SIGN_IN_THROTTLED', 'planner', null, '']);
+    expect(log().at(-1)).toEqual(['SIGN_IN', 'planner', null, '']);
     expect(JSON.stringify(listSecurityEvents(db))).not.toContain('hunter2');
   });
 
@@ -241,14 +225,14 @@ describe('changing your own password', () => {
     expect(listSecurityEvents(db).some((e) => e.type === 'PASSWORD_CHANGED' && e.actor === 'qa')).toBe(true);
   });
 
-  it('counts wrong current passwords towards the throttle', () => {
+  it('a wrong current password is refused and logged, without locking the account', () => {
     const s = login('planner');
     if (!s.ok) throw new Error();
-    for (let i = 0; i < 5; i++) {
-      changeOwnPassword(db, { userId: idOf('planner'), currentToken: s.value.token, current: 'x', next: 'long-enough' }, now);
+    for (let i = 0; i < 6; i++) {
+      expect(changeOwnPassword(db, { userId: idOf('planner'), currentToken: s.value.token, current: 'x', next: 'long-enough' }, now))
+        .toMatchObject({ ok: false, error: { field: 'current' } });
     }
-    expect(changeOwnPassword(db, { userId: idOf('planner'), currentToken: s.value.token, current: 'demo', next: 'long-enough' }, now))
-      .toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
-    expect(login('planner')).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+    expect(changeOwnPassword(db, { userId: idOf('planner'), currentToken: s.value.token, current: 'demo', next: 'long-enough' }, now).ok).toBe(true);
   });
+
 });

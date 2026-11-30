@@ -10,7 +10,7 @@ import {
   createConversion, getResourceByCode, holdLot, listConversions, listUoms, receive, updateConversion, updateResource, updateUom,
 } from '@/modules/inventory';
 import { listLabour, listRoles, updateLabourer, updateRole } from '@/modules/workforce';
-import { ensureDemoUsers, listUsers, resetThrottle, updateUser } from '@/modules/identity';
+import { ensureDemoUsers, listUsers, updateUser } from '@/modules/identity';
 import type { StationCode } from '@/seed/data';
 
 /**
@@ -89,7 +89,6 @@ describe('two people edit the same record', () => {
   });
 
   it('user: two admins change the same user; the second is told, the first change stands', () => {
-    resetThrottle();
     ensureDemoUsers(db, now);
     const qa = listUsers(db).find((u) => u.username === 'qa')!;
     expect(updateUser(db, { id: qa.id, name: 'Somchai', role: 'PLANNER', version: qa.version }).ok).toBe(true);
@@ -125,7 +124,6 @@ describe('sign-in racing a password change in another process', () => {
       return { ...real, verifyPassword: (p: string, h: string) => { const ok = real.verifyPassword(p, h); during?.(); return ok; } };
     });
     const identity = await import('@/modules/identity');
-    identity.resetThrottle();
     identity.ensureDemoUsers(db, now);
     during = () => {
       db.update(users).set({ passwordHash: 'scrypt$00$00' }).where(eq(users.username, 'planner')).run();

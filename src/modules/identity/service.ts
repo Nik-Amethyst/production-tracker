@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { securityEvents, sessions, users } from './schema';
 import { hashPassword, verifyPassword } from './password';
 import { ROLES, type Role } from './permissions';
-import { clearFailures, lockedFor, recordFailure } from './throttle';
 import { logSecurityEvent, type By } from './audit';
 import { err, ok, type Result } from '@/shared/result';
 import { runCommand } from '@/shared/db/command';
@@ -63,7 +62,7 @@ let dummyHash: string | undefined;
 /**
  * Check the password and open a session. A missing user, a deactivated one and a wrong password
  * all get the same message and take the same work (one scrypt), so neither the answer nor its
- * timing reveals which usernames exist. Repeated failures for a username are throttled.
+ * timing reveals which usernames exist. There is no lockout (ADR-39): failures are logged only.
  */
 export function signIn(
   db: Db, input: { username: unknown; password: unknown }, now: Date,
@@ -71,23 +70,16 @@ export function signIn(
   const username = typeof input.username === 'string' ? input.username.trim().toLowerCase() : '';
   const password = typeof input.password === 'string' ? input.password : '';
   if (!username || !password) return err('INVALID_INPUT', 'Enter your username and password.');
-  const wait = lockedFor(username, now);
   // Usernames are logged as typed (capped): never the password.
   const typed = username.slice(0, 32);
-  if (wait > 0) {
-    logSecurityEvent(db, { type: 'SIGN_IN_THROTTLED', actor: typed }, now);
-    return err('FORBIDDEN', `Too many failed sign-ins. Try again in ${wait} minute${wait === 1 ? '' : 's'}.`);
-  }
   const u = db.select().from(users).where(eq(users.username, username)).get();
   const matches = verifyPassword(password, u?.passwordHash ?? (dummyHash ??= hashPassword(randomBytes(16).toString('hex'))));
   if (!u || !matches || !u.active) {
-    recordFailure(username, now);
     // The reason is for the admin's log only; the form gives one message for all three.
     const reason = !u ? 'unknown username' : !matches ? 'wrong password' : 'deactivated user';
     logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: typed, detail: reason }, now);
     return err('INVALID_INPUT', WRONG);
   }
-  clearFailures(username);
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(now.getTime() + SESSION_HOURS * 3_600_000);
   const opened = db.transaction((tx) => {
@@ -250,18 +242,15 @@ export function deleteUser(db: Db, id: number, by?: By, now = new Date()): Resul
 
 /**
  * A user changes their own password (OWASP A07): the current one must match, the new one meets the
- * length rule, and every other session of theirs ends; the one they are using stays. Wrong current
- * passwords count towards the sign-in throttle, so this is no back door for guessing.
+ * length rule, and every other session of theirs ends; the one they are using stays. A wrong
+ * current password is logged like a failed sign-in.
  */
 export function changeOwnPassword(
   db: Db, input: { userId: number; currentToken: string; current: unknown; next: unknown }, now: Date,
 ): Result<void> {
   const u = db.select().from(users).where(eq(users.id, input.userId)).get();
   if (!u || !u.active) return err('NOT_FOUND', 'User not found');
-  const wait = lockedFor(u.username, now);
-  if (wait > 0) return err('FORBIDDEN', `Too many failed attempts. Try again in ${wait} minute${wait === 1 ? '' : 's'}.`);
   if (typeof input.current !== 'string' || !verifyPassword(input.current, u.passwordHash)) {
-    recordFailure(u.username, now);
     logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: u.username, detail: 'wrong current password on password change' }, now);
     return err('INVALID_INPUT', 'Current password is wrong.', 'current');
   }

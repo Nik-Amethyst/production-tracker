@@ -4,5 +4,4 @@ export {
   addCustomerAccount, changeOwnPassword, DEMO_CUSTOMER, DEMO_PASSWORD, DEMO_USERS, ensureDemoCustomer, resetCustomerAccounts, MIN_PASSWORD, SESSION_HOURS, createUser, deleteUser, ensureDemoUsers, listUsers, setUserActive,
   signIn, signOut, updateUser, userForSession, type SessionUser, type UserView,
 } from './service';
-export { MAX_FAILURES, WINDOW_MS, resetThrottle } from './throttle';
 export { SECURITY_EVENT_LABEL, listSecurityEvents, logSecurityEvent, type By, type SecurityEvent, type SecurityEventType } from './audit';

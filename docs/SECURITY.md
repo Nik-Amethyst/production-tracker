@@ -72,7 +72,7 @@ closed.
 | Check | In the app | Evidence |
 |---|---|---|
 | Business rules on the server | State machine, capacity, stock and the last-admin rule live in module commands, in one transaction with a version check | `src/modules/production`, `identity` |
-| Abuse of sign-in | **Added:** throttle, see A07 | |
+| Abuse of sign-in | **Removed at the user's request (ADR-39):** no lockout; failures are logged, see A07 | |
 | Self-lockout | An admin cannot demote or deactivate themselves; the last active admin cannot be removed | `tests/integration/identity.test.ts` |
 | Separation of duties | QA, not operators, decides inspections and holds lots | ADR-30 |
 
@@ -80,7 +80,7 @@ closed.
 
 | Check | In the app | Evidence |
 |---|---|---|
-| Brute force | **Added:** 5 failed sign-ins for a username in 15 minutes lock it for the rest of the window, including through the change-password form | `src/modules/identity/throttle.ts`; identity tests |
+| Brute force | **Open gap (ADR-39):** the 5-failures/15-minutes lockout was removed at the user's request; each failure is still in the security log. Every attempt still costs one scrypt | `service.ts` (`signIn`); identity tests |
 | Username enumeration | One message for unknown user, wrong password and deactivated user. **Fixed in review:** an unknown username skipped scrypt, so timing told them apart; it now verifies against a dummy hash | `service.ts` (`signIn`) |
 | Password policy | **Raised in review:** 8 characters minimum for new and changed passwords (the seeded demo accounts keep `demo`) | `MIN_PASSWORD` |
 | Change password | **Added:** needs the current password; ends the user's other sessions | `changeOwnPassword`; `users.spec.ts` |
@@ -99,7 +99,7 @@ closed.
 
 | Check | In the app | Evidence |
 |---|---|---|
-| Security events recorded | **Added:** `security_events`: sign-in, failed sign-in (with the reason), throttled, sign-out, refused action (with the permission), user created, changed, deactivated, reactivated, deleted, password changed | `src/modules/identity/audit.ts`; identity tests |
+| Security events recorded | **Added:** `security_events`: sign-in, failed sign-in (with the reason), sign-out, refused action (with the permission), user created, changed, deactivated, reactivated, deleted, password changed | `src/modules/identity/audit.ts`; identity tests |
 | Visible to someone | Users page → *Security log*, latest 50 | `users.spec.ts` |
 | Machine-readable | Each event is also one `[security] {json}` line on stdout (warn level for failures and refusals) for a log shipper to alert on | `audit.ts` |
 | No secrets in logs | Passwords are never logged; a test checks a wrong password does not appear | identity tests |
@@ -117,7 +117,7 @@ closed.
 
 - **Single sign-on** through the company's identity provider, with multi-factor authentication.
 - **Sign-up approval or invites, a CAPTCHA and email verification** for customer accounts: sign-up is open and instant in the prototype (ADR-38), so anyone can create a customer and place orders.
-- **Per-IP rate limits** at the proxy (sign-up has none in the app), and a shared throttle store if the app ever runs as more than one instance.
+- **Sign-in and sign-up rate limits** per IP at the proxy and per username in the app (the in-app lockout was removed, ADR-39).
 - **21 CFR Part 11 electronic signatures**: re-enter the password to sign a QA release, and record the meaning of the signature.
 - **Log shipping and alerting** on the `[security]` lines, with retention rules.
 - **`__Host-` cookie prefix** once the app only runs behind HTTPS.

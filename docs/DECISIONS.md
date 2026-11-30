@@ -1062,3 +1062,19 @@ KPIs at once. A customer account is tied to one customer for life.
 **When we'd revisit.** Before any real customer uses it: approval or invites, email verification,
 rate limits, several contacts per customer with their own accounts, and order requests instead of
 direct orders.
+
+## ADR-39 No sign-in lockout
+
+**Context.** ADR-31 locked a username for the rest of a 15-minute window after 5 failed sign-ins.
+In the demo that locked the admin out ("Too many failed sign-ins. Try again in 14 minutes"), and
+the user asked for it to go.
+
+**Decision.** Remove the lockout from sign-in and from the change-password form. Keep the rest of
+ADR-31's sign-in hardening: one message and one scrypt for every failure, and a security log line
+for each failed attempt with its reason.
+
+**Consequences.** Password guessing is limited only by scrypt's cost per attempt. This is an open
+OWASP A07 gap, listed in `docs/SECURITY.md`.
+
+**When we'd revisit.** Before any deployment outside a demo: rate limits at the proxy, or the
+lockout back with an admin unlock.
