@@ -6,8 +6,9 @@ is managed in the app. Each order follows the route of its product, copied onto 
 material is reserved when a step starts and actual consumption is recorded when it completes.
 Stock comes in only through posted purchase receipts. Every order change and stock movement is an
 append-only record (who, what, when). A dashboard shows KPIs, work in progress per station, late
-and at-risk orders, low stock and recent activity. This is a prototype backed by a local SQLite
-file.
+and at-risk orders, low stock and recent activity. A **simple view** at `/work` gives people on the
+line just the four everyday tasks on a phone-sized screen. This is a prototype backed by a local
+SQLite file.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
@@ -83,6 +84,7 @@ More screens: [production board](docs/screenshots/board.png) ·
 | Setup | Stations | `/setup/stations` (`/workflow` redirects here) |
 | Setup | Units and conversions | `/setup/units` |
 | Admin | Users | `/users` |
+| Simple view | Overview, Steps, Orders, order | `/work`, `/work/steps` (`?step=CODE`), `/work/orders`, `/work/orders/[code]` |
 | | Sign in | `/login` |
 
 ## User manual
@@ -101,6 +103,13 @@ Everyone can view every page. Your name is recorded on everything you change. Ne
 in the sidebar: the key button changes your password (at least 8 characters; your other browsers
 are signed out), and **Sign out**. A session lasts 12 hours. Five wrong passwords for one username
 within 15 minutes lock that username until the 15 minutes are up.
+
+**Simple view.** Operators and QA open it after signing in; anyone can reach it with **Simple
+view** in the sidebar and go back with **Full view**. **Overview** shows order counts, what each
+step is doing, materials left and used today, machines running and who is working. **Steps** lists
+the orders at each step (tap a step to see only it) with **Start** and **Complete**. **Orders**
+searches all orders by status; an order shows where it is, its next action, progress and what it
+has used against plan. **New order** sits in the top bar for roles that may create orders.
 
 **Manage users** (admin). **Users** in the sidebar: **New user** with a username, name, role and
 password; **Edit** to change the name, role or password (blank keeps it). Changing someone's role

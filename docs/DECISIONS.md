@@ -989,3 +989,36 @@ that creates an order names a customer.
 
 **When we'd revisit.** UDI (GS1 device identifier plus production identifiers) on labels, customer
 addresses for shipping, or several deliveries per order.
+
+## ADR-37 A simple user app beside the full app
+
+**Context.** The app grew into 14 pages of setup, receipts, lots, trace and users: what a planner
+or admin needs, but more than someone on the line does. The brief names four things a user must
+be able to do. The user asked for a user interface built around those, separate from the admin
+interface (design: `docs/superpowers/specs/2026-11-30-user-interface-design.md`).
+
+**Decision.**
+- **A second route group, `(work)`, at `/work`**, with its own layout: a top bar with three tabs
+  (Overview, Steps, Orders), **New order** for roles that may create orders, the signed-in user and
+  a **Full view** link. Phone first: 44 px touch targets, one column, nothing scrolls sideways.
+- **One screen per task in the brief.** Overview: order counts, each step's working/limit and
+  waiting, materials available and used today, machines running and machine time today, who is
+  working on which order. Steps: every station (or one, `?step=CODE`) with the same cards, Start
+  and Complete as the board. Orders: search and status tabs. Order: where it is and the one action
+  it needs, progress, used vs plan with what the current step will use, and its history.
+- **No second copy of the rules.** Every button opens the existing Start/Complete/New order
+  dialogs and calls the existing server actions, so roles, capacity, machines, expiry, version
+  locks and history are identical in both apps. The board card only gained an `href` prop.
+- **Each role lands on its app.** After sign-in with no `?next=`, Operator and QA open `/work`,
+  Admin and Planner the full app (`homeFor` in `src/lib/home.ts`). An explicit `?next=` still
+  wins. Both apps link to each other.
+
+**Alternatives.** A separate Next.js app (a second auth, build and deploy for no gain). Responsive
+role-based variants of the existing pages (every page would carry two layouts). A customer portal
+or a single-station kiosk (offered; the user chose the simple app).
+
+**Consequences.** Two layouts to keep in step: a new action must be offered in both where it
+belongs. Setup, receipts, lots, trace and users stay in the full app only.
+
+**When we'd revisit.** A kiosk mode pinned to one station, offline use on the shop floor, or
+barcode scanning of order and lot labels.

@@ -37,7 +37,7 @@ Consumption records its lot, oldest first. Rationale: `docs/DECISIONS.md`.
    In a product, **Edit definition** to build its route and BOM, then Save definition.
 2. **Receipts**: **New receipt**, add lines (material, quantity, unit, lot), Save, **Post receipt**.
 3. **New order**: pick a product, enter case ref, quantity, priority and due date.
-4. **Board**: **Start** a card (pick person and machine), **Complete** with actuals; at inspection
+4. **Board** (or the phone-first **Simple view**, `/work`): **Start** a card (pick person and machine), **Complete** with actuals; at inspection
    **Pass**, or **Fail** with a reason and a rework operation.
 5. **Stock**, **Lots**: on hand, reserved, available, ledger, orders per lot.
 6. **Dashboard** and **Orders**: KPIs, late and at-risk orders, and each order's timeline, product
@@ -50,6 +50,6 @@ Consumption records its lot, oldest first. Rationale: `docs/DECISIONS.md`.
 - **Run with Docker:** `docker compose up --build`, then open http://localhost:3000.
 - **Run with Node 20:** `npm ci && npm run dev`, then open http://localhost:3000 (it migrates and
   seeds itself; no environment variables needed).
-- **Tests:** 486 Vitest unit and integration tests and 123 Playwright end-to-end tests, all
+- **Tests:** 487 Vitest unit and integration tests and 133 Playwright end-to-end tests, all
   passing; ESLint and `tsc`. Reviews: `docs/SECURITY.md`, `docs/CONCURRENCY.md`.
 - **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app _[to be added]_.

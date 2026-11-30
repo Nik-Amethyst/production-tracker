@@ -161,6 +161,10 @@ ADR-19 to ADR-24 record them).
 - **Customers round.** Two questions (numbers automatic or typed; customer required or optional),
   then built unattended. The AI's calls (number format, metal implants by serial, the customer
   fixed once the order exists, fictional seed customers) are in ADR-36.
+- **User interface round.** One question (what "user interface" means: simple app, station
+  screen, customer portal or restyle; the human chose the simple app), a short design the human
+  approved, then built unattended. The AI's calls (Operator and QA land on it, no new rules, the
+  card reused through an `href` prop) are in ADR-37.
 - **Concurrency checked by one machine.** The race test runs 4 processes on one laptop; it proves
   the design refuses collisions cleanly, not how the app behaves under real multi-site load
   (`docs/CONCURRENCY.md`).
