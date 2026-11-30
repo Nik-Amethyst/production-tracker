@@ -29,10 +29,12 @@ export type OrderCardProps = {
   /** Column state, for the Start button. */
   atCapacity: boolean;
   inProgressCount: number;
+  /** Where the order code links: the full app's order page unless the simple app passes its own. */
+  href?: string;
 };
 
 /** One order on the board: who it is, how urgent, and the one thing to do next. */
-export function OrderCardView({ order, resources, labour, machines, atCapacity, inProgressCount }: OrderCardProps) {
+export function OrderCardView({ order, resources, labour, machines, atCapacity, inProgressCount, href }: OrderCardProps) {
   const step = order.operation;
   const mayAct = useCan(step?.isInspection ? 'inspection.decide' : 'steps.run');
   if (!step) return null;
@@ -48,7 +50,7 @@ export function OrderCardView({ order, resources, labour, machines, atCapacity, 
     >
       <div className="flex items-start justify-between gap-2">
         <Link
-          href={`/orders/${order.code}`}
+          href={href ?? `/orders/${order.code}`}
           className="rounded-sm font-medium tabular-nums underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
         >
           {order.code}

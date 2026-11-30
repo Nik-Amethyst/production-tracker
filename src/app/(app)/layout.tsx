@@ -1,5 +1,6 @@
 import { listCustomers } from '@/modules/customers';
 import Link from 'next/link';
+import { Smartphone } from 'lucide-react';
 import { getDb } from '@/shared/db/client';
 import { formatDateTime } from '@/shared/format';
 import { getSeededAt } from '@/seed/seed';
@@ -44,6 +45,12 @@ export default async function AppLayout({ children }: Readonly<{ children: React
           </div>
 
           <AppNav admin={can(user.role, 'users.manage')} />
+
+          <Link href="/work"
+            className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30">
+            <Smartphone aria-hidden className="size-4 shrink-0" />
+            Simple view
+          </Link>
 
           <div className="flex items-center justify-between gap-2 border-t border-sidebar-border pt-3 md:mt-auto md:flex-col md:items-stretch md:gap-3">
             <UserMenu user={user} className="md:w-full" />

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { DEMO_PASSWORD, DEMO_USERS, ROLE_LABEL } from '@/modules/identity';
 import { currentUser } from '@/lib/session';
 import { safeNext } from '@/lib/safe-next';
+import { homeFor } from '@/lib/home';
 import { BrandMark } from '@/components/brand-mark';
 import { LoginForm } from '@/components/login-form';
 
@@ -10,7 +11,8 @@ export const metadata: Metadata = { title: 'Sign in' };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const next = safeNext((await searchParams).next);
-  if (await currentUser()) redirect(next);
+  const user = await currentUser();
+  if (user) redirect(next === '/' ? homeFor(user.role) : next);
   const demo = DEMO_USERS.map((u) => ({ username: u.username, name: u.name, role: ROLE_LABEL[u.role] }));
   return (
     <main className="grid min-h-dvh place-items-center bg-sidebar px-4 py-10">

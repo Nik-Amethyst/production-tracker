@@ -21,7 +21,8 @@ export function LoginForm({ next, demo, demoPassword }: { next: string; demo: De
     startTransition(async () => {
       const r = await signInAction(username, password);
       if (r.ok) {
-        router.replace(next);
+        // No ?next= (next is "/"): open the app for this role (the simple app for operators and QA).
+        router.replace(next === '/' && r.home ? r.home : next);
         router.refresh();
         return;
       }

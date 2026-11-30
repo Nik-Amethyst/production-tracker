@@ -9,6 +9,7 @@ const PAGES = [
   '/receipts', '/receipts/new', '/receipts/PR-0003', '/receipts/PR-0001',
   '/setup/units', '/setup/materials', '/setup/machines', '/setup/labour', '/setup/stations', '/setup/customers', '/trace',
   '/setup/products', '/setup/products/CRANIAL', '/setup/products/CRANIAL/edit', '/users',
+  '/work', '/work/steps', '/work/orders', '/work/orders/ORD-0007', '/work/orders/ORD-0001',
 ];
 
 /** Serious and critical axe violations on the current page, one line each. */
