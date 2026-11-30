@@ -140,7 +140,7 @@ ADR-19 to ADR-24 record them).
   image on every push, starts it and checks `/api/health`; its first run passed.
 - **Not yet hosted.** The hosted deploy waits on the account owner's approval.
 - **Sign-in is basic.** Username and password with server-checked roles (ADR-30) and a per-username
-  throttle (ADR-31), but no SSO, multi-factor sign-in, per-IP limits or Part 11 electronic
+  throttle (ADR-31; removed at the user's request, ADR-39), but no SSO, multi-factor sign-in, per-IP limits or Part 11 electronic
   signatures. The OWASP review (`docs/SECURITY.md`) was done by the same AI that wrote the code,
   not by an independent tester.
 - **Single instance.** SQLite in one container; no horizontal scaling (ADR-2).
