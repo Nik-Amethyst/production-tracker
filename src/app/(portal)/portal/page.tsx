@@ -3,13 +3,17 @@ import { CircleAlert, Clock } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { getDb } from '@/shared/db/client';
 import { getBoard, listOrders } from '@/modules/production';
+import { caseLabel, portalOrders, itemsText, type PortalOrder } from '@/lib/portal-orders';
+import { healthRank } from '@/lib/order-health';
+import { HealthBadge } from '@/components/portal/health-badge';
+import { StepPips, whereText } from '@/components/portal/item-progress';
 import { recentActivity } from '@/modules/traceability';
 import { activityRows } from '@/lib/order-history';
 import { requireCustomer } from '@/lib/session';
 import { PageHeader } from '@/components/page-header';
 import { KpiTile } from '@/components/kpi-tile';
 import { WipChart, type WipRow } from '@/components/wip-chart';
-import { formatDateTime, formatDayMonth } from '@/shared/format';
+import { formatDate, formatDateTime, formatDayMonth } from '@/shared/format';
 import { cn } from '@/lib/utils';
 
 export const metadata = { title: 'Dashboard' };
@@ -17,9 +21,9 @@ export const metadata = { title: 'Dashboard' };
 const ACTIVITY_ROWS = 10;
 
 /**
- * The customer's dashboard (ADR-40): the first app's dashboard for one organisation's orders —
- * key figures, their orders at each step, what needs attention and recent activity. Staff names,
- * station limits and stock are not shown (ADR-38).
+ * The customer's dashboard (ADR-40, ADR-42): key figures, then each active order as a card that
+ * answers "is it on time, and where is it?", their orders at each step, what needs attention and
+ * recent activity. Staff names, station limits and stock are not shown (ADR-38).
  */
 export default async function PortalDashboardPage() {
   const user = await requireCustomer();
@@ -27,14 +31,17 @@ export default async function PortalDashboardPage() {
   const now = new Date();
   const mine = listOrders(db, {}, now).filter((o) => o.customer?.id === user.customerId);
   const active = mine.filter((o) => o.status === 'ACTIVE');
-  const codes = new Set(mine.map((o) => o.code));
+  const byCode = new Map(mine.map((o) => [o.code, o]));
+  const open = portalOrders(db, user.customerId, now, { status: 'ACTIVE' })
+    .sort((a, b) => healthRank(a.health) - healthRank(b.health) || a.dueDate.localeCompare(b.dueDate));
 
-  // Every step, with only this customer's orders; no station limit (that is the factory's business).
+  // The steps holding this customer's orders; no station limit (that is the factory's business).
+  // Every step, empty ones too, is on the Production board.
   const wip: WipRow[] = getBoard(db, now).map((c) => ({
     stepId: c.step.id, stepName: c.step.name, capacity: null, isBottleneck: false,
     waiting: active.filter((o) => o.stepId === c.step.id && o.stage === 'WAITING').length,
     inProgress: active.filter((o) => o.stepId === c.step.id && o.stage === 'IN_PROGRESS').length,
-  }));
+  })).filter((r) => r.waiting + r.inProgress > 0);
 
   const byDue = (a: { dueDate: string }, b: { dueDate: string }) => a.dueDate.localeCompare(b.dueDate);
   const attention = [
@@ -49,7 +56,7 @@ export default async function PortalDashboardPage() {
   ];
 
   // The recent events of this customer's orders only, without who did them.
-  const events = recentActivity(db, 2000).filter((e) => codes.has(e.orderCode));
+  const events = recentActivity(db, 2000).filter((e) => byCode.has(e.orderCode));
   const activity = activityRows(events, ACTIVITY_ROWS, { omitWorker: true })
     .map((r) => (r.text === 'Created while short of material' ? { ...r, text: 'Created' } : r));
 
@@ -64,13 +71,28 @@ export default async function PortalDashboardPage() {
         <li><KpiTile label="At risk" value={active.filter((o) => o.atRisk).length} hint="May finish after it is needed" href="/portal/orders?atRisk=1" tone="risk" /></li>
       </ul>
 
+      <section aria-labelledby="open-title" className="mb-6">
+        <h2 id="open-title" className="mb-3 text-base font-semibold">Your active orders</h2>
+        {open.length === 0 ? (
+          <p className="rounded-lg border border-border bg-card p-4 text-muted-foreground">
+            No orders in production. <Link href="/portal/orders/new" className="font-medium text-primary underline-offset-3 hover:underline">Place an order</Link>.
+          </p>
+        ) : (
+          <ul aria-label="Your active orders" className="grid gap-3 md:grid-cols-2">
+            {open.map((o) => <li key={o.code}><OrderTile order={o} /></li>)}
+          </ul>
+        )}
+      </section>
+
       <div className="grid gap-4 lg:grid-cols-5">
-        <Panel id="wip" title="Your orders by step" className="lg:col-span-3" description="Your active orders at each step, waiting or in progress.">
-          {active.length === 0 ? (
-            <p className="text-muted-foreground">
-              No orders in production. <Link href="/portal/orders/new" className="font-medium text-primary underline-offset-3 hover:underline">Place an order</Link>.
-            </p>
+        <Panel id="wip" title="Your orders by step" className="lg:col-span-3"
+          description="Your active orders at the steps they are at, waiting or in progress.">
+          {wip.length === 0 ? (
+            <p className="text-muted-foreground">None of your orders is at a step right now.</p>
           ) : <WipChart rows={wip} showCapacity={false} />}
+          <Link href="/portal/board" className="mt-3 inline-block text-[0.8125rem] font-medium text-primary underline-offset-3 hover:underline">
+            See every step on the production board
+          </Link>
         </Panel>
 
         <Panel id="attention" title="Needs attention" className="lg:col-span-2">
@@ -103,6 +125,11 @@ export default async function PortalDashboardPage() {
                       {r.orderCode}
                     </Link>
                     <span className="text-muted-foreground"> · </span>{r.text}
+                    {byCode.has(r.orderCode) && (
+                      <span className="block text-[0.8125rem] text-muted-foreground">
+                        {itemsText([byCode.get(r.orderCode)!])}{byCode.get(r.orderCode)!.caseRef.trim() && ` · ${caseLabel(byCode.get(r.orderCode)!.caseRef)}`}
+                      </span>
+                    )}
                   </span>
                   <time dateTime={r.at} className="text-[0.8125rem] text-muted-foreground tabular-nums">{formatDateTime(r.at)}</time>
                 </li>
@@ -112,6 +139,37 @@ export default async function PortalDashboardPage() {
         </Panel>
       </div>
     </>
+  );
+}
+
+/**
+ * One active order: the case (or what was ordered) first, since that is how a clinic knows it,
+ * then on-time status, needed-by date and where each item is.
+ */
+function OrderTile({ order: o }: { order: PortalOrder }) {
+  const title = o.caseRef.trim() ? caseLabel(o.caseRef) : itemsText(o.items);
+  return (
+    <Link href={`/portal/orders/${encodeURIComponent(o.code)}`}
+      className="grid h-full gap-3 rounded-lg border border-border bg-card p-4 outline-none hover:border-foreground/30 focus-visible:ring-3 focus-visible:ring-ring/30">
+      <span className="flex items-start justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block truncate font-semibold">{title}</span>
+          <span className="block text-[0.8125rem] text-muted-foreground tabular-nums">
+            {o.code} · Needed by <time dateTime={o.dueDate}>{formatDate(o.dueDate)}</time>
+          </span>
+        </span>
+        <HealthBadge health={o.health} className="shrink-0" />
+      </span>
+      <ul className="grid gap-2.5">
+        {o.items.map((i) => (
+          <li key={i.id} className="grid gap-1">
+            <span className="text-sm">{i.product} <span className="text-muted-foreground">× {i.quantity}</span></span>
+            <StepPips order={i} />
+            <span className="text-[0.8125rem] text-muted-foreground">{whereText(i)}</span>
+          </li>
+        ))}
+      </ul>
+    </Link>
   );
 }
 

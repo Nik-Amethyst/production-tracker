@@ -169,6 +169,11 @@ ADR-19 to ADR-24 record them).
   approved); the human answered "do like in the pdf", so the AI mapped the brief's four abilities
   onto one customer's orders and chose open sign-up itself. Those calls, and the security gap they
   leave (no approval, no rate limit), are in ADR-38 and `docs/SECURITY.md`.
+- **Customer UX round.** The human asked for research on the best customer UX that keeps the
+  brief's functions, with no questions. The AI searched order-tracking, B2B portal and implant-case
+  portal sources, wrote the findings with sources into `docs/RESEARCH.md`, and chose what to build
+  (on-time status, order cards, cases over codes, Order again) and what not to (expected date,
+  notifications, design approval) itself; those calls are in ADR-42.
 - **Concurrency checked by one machine.** The race test runs 4 processes on one laptop; it proves
   the design refuses collisions cleanly, not how the app behaves under real multi-site load
   (`docs/CONCURRENCY.md`).

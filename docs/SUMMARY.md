@@ -50,6 +50,6 @@ Consumption records its lot, oldest first. Rationale: `docs/DECISIONS.md`.
 - **Run with Docker:** `docker compose up --build`, then open http://localhost:3000.
 - **Run with Node 20:** `npm ci && npm run dev`, then open http://localhost:3000 (it migrates and
   seeds itself; no environment variables needed).
-- **Tests:** 499 Vitest unit and integration tests and 142 Playwright end-to-end tests, all
+- **Tests:** 505 Vitest unit and integration tests and 143 Playwright end-to-end tests, all
   passing; ESLint and `tsc`. Reviews: `docs/SECURITY.md`, `docs/CONCURRENCY.md`.
 - **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app _[to be added]_.

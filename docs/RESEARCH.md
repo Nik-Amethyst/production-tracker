@@ -1,4 +1,4 @@
-# Research note: material traceability for implant production
+# Research notes: traceability for implant production, and the customer's view
 
 Why the app tracks lots the way it does (ADR-26), and what a production system for implants
 would still need. This note is a short desk review, not legal or regulatory advice.
@@ -122,3 +122,35 @@ the role enough on their line?
   https://meddeviceguide.com/blog/training-management-medical-devices-guide
 - Siemens, electronic device history records (training and equipment checks at the step):
   https://www.siemens.com/en-us/technology/electronic-device-history-records-edhr/
+
+## The customer's view (added 30 Nov)
+
+What customers of an order-tracking or case portal look for first, and what the portal does
+about it (ADR-42).
+
+| Finding | Source | In the portal |
+|---|---|---|
+| Tracking open orders is the most important self-service feature; the key details are status, expected date and the stages so far, on the site itself | Baymard, order tracking and accounts research | On-time status on every order; step bar and "step x of n" on dashboard cards and order pages |
+| Show the status up top | Baymard, user testing | Status badge next to the order code; "where it is" opens the order page |
+| Implant portals track per case through stages, from case creation to shipment, with live updates | Stryker iD Portal, restor3d, MedCAD | Cards titled by case reference; each item's stage |
+| Surgeon approval of the design comes before manufacture | Patent literature on patient-specific implants; Paragon 28 SMART28 | Not built: a process change to agree with the client |
+| Easy reordering of a whole order or chosen items | B2B portal guidance (BigCommerce, Shopify, Salesforce) | *Order again* prefills New order |
+| Notifications for actions and delays; requested vs promised vs projected dates | B2B guidance; Oracle order management; Xometry milestones | Not built: no messaging, and no duration model to project a date |
+
+Most sources are vendor pages and guidance, not usability studies, so they are directional. The
+Baymard findings are from moderated testing, but the detailed guidelines are behind its paywall.
+
+### Sources
+
+- Baymard Institute, integrate tracking info: https://baymard.com/blog/integrate-tracking-info
+- Baymard, 2024 order tracking and returns benchmark: https://baymard.com/research-articles/2024-benchmark-order-tracking-and-returns
+- Baymard, accounts and self-service UX research 2026: https://baymard.com/blog/accounts-and-self-service-ux-research-2026
+- Baymard guideline 913, key order tracking details: https://baymard.com/guidelines/913-key-order-tracking-details
+- Stryker iD Portal: https://cmf.stryker.com/idportal
+- restor3d, patient-specific design process: https://www.restor3d.com/technology/patient-implant-process
+- Paragon 28, SMART28 case management portal: https://smart.paragon28.com/technology/smart28-case-management-portal/
+- MedCAD, MyMedCAD: https://www.medcad.com/mymedcad/
+- BigCommerce, B2B customer portals: https://www.bigcommerce.com/articles/b2b-ecommerce/customer-portal
+- Shopify, B2B ecommerce experience: https://www.shopify.com/enterprise/blog/b2b-ecommerce-experience
+- Xometry, improved post-order milestones: https://www.xometry.com/resources/blog/improved-order-statuses/
+- Oracle order and service management, viewing order status: https://docs.oracle.com/en/industries/communications/order-service-management/7.5/order-lifecycle-help/viewing-order-status-information.html

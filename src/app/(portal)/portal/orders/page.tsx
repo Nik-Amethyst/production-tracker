@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import { RotateCcw } from 'lucide-react';
 import { getDb } from '@/shared/db/client';
-import { listCustomerOrders, listOrders, type OrderCard, type OrderFilter } from '@/modules/production';
+import type { OrderCard, OrderFilter } from '@/modules/production';
 import { listStations } from '@/modules/catalog';
 import { requireCustomer } from '@/lib/session';
 import { PageHeader } from '@/components/page-header';
-import { StatusBadge } from '@/components/status-badge';
+import { HealthBadge } from '@/components/portal/health-badge';
+import { whereText } from '@/components/portal/item-progress';
+import { portalOrders } from '@/lib/portal-orders';
 import { ExpiryText } from '@/components/expiry-text';
 import { Badge } from '@/components/ui/badge';
 import { formatDate } from '@/shared/format';
@@ -34,16 +36,7 @@ export default async function PortalOrdersPage({ searchParams }: { searchParams:
   const atRisk = one(sp.atRisk) === '1';
   const filter: OrderFilter = { q, status, stepId: step?.id, late: late || undefined, atRisk: atRisk || undefined };
   const now = new Date();
-  const matching = listOrders(db, filter, now).filter((o) => o.customer?.id === user.customerId);
-  // One row per customer order (ADR-41) with any item that matches, then orders the factory
-  // entered for them without one (each is a single item).
-  const hit = new Set(matching.map((o) => o.customerOrder?.code).filter(Boolean));
-  const rows: Row[] = [
-    ...listCustomerOrders(db, user.customerId, now).filter((c) => hit.has(c.code)).map((c) => ({
-      code: c.code, caseRef: c.caseRef, dueDate: c.dueDate, status: c.status, items: c.items,
-    })),
-    ...matching.filter((o) => !o.customerOrder).map((o) => ({ code: o.code, caseRef: o.caseRef, dueDate: o.dueDate, status: o.status, items: [o] })),
-  ];
+  const rows = portalOrders(db, user.customerId, now, filter);
   const filtered = Object.values(filter).some((v) => v !== undefined);
 
   return (
@@ -107,8 +100,8 @@ export default async function PortalOrdersPage({ searchParams }: { searchParams:
             </thead>
             <tbody>
               {rows.map((r) => {
-                const late = r.status === 'ACTIVE' && r.items.some((o) => o.late);
-                const risk = !late && r.status === 'ACTIVE' && r.items.some((o) => o.atRisk);
+                const late = r.health === 'LATE';
+                const risk = r.health === 'AT_RISK';
                 const done = r.items.filter((o) => o.status === 'COMPLETED').length;
                 return (
                   <tr key={r.code} className="border-b border-border align-top last:border-0">
@@ -126,9 +119,8 @@ export default async function PortalOrdersPage({ searchParams }: { searchParams:
                     <td className="px-3 py-2.5">{r.caseRef.trim() || <span className="text-muted-foreground">—</span>}</td>
                     <td className={cn('px-3 py-2.5 tabular-nums', late && 'text-late', risk && 'text-risk')}>
                       <time dateTime={r.dueDate}>{formatDate(r.dueDate)}</time>
-                      {(late || risk) && <span className="ml-1.5 font-medium">{late ? 'Late' : 'At risk'}</span>}
                     </td>
-                    <td className="px-3 py-2.5"><StatusBadge status={r.status} /></td>
+                    <td className="px-3 py-2.5"><HealthBadge health={r.health} /></td>
                   </tr>
                 );
               })}
@@ -140,8 +132,6 @@ export default async function PortalOrdersPage({ searchParams }: { searchParams:
   );
 }
 
-type Row = { code: string; caseRef: string; dueDate: string; status: OrderCard['status']; items: OrderCard[] };
-
 /** One item: its product and quantity, where it is (or its serial/lot and expiry once finished). */
 function ItemLine({ order: o, showCode }: { order: OrderCard; showCode: boolean }) {
   return (
@@ -152,12 +142,10 @@ function ItemLine({ order: o, showCode }: { order: OrderCard; showCode: boolean 
         {o.reworkCount > 0 && <Badge variant="outline" className="ml-1.5 text-muted-foreground"><RotateCcw aria-hidden />Rework ×{o.reworkCount}</Badge>}
       </span>
       <span className="text-[0.8125rem] text-muted-foreground">
-        {o.status === 'ACTIVE' && o.stepName
-          ? `${o.stage === 'IN_PROGRESS' ? 'In progress at' : 'Waiting for'} ${o.stepName}`
-          : o.status === 'COMPLETED'
-            ? <>Finished{o.deviceIds.length > 0 && <> · <span className="font-mono">{o.deviceIds.join(', ')}</span></>}
-              {o.expiresOn && <> · expires <ExpiryText expiresOn={o.expiresOn} expired={o.expired} /></>}</>
-            : 'Cancelled'}
+        {o.status === 'COMPLETED'
+          ? <>Finished{o.deviceIds.length > 0 && <> · <span className="font-mono">{o.deviceIds.join(', ')}</span></>}
+            {o.expiresOn && <> · expires <ExpiryText expiresOn={o.expiresOn} expired={o.expired} /></>}</>
+          : whereText(o)}
       </span>
     </li>
   );

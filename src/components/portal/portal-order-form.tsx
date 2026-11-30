@@ -17,13 +17,16 @@ type Item = { key: number; productId: string; quantity: string };
  * The customer's order form (ADR-41): one or more items (product and quantity), plus the
  * needed-by date and case reference they share. Errors name a field, `items.<i>.<field>` for an item.
  */
-export function PortalOrderForm({ products, today, defaultDue, maxItems }: {
+export function PortalOrderForm({ products, today, defaultDue, maxItems, initialItems }: {
   products: { id: number; name: string }[]; today: string; defaultDue: string; maxItems: number;
+  /** "Order again" (ADR-42): the items to start from instead of one empty row. */
+  initialItems?: { productId: string; quantity: string }[];
 }) {
   const router = useRouter();
   const uid = useId();
-  const nextKey = useRef(1);
-  const [items, setItems] = useState<Item[]>([{ key: 0, productId: '', quantity: '1' }]);
+  const start = initialItems ?? [{ productId: '', quantity: '1' }];
+  const nextKey = useRef(start.length);
+  const [items, setItems] = useState<Item[]>(() => start.map((x, key) => ({ key, ...x })));
   const [error, setError] = useState<{ message: string; field?: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const id = (f: string) => `${uid}-${f.replace(/\./g, '-')}`;

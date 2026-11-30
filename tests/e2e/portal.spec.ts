@@ -96,6 +96,48 @@ test('one order with several items: each is made on its own, and the order track
   await expect(admin.getByTestId('customer-order')).toHaveText('Item 2 of 2 in CO-0001');
 });
 
+test('the customer sees each order as on track, late or at risk, and can order it again', async ({ page }) => {
+  await signInAs(page, 'Customer');
+  await page.goto('/portal/orders/new');
+  await page.getByLabel('Item 1 product').selectOption({ label: 'Cranial plate' });
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await page.getByLabel('Item 2 product').selectOption({ label: 'Knee cutting guide' });
+  await page.getByLabel('Item 2 quantity').fill('3');
+  await page.getByLabel('Case reference (optional)').fill('LSMC-77');
+  await page.getByRole('button', { name: 'Place order (2 items)' }).click();
+  await expect(page).toHaveURL('/portal/orders/CO-0001');
+  await expect(page.getByRole('heading', { level: 1 }).getByTestId('order-health')).toHaveText('On track');
+
+  // The dashboard leads with the order as the clinic knows it: its case, on-time status and where each item is.
+  await page.goto('/portal');
+  const tile = page.getByRole('list', { name: 'Your active orders' }).getByRole('listitem').filter({ hasText: 'Case LSMC-77' });
+  await expect(tile.getByTestId('order-health')).toHaveText('On track');
+  await expect(tile).toContainText('Waiting for Design Review · step 1 of 7');
+  await expect(tile).toContainText('Knee cutting guide × 3');
+  await expect(page.getByRole('list', { name: 'Recent activity' })).toContainText('Case LSMC-77');
+
+  await page.goto('/portal/orders');
+  const row = page.getByRole('table', { name: 'Orders' }).getByRole('row', { name: /CO-0001/ });
+  await expect(row.getByTestId('order-health')).toHaveText('On track');
+
+  // Order again: the same items, ready to check; a new date and case.
+  await page.goto('/portal/orders/CO-0001');
+  await page.getByRole('link', { name: 'Order again' }).click();
+  await expect(page).toHaveURL('/portal/orders/new?again=CO-0001');
+  await expect(page.getByTestId('order-again')).toContainText('Same items as CO-0001');
+  await expect(page.getByLabel('Item 1 product')).toHaveValue(/\d+/);
+  await expect(page.getByLabel('Item 2 quantity')).toHaveValue('3');
+  await expect(page.getByLabel('Case reference (optional)')).toHaveValue('');
+  await page.getByRole('button', { name: 'Place order (2 items)' }).click();
+  await expect(page).toHaveURL('/portal/orders/CO-0002');
+  await expect(page.getByRole('list', { name: 'Items' }).getByRole('listitem')).toHaveCount(2);
+
+  // Someone else's order cannot be copied: the form starts empty.
+  await page.goto('/portal/orders/new?again=ORD-0001');
+  await expect(page.getByTestId('order-again')).toHaveCount(0);
+  await expect(page.getByLabel('Item 1 product')).toHaveValue('');
+});
+
 test('sign-up errors point at the field, and a taken username creates nothing', async ({ page }) => {
   await signUp(page, { Username: 'admin' });
   await expect(page.getByLabel('Username', { exact: true })).toHaveAttribute('aria-invalid', 'true');

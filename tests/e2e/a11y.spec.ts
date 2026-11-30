@@ -100,7 +100,7 @@ test.describe('signed out and customer pages', () => {
         expect(await violations(page), path).toEqual([]);
       }
       await signInAs(page, 'Customer');
-      for (const path of ['/portal', '/portal/board', '/portal/orders', '/portal/orders/new', '/portal/orders/ORD-0008']) {
+      for (const path of ['/portal', '/portal/board', '/portal/orders', '/portal/orders/new', '/portal/orders/new?again=ORD-0008', '/portal/orders/ORD-0008']) {
         await page.goto(path, { waitUntil: 'networkidle' });
         expect(await violations(page), path).toEqual([]);
       }

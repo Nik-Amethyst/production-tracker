@@ -1125,3 +1125,38 @@ products on one route (products have different routes, e.g. the knee guide skips
 
 **Consequences.** Staff New order still makes a single order without a customer order. Items of
 one customer order can finish on different days; the customer order is done when all are.
+
+## ADR-42 The customer portal answers "is it on time, and where is it?" first
+
+**Context.** The user asked for research on the best UX/UI for customers, keeping every ability
+the brief asks for. Order-tracking research (Baymard) ranks tracking open orders as the most used
+self-service feature, and its key details as status, expected date and the stages so far;
+implant-case portals (Stryker iD, restor3d, Paragon 28 SMART28, MedCAD) track by case and stage;
+B2B portal guidance adds easy reordering. Notes and sources: `docs/RESEARCH.md`.
+
+**Decision.**
+- **On-time status instead of "Active".** Every customer order and item shows *On track*,
+  *At risk*, *Late*, *Finished* or *Cancelled* (`src/lib/order-health.ts`), from the same late and
+  at-risk rules staff see; a customer order takes its worst unfinished item. Words first; colour
+  and icon only reinforce them.
+- **The dashboard leads with the orders.** Under the key figures, *Your active orders* shows a
+  card per order, most urgent first: the case (or what was ordered), its status, needed-by date,
+  and for each item a step bar and "Waiting for Design Review · step 1 of 7". The by-step chart
+  keeps only steps holding their orders and links to the production board for every step.
+- **Cases, not codes.** Titles and activity lines name the case and product, since a clinic knows
+  its case reference, not `ORD-0016`; codes stay as secondary text.
+- **Where it is, at the top of an order.** The item page opens with the step, "Step 4 of 7" and a
+  step bar above the detailed progress, resources and history.
+- **Order again.** On any of their orders, *Order again* opens New order with the same items
+  (products no longer offered are left out and said so); the date and case are chosen again.
+  Someone else's order code gives an empty form.
+
+**Kept.** Everything the brief asks for is still there: create orders (New order, Order again),
+orders at each step (production board, by-step chart), resource consumption (order pages), and an
+overview of all orders (dashboard, Orders list).
+
+**Not built, and why.** *An expected finish date*: the app has no step durations or queue model,
+so a date would be a guess; the at-risk rule is the honest signal it has. *Notifications*: no email
+or messaging in a local prototype. *Design approval by the surgeon*, the central step in implant
+portals: it changes the process (a customer gate on a step), so it is a question for the client
+first.
