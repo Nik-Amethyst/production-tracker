@@ -40,7 +40,7 @@ describe('signIn and sessions', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.value.expiresAt.toISOString()).toBe(later(12).toISOString());
-    expect(userForSession(db, r.value.token, later(11))).toEqual({ id: idOf('admin'), username: 'admin', name: 'Ploy', role: 'ADMIN' });
+    expect(userForSession(db, r.value.token, later(11))).toEqual({ id: idOf('admin'), username: 'admin', name: 'Ploy', role: 'ADMIN', customerId: null });
     expect(userForSession(db, r.value.token, later(12))).toBeNull();
   });
 

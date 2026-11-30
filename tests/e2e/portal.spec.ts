@@ -1,0 +1,113 @@
+import { expect, test, type Page } from '@playwright/test';
+import { resetDemoAsAdmin, signedOut, signInAs } from './helpers';
+
+/** Customer sign-up, sign-in and the portal (ADR-38). */
+test.use(signedOut);
+test.beforeEach(async ({ browser }) => { await resetDemoAsAdmin(browser); });
+
+async function signUp(page: Page, over: Partial<Record<string, string>> = {}) {
+  const v = {
+    'Hospital or clinic': 'Riverside Bone Clinic', 'Your name': 'Dr. Pim', Email: 'pim@riverside.example',
+    'Phone (optional)': '02 555 0199', Username: 'pim', Password: 'a-good-password', ...over,
+  };
+  await page.goto('/login');
+  await page.getByRole('link', { name: 'Create a customer account' }).click();
+  await expect(page).toHaveURL('/signup');
+  for (const [label, value] of Object.entries(v)) await page.getByLabel(label, { exact: true }).fill(value!);
+  await page.getByRole('button', { name: 'Create account' }).click();
+}
+
+test('a customer signs up, lands on their empty portal and places an order', async ({ page }) => {
+  await signUp(page);
+  await expect(page).toHaveURL('/portal');
+  await expect(page.getByTestId('portal-customer')).toHaveText('Riverside Bone Clinic');
+  await expect(page.getByTestId('signed-in-user')).toContainText('Dr. Pim');
+  await expect(page.getByText('No orders yet.')).toBeVisible();
+
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'New order' }).click();
+  await page.getByRole('button', { name: 'Place order' }).click();
+  await expect(page.locator('form').getByRole('alert')).toHaveText('Choose a product');
+  await page.getByLabel('Product').selectOption({ label: 'Cranial plate' });
+  await page.getByLabel('Quantity').fill('2');
+  await page.getByLabel('Case reference (optional)').fill('RBC-001');
+  await page.getByRole('button', { name: 'Place order' }).click();
+
+  await expect(page).toHaveURL('/portal/orders/ORD-0016');
+  await expect(page.getByTestId('portal-where')).toHaveText('Waiting for Design Review');
+  // Resource consumption: nothing used yet, against the plan for the whole order.
+  await expect(page.getByRole('list', { name: 'Resources' }).getByRole('listitem').filter({ hasText: 'Ti-6Al-4V powder' })).toContainText(/0 kg of \d/);
+  await expect(page.getByRole('list', { name: 'History' })).toContainText('Created');
+
+  await page.getByRole('link', { name: 'My orders' }).first().click();
+  await expect(page.getByRole('list', { name: 'Your orders at Design Review' })).toContainText('ORD-0016 waiting');
+  await expect(page.getByRole('list', { name: 'All orders' }).getByRole('listitem')).toHaveCount(1);
+});
+
+test('sign-up errors point at the field, and a taken username creates nothing', async ({ page }) => {
+  await signUp(page, { Username: 'admin' });
+  await expect(page.getByLabel('Username', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('Username admin is taken')).toBeVisible();
+  await expect(page).toHaveURL('/signup');
+});
+
+test('a past due date is refused', async ({ page }) => {
+  await signInAs(page, 'Customer');
+  await page.goto('/portal/orders/new');
+  await page.getByLabel('Product').selectOption({ label: 'Cranial plate' });
+  await page.getByLabel('Needed by').fill('2020-01-01');
+  await page.getByRole('button', { name: 'Place order' }).click();
+  await expect(page.getByText('Choose a due date from today on')).toBeVisible();
+});
+
+test('the demo customer sees only their own orders and none of the staff app', async ({ page }) => {
+  await signInAs(page, 'Customer');
+  await expect(page).toHaveURL('/portal');
+  await expect(page.getByTestId('portal-customer')).toHaveText('Lakeside Medical Centre');
+  const all = page.getByRole('list', { name: 'All orders' });
+  await expect(all).toContainText('ORD-0008');
+  await expect(all).not.toContainText('ORD-0001');
+
+  // Another customer's order looks like one that does not exist.
+  const res = await page.goto('/portal/orders/ORD-0001');
+  expect(res?.status()).toBe(404);
+
+  // Staff pages send a customer back to the portal; the recall CSV refuses them.
+  for (const path of ['/', '/board', '/work', '/orders/ORD-0001', '/setup/customers', '/users']) {
+    await page.goto(path);
+    await expect(page, path).toHaveURL('/portal');
+  }
+  const csv = await page.request.get('/lots/export?lot=TI64-2611-A');
+  expect(csv.status()).toBe(403);
+});
+
+test('staff see the customer order on the line and the account on Users', async ({ page, browser }) => {
+  await signUp(page);
+  await page.goto('/portal/orders/new');
+  await page.getByLabel('Product').selectOption({ label: 'Talus replacement' });
+  await page.getByRole('button', { name: 'Place order' }).click();
+  await expect(page).toHaveURL(/\/portal\/orders\/ORD-\d{4}$/);
+  const code = page.url().split('/').pop()!;
+
+  const admin = await (await browser.newContext({ storageState: 'playwright/.auth/admin.json' })).newPage();
+  await admin.goto(`/orders/${code}`);
+  await expect(admin.getByTestId('order-customer')).toHaveText('Riverside Bone Clinic');
+  await expect(admin.getByRole('region', { name: 'Timeline' })).toContainText('Dr. Pim');
+  await admin.goto('/users');
+  const row = admin.getByRole('table', { name: 'Users' }).getByRole('row', { name: /pim/ });
+  await expect(row).toContainText('Customer · Riverside Bone Clinic');
+  await expect(row.getByRole('button', { name: 'Edit pim' })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: /Deactivate/ })).toBeVisible();
+});
+
+test('no portal page is wider than a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ['/signup', '/login']) {
+    await page.goto(path);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390);
+  }
+  await signInAs(page, 'Customer');
+  for (const path of ['/portal', '/portal/orders/new', '/portal/orders/ORD-0008', '/portal/orders/ORD-0002']) {
+    await page.goto(path);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390);
+  }
+});

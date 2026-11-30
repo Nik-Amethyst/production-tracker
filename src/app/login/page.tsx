@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { DEMO_PASSWORD, DEMO_USERS, ROLE_LABEL } from '@/modules/identity';
+import { DEMO_CUSTOMER, DEMO_PASSWORD, DEMO_USERS, ROLE_LABEL } from '@/modules/identity';
 import { currentUser } from '@/lib/session';
 import { safeNext } from '@/lib/safe-next';
 import { homeFor } from '@/lib/home';
@@ -13,7 +14,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const next = safeNext((await searchParams).next);
   const user = await currentUser();
   if (user) redirect(next === '/' ? homeFor(user.role) : next);
-  const demo = DEMO_USERS.map((u) => ({ username: u.username, name: u.name, role: ROLE_LABEL[u.role] }));
+  const demo = [...DEMO_USERS, DEMO_CUSTOMER].map((u) => ({ username: u.username, name: u.name, role: ROLE_LABEL[u.role] }));
   return (
     <main className="grid min-h-dvh place-items-center bg-sidebar px-4 py-10">
       <div className="w-full max-w-sm">
@@ -28,6 +29,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <h1 className="text-lg font-semibold">Sign in</h1>
           <p className="mt-1 text-sm text-muted-foreground">Your name is recorded on everything you change.</p>
           <LoginForm next={next} demo={demo} demoPassword={DEMO_PASSWORD} />
+          <p className="mt-5 border-t border-border pt-4 text-sm text-muted-foreground">
+            Hospital or clinic?{' '}
+            <Link href="/signup" className="font-medium text-primary underline-offset-3 hover:underline">Create a customer account</Link>
+          </p>
         </div>
       </div>
     </main>

@@ -4,7 +4,7 @@ import { getDb } from '@/shared/db/client';
 import { listProducts } from '@/modules/catalog';
 import { listCustomers } from '@/modules/customers';
 import { can, permissionsOf } from '@/modules/identity';
-import { requireUser } from '@/lib/session';
+import { requireStaff } from '@/lib/session';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { BrandMark } from '@/components/brand-mark';
 import { NewOrderDialog } from '@/components/new-order-dialog';
@@ -17,7 +17,7 @@ import { WorkNav } from '@/components/work/work-nav';
  * module, server action and dialog with the full app, so the rules are the same in both.
  */
 export default async function WorkLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const user = await requireUser();
+  const user = await requireStaff();
   const db = getDb();
   const mayOrder = can(user.role, 'orders.manage');
   const products = mayOrder

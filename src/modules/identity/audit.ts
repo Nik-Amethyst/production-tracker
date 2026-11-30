@@ -9,6 +9,7 @@ export const SECURITY_EVENT_LABEL = {
   SIGN_OUT: 'Signed out',
   REFUSED: 'Refused',
   USER_CREATED: 'User created',
+  SIGN_UP: 'Customer signed up',
   USER_UPDATED: 'User changed',
   USER_DEACTIVATED: 'User deactivated',
   USER_REACTIVATED: 'User reactivated',

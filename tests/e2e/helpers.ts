@@ -11,7 +11,7 @@ export async function resetDemo(page: Page): Promise<void> {
 }
 
 /** Sign in through the login page's demo account button (password demo). */
-export async function signInAs(page: Page, role: 'Admin' | 'Planner' | 'Operator' | 'QA'): Promise<void> {
+export async function signInAs(page: Page, role: 'Admin' | 'Planner' | 'Operator' | 'QA' | 'Customer'): Promise<void> {
   await page.goto('/login');
   await page.getByRole('button', { name: new RegExp(`^Sign in as ${role}\\b`) }).click();
   await expect(page.getByTestId('signed-in-user')).toBeVisible();

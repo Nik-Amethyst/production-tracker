@@ -11,7 +11,7 @@ import { getReceiptByCode } from '@/modules/purchasing';
 import { safeDecode } from '@/lib/order-history';
 import { formatDate, formatDateTime, formatQty } from '@/shared/format';
 import { cn } from '@/lib/utils';
-import { requireUser } from '@/lib/session';
+import { requireStaff } from '@/lib/session';
 import { can } from '@/modules/identity';
 
 export async function generateMetadata({ params }: { params: Promise<{ code: string }> }) {
@@ -30,7 +30,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
 
   let editor = null;
   // Without receipts.manage a draft shows read-only, like a posted receipt (ADR-30).
-  if (r.status === 'DRAFT' && can((await requireUser()).role, 'receipts.manage')) {
+  if (r.status === 'DRAFT' && can((await requireStaff()).role, 'receipts.manage')) {
     // Active materials, plus any archived one the draft already uses (so it shows; saving says why it is refused).
     const used = new Set(r.lines.map((l) => l.resourceId));
     const materials: MaterialOption[] = listResources(db, { kind: 'MATERIAL', includeArchived: true })

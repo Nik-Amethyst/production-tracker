@@ -5,7 +5,7 @@ import { NewReceiptForm } from '@/components/receipts/new-receipt-form';
 import { getDb } from '@/shared/db/client';
 import { listResources } from '@/modules/inventory';
 import { can, refusal } from '@/modules/identity';
-import { requireUser } from '@/lib/session';
+import { requireStaff } from '@/lib/session';
 
 export const metadata = { title: 'New receipt' };
 
@@ -13,7 +13,7 @@ type Params = Record<string, string | string[] | undefined>;
 
 /** Nothing is created by visiting this page: the form's submit makes the draft. */
 export default async function NewReceiptPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const user = await requireUser();
+  const user = await requireStaff();
   if (!can(user.role, 'receipts.manage')) {
     return <PageHeader title="New receipt" description={refusal(user.role, 'receipts.manage')} />;
   }

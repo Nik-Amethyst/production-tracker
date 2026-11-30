@@ -3,16 +3,20 @@ import { getLotUses } from '@/modules/inventory';
 import { getOrderByCode } from '@/modules/production';
 import { toCsv } from '@/lib/csv';
 import { currentUser } from '@/lib/session';
+import { isStaff } from '@/modules/identity';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * Recall list for one lot (ADR-26): every order that used it, as CSV, for quality to work through
- * outside the app. GET /lots/export?lot=<lot>; any signed-in user.
+ * outside the app. GET /lots/export?lot=<lot>; any signed-in staff user.
  */
 export async function GET(req: Request): Promise<Response> {
   // Route handlers do not pass through the (app) layout, so check the session here (ADR-30).
-  if (!(await currentUser())) return new Response('Sign in to download', { status: 401 });
+  const user = await currentUser();
+  if (!user) return new Response('Sign in to download', { status: 401 });
+  // The recall list names every customer's orders: staff only (ADR-38).
+  if (!isStaff(user.role)) return new Response('Staff only', { status: 403 });
   const lot = new URL(req.url).searchParams.get('lot')?.trim() ?? '';
   if (!lot) return new Response('lot is required', { status: 400 });
   const db = getDb();

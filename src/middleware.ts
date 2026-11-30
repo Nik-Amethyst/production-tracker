@@ -10,7 +10,7 @@ import { NextResponse, type NextRequest } from 'next/server';
  * 2. **Early redirect to /login** when there is no session cookie at all (ADR-30). It does not
  *    check the session (no database here): the (app) layout and every server action do that.
  */
-const PUBLIC = ['/login'];
+const PUBLIC = ['/login', '/signup'];
 
 export function contentSecurityPolicy(nonce: string, dev: boolean): string {
   return [

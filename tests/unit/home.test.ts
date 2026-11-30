@@ -7,5 +7,6 @@ describe('homeFor', () => {
     expect(homeFor('QA')).toBe('/work');
     expect(homeFor('PLANNER')).toBe('/');
     expect(homeFor('ADMIN')).toBe('/');
+    expect(homeFor('CUSTOMER')).toBe('/portal');
   });
 });

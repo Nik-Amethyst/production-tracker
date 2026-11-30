@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
  * a POST endpoint anyone can call, whatever the page shows. Each must check the session or the role
  * before doing anything. A new action without a check fails here.
  */
-const PUBLIC = new Set(['signInAction', 'signOutAction']);
+// Sign-up is public like sign-in; it can only create a customer account (ADR-38).
+const PUBLIC = new Set(['signInAction', 'signOutAction', 'signUpAction']);
 const CHECKS = /\b(authorize|authCtx|as|currentUser)\(/;
 
 function serverFiles(dir: string): string[] {

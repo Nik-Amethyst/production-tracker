@@ -23,8 +23,8 @@ import type { Result } from '@/shared/result';
 import { createReceipt, postReceipt } from '@/modules/purchasing';
 import { createMachine, createProduct, createStation, saveDefinition } from '@/modules/catalog';
 import { createLabourer, createRole } from '@/modules/workforce';
-import { createCustomer } from '@/modules/customers';
-import { ensureDemoUsers } from '@/modules/identity';
+import { createCustomer, listCustomers } from '@/modules/customers';
+import { ensureDemoCustomer, ensureDemoUsers, resetCustomerAccounts } from '@/modules/identity';
 import {
   cancelOrder, completeStep, createOrder, failInspection, getLabourOptions, getMachineOptions, getOrderRoute, startStep, type Ctx,
 } from '@/modules/production';
@@ -223,6 +223,8 @@ export function seedDemo(db: Db, now: Date): void {
 function seedInTransaction(db: Db, now: Date): void {
   wipe(db);
   const defs = insertDefinitions(db);
+  // Every customer was just replaced, so customer accounts are too: only the demo one comes back (ADR-38).
+  resetCustomerAccounts(db, defs.customer[DEMO_CUSTOMER_OF], now);
   const MACHINE_TYPES = new Set(RESOURCES.filter((r) => r.kind === 'MACHINE').map((r) => defs.res[r.code]));
   const start = now.getTime() - HISTORY_DAYS * HOUR * 24;
 
@@ -339,4 +341,10 @@ export function bootstrap(db: Db, mode: 'if-empty' | 'always', now: Date): void 
   // Users are not demo data: Reset demo keeps them, so it signs nobody out (ADR-30). A start with
   // SEED_MODE=always is a full reset, so it puts the demo accounts back too.
   ensureDemoUsers(db, now, mode === 'always');
+  // The demo customer account (ADR-38), linked to its seeded customer when that exists.
+  const lsmc = listCustomers(db, { includeArchived: true }).find((c) => c.code === DEMO_CUSTOMER_OF);
+  if (lsmc) ensureDemoCustomer(db, lsmc.id, now);
 }
+
+/** The seeded customer the demo customer account belongs to. */
+const DEMO_CUSTOMER_OF = 'LSMC';

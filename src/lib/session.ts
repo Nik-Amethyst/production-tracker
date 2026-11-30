@@ -2,7 +2,7 @@ import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/shared/db/client';
-import { can, logSecurityEvent, refusal, userForSession, type Permission, type SessionUser } from '@/modules/identity';
+import { can, isStaff, logSecurityEvent, refusal, userForSession, type Permission, type SessionUser } from '@/modules/identity';
 
 /** Cookie that carries the session token (ADR-30). The middleware checks only that it is present. */
 export const SESSION_COOKIE = 'session';
@@ -24,6 +24,20 @@ export async function requireUser(): Promise<SessionUser> {
   const user = await currentUser();
   if (!user) redirect('/login');
   return user;
+}
+
+/** For staff pages (the full and simple apps): a customer is sent to their portal (ADR-38). */
+export async function requireStaff(): Promise<SessionUser> {
+  const user = await requireUser();
+  if (!isStaff(user.role)) redirect('/portal');
+  return user;
+}
+
+/** For portal pages: a signed-in customer account with its customer; staff go to their app. */
+export async function requireCustomer(): Promise<SessionUser & { customerId: number }> {
+  const user = await requireUser();
+  if (user.role !== 'CUSTOMER' || user.customerId === null) redirect('/');
+  return { ...user, customerId: user.customerId };
 }
 
 /**

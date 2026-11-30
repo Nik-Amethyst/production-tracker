@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { resetDemoAsAdmin } from './helpers';
+import { resetDemoAsAdmin, signedOut, signInAs } from './helpers';
 
 const axePath = path.join(process.cwd(), 'node_modules/axe-core/axe.min.js');
 
@@ -88,4 +88,22 @@ test('no serious accessibility violations in the main dialogs', async ({ page })
   await page.getByRole('alertdialog').getByRole('button', { name: 'Put on hold' }).click();
   await expect(page.getByText('Give a reason for the hold')).toBeVisible();
   expect(await violations(page), 'hold lot, with its error').toEqual([]);
+});
+
+test.describe('signed out and customer pages', () => {
+  test.use(signedOut);
+  for (const [label, viewport] of [['desktop', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
+    test(`no serious accessibility violations on sign-up and the portal (${label})`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      for (const path of ['/login', '/signup']) {
+        await page.goto(path, { waitUntil: 'networkidle' });
+        expect(await violations(page), path).toEqual([]);
+      }
+      await signInAs(page, 'Customer');
+      for (const path of ['/portal', '/portal/orders/new', '/portal/orders/ORD-0008']) {
+        await page.goto(path, { waitUntil: 'networkidle' });
+        expect(await violations(page), path).toEqual([]);
+      }
+    });
+  }
 });

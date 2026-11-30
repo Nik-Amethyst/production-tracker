@@ -1,0 +1,137 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { ChevronLeft } from 'lucide-react';
+import { getDb } from '@/shared/db/client';
+import { getOrderByCode, getOrderProgress, getOrderRoute } from '@/modules/production';
+import { listResources } from '@/modules/inventory';
+import { timeline } from '@/modules/traceability';
+import { consumptionVisits, historyRows, safeDecode } from '@/lib/order-history';
+import { requireCustomer } from '@/lib/session';
+import { OrderStepper } from '@/components/order-stepper';
+import { StatusBadge } from '@/components/status-badge';
+import { ExpiryText } from '@/components/expiry-text';
+import { Section } from '@/components/work/section';
+import { periodText } from '@/shared/dates';
+import { formatDate, formatDateTime, formatQty } from '@/shared/format';
+import { roundQty } from '@/shared/qty';
+import { cn } from '@/lib/utils';
+
+export async function generateMetadata({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  return { title: safeDecode(code) ?? 'Order not found' };
+}
+
+/**
+ * One of the customer's orders (ADR-38): where it is, and what it has used so far against the plan
+ * for the whole order (the brief's "observe resource consumption"). Another customer's order is a
+ * 404, the same as one that does not exist, so codes reveal nothing. Staff names are not shown.
+ */
+export default async function PortalOrderPage({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  const user = await requireCustomer();
+  const db = getDb();
+  const decoded = safeDecode(code);
+  const order = decoded === null ? null : getOrderByCode(db, decoded, new Date());
+  if (!order || order.customer?.id !== user.customerId) notFound();
+
+  const progress = getOrderProgress(db, order.id);
+  const events = timeline(db, order.id);
+
+  // Planned: every operation's recipe on the order's own route, times the quantity.
+  // Used: what each completed step (and failed inspection) recorded.
+  const names = new Map(listResources(db, { includeArchived: true }).map((r) => [r.id, r]));
+  const rows = new Map<number, { name: string; unit: string; kind: string; planned: number; used: number }>();
+  const row = (id: number) => {
+    const r = names.get(id);
+    const e = rows.get(id) ?? { name: r?.name ?? '?', unit: r?.unit ?? '', kind: r?.kind ?? 'MATERIAL', planned: 0, used: 0 };
+    rows.set(id, e);
+    return e;
+  };
+  for (const step of getOrderRoute(db, order.id)) for (const l of step.recipe) row(l.resourceId).planned += l.quantityPerUnit * order.quantity;
+  for (const v of consumptionVisits(events)) for (const l of v.lines) row(l.resourceId).used += l.actual;
+  const resources = [...rows.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+
+  const late = order.status === 'ACTIVE' && order.late;
+  const where = order.status === 'ACTIVE' && order.stepName
+    ? `${order.stage === 'IN_PROGRESS' ? 'In progress at' : 'Waiting for'} ${order.stepName}`
+    : order.status === 'COMPLETED' ? 'Finished' : 'Cancelled';
+
+  return (
+    <div className="grid gap-5">
+      <Link href="/portal" className="inline-flex min-h-9 w-fit items-center gap-1 text-[0.8125rem] text-muted-foreground hover:text-foreground">
+        <ChevronLeft aria-hidden className="size-4" />My orders
+      </Link>
+
+      <header className="grid gap-1.5">
+        <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-[-0.01em]">
+          <span className="tabular-nums">{order.code}</span>
+          <StatusBadge status={order.status} />
+        </h1>
+        <p className="text-lg">{order.product} <span className="text-muted-foreground">× {order.quantity}</span></p>
+        <p className="flex flex-wrap gap-x-2 text-muted-foreground tabular-nums">
+          {order.caseRef.trim() !== '' && <span>Case {order.caseRef} ·</span>}
+          <span className={cn(late && 'text-late')}>
+            Needed by <time dateTime={order.dueDate}>{formatDate(order.dueDate)}</time>{late && <span className="font-medium"> · Late</span>}
+          </span>
+        </p>
+      </header>
+
+      <p data-testid="portal-where" className="rounded-lg border border-foreground/30 bg-card px-4 py-3 font-medium">{where}</p>
+
+      {(order.deviceIds.length > 0 || order.expiresOn || order.shelfLife) && (
+        <Section id="device" title={order.tracking === 'SERIAL' ? 'Serial numbers' : 'Lot number'}>
+          {order.deviceIds.length > 0 ? (
+            <p data-testid="device-ids" className="font-mono">{order.deviceIds.join(', ')}</p>
+          ) : (
+            <p className="text-muted-foreground">Given when the order is finished.</p>
+          )}
+          {order.expiresOn ? (
+            <p className="mt-1">Expires <ExpiryText expiresOn={order.expiresOn} expired={order.expired} /></p>
+          ) : order.shelfLife && order.status === 'ACTIVE' && (
+            <p className="mt-1 text-muted-foreground">Expires {periodText(order.shelfLife.amount, order.shelfLife.unit)} after finishing.</p>
+          )}
+        </Section>
+      )}
+
+      <Section id="progress" title="Progress">
+        <OrderStepper progress={progress} status={order.status} />
+      </Section>
+
+      <Section id="resources" title="Resources" note="Used so far, against the plan for the whole order: materials and machine time.">
+        <ul aria-label="Resources" className="grid gap-3">
+          {resources.map((r) => {
+            const planned = roundQty(r.planned);
+            const used = roundQty(r.used);
+            const scale = Math.max(planned, used, Number.EPSILON);
+            return (
+              <li key={r.name} className="grid gap-1">
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="font-medium">{r.name}</span>
+                  <span className="tabular-nums">
+                    <span className="font-semibold">{formatQty(used, r.unit)}</span>
+                    <span className="text-muted-foreground"> of {formatQty(planned, r.unit)}</span>
+                  </span>
+                </span>
+                <span aria-hidden className="h-2 overflow-hidden rounded-full bg-foreground/10">
+                  <span className="block h-full rounded-full bg-foreground/60" style={{ width: `${Math.round((used / scale) * 100)}%` }} />
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </Section>
+
+      <Section id="history" title="History" note="Newest first.">
+        <ol aria-label="History" className="grid divide-y divide-border">
+          {historyRows(events).slice().reverse().map((r) => (
+            <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2">
+              {/* Stock levels are internal: a customer sees "Created", not "Created while short of material". */}
+              <span>{r.text === 'Created while short of material' ? 'Created' : r.text}</span>
+              <time dateTime={r.at} className="text-[0.8125rem] text-muted-foreground tabular-nums">{formatDateTime(r.at)}</time>
+            </li>
+          ))}
+        </ol>
+      </Section>
+    </div>
+  );
+}

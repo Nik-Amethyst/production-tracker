@@ -1,11 +1,12 @@
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
+import { listCustomers } from '@/modules/customers';
 import { formatDateTime } from '@/shared/format';
 import {
   MIN_PASSWORD, ROLES, ROLE_LABEL, SECURITY_EVENT_LABEL, can, listSecurityEvents, listUsers, refusal, type UserView,
 } from '@/modules/identity';
-import { requireUser } from '@/lib/session';
+import { requireStaff } from '@/lib/session';
 import { deleteUserAction, saveUserAction, setUserActiveAction } from '@/app/(app)/users/actions';
 import { EntityDialog, type FormField } from '@/components/setup/entity-dialog';
 import { ArchiveButton, DeleteButton } from '@/components/setup/row-actions';
@@ -41,16 +42,20 @@ const fields = (u?: UserView): FormField[] => [
 ];
 
 export default async function UsersPage() {
-  const me = await requireUser();
+  const me = await requireStaff();
   if (!can(me.role, 'users.manage')) {
     return <PageHeader title="Users" description={refusal(me.role, 'users.manage')} />;
   }
   const db = getDb();
   const users = listUsers(db);
+  const customerName = new Map(listCustomers(db, { includeArchived: true }).map((c) => [c.id, c.name]));
+  /** A customer account (ADR-38) shows whose it is. */
+  const roleText = (u: UserView) => (u.role === 'CUSTOMER'
+    ? `Customer · ${(u.customerId !== null && customerName.get(u.customerId)) || 'customer removed'}` : ROLE_LABEL[u.role]);
   const events = listSecurityEvents(db, 50);
   const rows: SetupRow[] = users.map((u) => ({
     id: u.id,
-    search: `${u.username} ${u.name} ${ROLE_LABEL[u.role]}`.toLowerCase(),
+    search: `${u.username} ${u.name} ${roleText(u)}`.toLowerCase(),
     archived: !u.active,
     cells: [
       <span key="n">
@@ -58,15 +63,18 @@ export default async function UsersPage() {
         {u.id === me.id && <Badge variant="outline" className="ml-2">You</Badge>}
         <span className="block font-mono text-[0.8125rem] text-muted-foreground">{u.username}</span>
       </span>,
-      ROLE_LABEL[u.role],
+      roleText(u),
       u.lastSignInAt ? formatDateTime(u.lastSignInAt) : <span key="l" className="text-muted-foreground">Never</span>,
       u.active ? 'Active' : <Badge key="s" variant="outline" className="text-muted-foreground">Deactivated</Badge>,
     ],
     actions: (
       <>
-        <EntityDialog permission="users.manage" triggerLabel="Edit" triggerAriaLabel={`Edit ${u.username}`}
-          title={`Edit ${u.username}`} fields={fields(u)} action={saveUserAction} extra={{ id: u.id, version: u.version }}
-          successMessage={`${u.username} saved`} />
+        {/* A customer account is the customer's own: staff can deactivate it, not edit it. */}
+        {u.role !== 'CUSTOMER' && (
+          <EntityDialog permission="users.manage" triggerLabel="Edit" triggerAriaLabel={`Edit ${u.username}`}
+            title={`Edit ${u.username}`} fields={fields(u)} action={saveUserAction} extra={{ id: u.id, version: u.version }}
+            successMessage={`${u.username} saved`} />
+        )}
         {u.id !== me.id && (
           <ArchiveButton permission="users.manage" name={u.username} active={u.active}
             verbs={['Deactivate', 'Reactivate']} action={setUserActiveAction.bind(null, u.id)} />

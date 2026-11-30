@@ -6,7 +6,7 @@ import { formatDateTime } from '@/shared/format';
 import { getSeededAt } from '@/seed/seed';
 import { listProducts } from '@/modules/catalog';
 import { can, permissionsOf } from '@/modules/identity';
-import { requireUser } from '@/lib/session';
+import { requireStaff } from '@/lib/session';
 import { AppNav } from '@/components/app-nav';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { BrandMark } from '@/components/brand-mark';
@@ -17,7 +17,7 @@ import { PermissionsProvider } from '@/components/permissions';
 
 /** The app shell. Every page in this group needs a signed-in user (ADR-30); /login sits outside it. */
 export default async function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const user = await requireUser();
+  const user = await requireStaff();
   const db = getDb();
   const seededAt = getSeededAt(db);
   const orderable = listProducts(db)

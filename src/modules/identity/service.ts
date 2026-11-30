@@ -13,7 +13,8 @@ import { checkVersion, versionField } from '@/shared/versioned';
 
 export const SESSION_HOURS = 12;
 
-export type SessionUser = { id: number; username: string; name: string; role: Role };
+/** `customerId` is the customer a CUSTOMER account belongs to (ADR-38); null for staff. */
+export type SessionUser = { id: number; username: string; name: string; role: Role; customerId: number | null };
 export type UserView = SessionUser & { active: boolean; createdAt: string; lastSignInAt: string | null; version: number };
 
 const WRONG = 'Wrong username or password.';
@@ -49,7 +50,7 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): Result<T> {
 
 function toView(u: typeof users.$inferSelect): UserView {
   return {
-    id: u.id, username: u.username, name: u.name, role: u.role as Role, active: u.active,
+    id: u.id, username: u.username, name: u.name, role: u.role as Role, customerId: u.customerId, active: u.active,
     createdAt: u.createdAt, lastSignInAt: u.lastSignInAt, version: u.version,
   };
 }
@@ -107,8 +108,8 @@ export function signIn(
     logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: typed, detail: 'changed during sign-in' }, now);
     return err('INVALID_INPUT', WRONG);
   }
-  const { id, name, role } = toView(u);
-  return ok({ token, expiresAt, user: { id, username: u.username, name, role } });
+  const { id, name, role, customerId } = toView(u);
+  return ok({ token, expiresAt, user: { id, username: u.username, name, role, customerId } });
 }
 
 export function signOut(db: Db, token: string, now: Date): void {
@@ -125,7 +126,7 @@ export function userForSession(db: Db, token: string | undefined, now: Date): Se
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(eq(sessions.tokenHash, hashToken(token))).get();
   if (!row || !row.u.active || row.s.expiresAt <= now.toISOString()) return null;
-  return { id: row.u.id, username: row.u.username, name: row.u.name, role: row.u.role as Role };
+  return { id: row.u.id, username: row.u.username, name: row.u.name, role: row.u.role as Role, customerId: row.u.customerId };
 }
 
 const endSessions = (tx: Tx, userId: number) => tx.delete(sessions).where(eq(sessions.userId, userId)).run();
@@ -176,6 +177,7 @@ export function updateUser(db: Db, input: unknown, by?: By, now = new Date()): R
   return runCommand(db, (tx) => {
     const u = tx.select().from(users).where(eq(users.id, v.id)).get();
     if (!u) return err('NOT_FOUND', 'User not found');
+    if (u.role === 'CUSTOMER') return err('INVALID_INPUT', `${u.username} is a customer account — deactivate it instead.`);
     const fresh = checkVersion(u.username, u.version, v.version);
     if (!fresh.ok) return fresh;
     if (by?.id === u.id && v.role !== u.role) return err('INVALID_INPUT', SELF, 'role');
@@ -190,6 +192,31 @@ export function updateUser(db: Db, input: unknown, by?: By, now = new Date()): R
     if (changes) logSecurityEvent(tx, { type: 'USER_UPDATED', actor: by?.username, target: u.username, detail: changes }, now);
     return ok(undefined);
   });
+}
+
+// ---------- customer accounts (ADR-38) ----------
+
+const accountSchema = z.object({ username: usernameSchema, name: displayNameSchema, password: passwordSchema });
+
+/**
+ * A customer's own account, made by sign-up inside the caller's transaction (with the customer
+ * record it belongs to). The role is always CUSTOMER: sign-up can never make staff.
+ */
+export function addCustomerAccount(
+  tx: Tx, input: { username: unknown; name: unknown; password: unknown; customerId: number }, now: Date,
+): Result<{ id: number }> {
+  const p = parse(accountSchema, input);
+  if (!p.ok) return p;
+  const v = p.value;
+  if (tx.select({ id: users.id }).from(users).where(eq(users.username, v.username)).get()) {
+    return err('INVALID_INPUT', `Username ${v.username} is taken`, 'username');
+  }
+  const id = tx.insert(users).values({
+    username: v.username, name: v.name, role: 'CUSTOMER', customerId: input.customerId,
+    passwordHash: hashPassword(v.password), createdAt: now.toISOString(),
+  }).returning({ id: users.id }).get().id;
+  logSecurityEvent(tx, { type: 'SIGN_UP', actor: v.username, target: v.username, detail: `customer ${input.customerId}` }, now);
+  return ok({ id });
 }
 
 /** Deactivating signs the user out at once; their history keeps their name. */
@@ -259,6 +286,26 @@ export const DEMO_USERS: readonly { username: string; name: string; role: Role }
   { username: 'operator', name: 'Nok', role: 'OPERATOR' },
   { username: 'qa', name: 'Somchai', role: 'QA' },
 ];
+
+/** The demo customer account (ADR-38): a contact at one seeded customer. */
+export const DEMO_CUSTOMER = { username: 'customer', name: 'Dr. Mali', role: 'CUSTOMER' as const };
+
+/**
+ * Reset demo data replaces every customer, so the accounts linked to them go too: delete the
+ * customer accounts and put the demo one back, linked to `customerId`.
+ */
+export function resetCustomerAccounts(db: Db, customerId: number, now: Date): void {
+  db.transaction((tx) => {
+    tx.delete(users).where(eq(users.role, 'CUSTOMER')).run();
+    tx.insert(users).values({ ...DEMO_CUSTOMER, customerId, passwordHash: hashPassword(DEMO_PASSWORD), createdAt: now.toISOString() }).run();
+  }, { behavior: 'immediate' });
+}
+
+/** Add the demo customer account if it is missing (a database seeded before ADR-38). */
+export function ensureDemoCustomer(db: Db, customerId: number, now: Date): void {
+  if (db.select({ id: users.id }).from(users).where(eq(users.username, DEMO_CUSTOMER.username)).get()) return;
+  db.insert(users).values({ ...DEMO_CUSTOMER, customerId, passwordHash: hashPassword(DEMO_PASSWORD), createdAt: now.toISOString() }).run();
+}
 
 /** Create the demo accounts when there are no users; with `reset`, replace every user first. */
 export function ensureDemoUsers(db: Db, now: Date, reset = false): void {

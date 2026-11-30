@@ -9,6 +9,8 @@ export const users = sqliteTable('users', {
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
   createdAt: text('created_at').notNull(),
   lastSignInAt: text('last_sign_in_at'),
+  /** The customer a CUSTOMER account belongs to (ADR-38); null for staff. No FK: customers module. */
+  customerId: integer('customer_id'),
   /** Optimistic lock for an admin's edits (ADR-33). Sign-in does not bump it. */
   version: integer('version').notNull().default(0),
 });

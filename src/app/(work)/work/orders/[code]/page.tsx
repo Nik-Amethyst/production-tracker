@@ -16,7 +16,7 @@ import { MaterialShortBadge } from '@/components/material-short-badge';
 import { Badge } from '@/components/ui/badge';
 import { Section } from '@/components/work/section';
 import { can, type Role } from '@/modules/identity';
-import { requireUser } from '@/lib/session';
+import { requireStaff } from '@/lib/session';
 import { formatDate, formatDateTime, formatQty } from '@/shared/format';
 import { roundQty } from '@/shared/qty';
 import { cn } from '@/lib/utils';
@@ -32,7 +32,7 @@ export async function generateMetadata({ params }: { params: Promise<{ code: str
  */
 export default async function WorkOrderPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
-  const user = await requireUser();
+  const user = await requireStaff();
   const db = getDb();
   const decoded = safeDecode(code);
   const order = decoded === null ? null : getOrderByCode(db, decoded, new Date());

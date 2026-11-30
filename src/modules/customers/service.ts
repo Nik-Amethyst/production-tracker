@@ -41,15 +41,31 @@ function invalid(input: unknown, schema: z.ZodType): Result<never> | null {
 }
 
 export function createCustomer(db: Db, input: unknown): Result<{ id: number }> {
+  return runCommand(db, (tx) => insertCustomer(tx, input));
+}
+
+/** Create a customer inside the caller's transaction (sign-up adds its account in the same one, ADR-38). */
+export function insertCustomer(tx: Tx, input: unknown): Result<{ id: number }> {
   const bad = invalid(input, createSchema);
   if (bad) return bad;
   const v = createSchema.parse(input);
-  return runCommand(db, (tx) => {
-    if (tx.select().from(customers).where(eq(customers.code, v.code)).get()) {
-      return err('INVALID_INPUT', `Code ${v.code} is already used`, 'code');
-    }
-    return ok({ id: tx.insert(customers).values(v).returning({ id: customers.id }).get().id });
-  });
+  if (tx.select().from(customers).where(eq(customers.code, v.code)).get()) {
+    return err('INVALID_INPUT', `Code ${v.code} is already used`, 'code');
+  }
+  return ok({ id: tx.insert(customers).values(v).returning({ id: customers.id }).get().id });
+}
+
+/**
+ * A free code for a customer who signs up: the initials of the name ("Northgate General Hospital"
+ * → NGH), or its first letters for one word, else CUST; "-2", "-3"… when taken.
+ */
+export function freeCustomerCode(tx: Reader, name: string): string {
+  const words = name.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  const initials = words.map((w) => w[0]).join('').slice(0, 8);
+  const base = initials.length >= 2 ? initials : words[0] && words[0].length >= 2 ? words[0].slice(0, 6) : 'CUST';
+  const taken = (code: string) => !!tx.select({ id: customers.id }).from(customers).where(eq(customers.code, code)).get();
+  if (!taken(base)) return base;
+  for (let n = 2; ; n++) if (!taken(`${base}-${n}`)) return `${base}-${n}`;
 }
 
 export function updateCustomer(db: Db, input: unknown): Result<void> {
