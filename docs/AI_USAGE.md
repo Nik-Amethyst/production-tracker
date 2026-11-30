@@ -189,7 +189,8 @@ ADR-19 to ADR-24 record them).
   AI code review over the customer features, and fixed what it found; the most serious was staff
   data reaching the customer's browser in the RSC payload although hidden on screen. It also chose
   to answer the review's brute-force finding with a 5-second cooldown rather than restore the
-  lockout the human had asked to remove (ADR-45): worth confirming with the human.
+  lockout the human had asked to remove; a second AI review then showed an attacker could hold that
+  cooldown, so known browsers (device cookies) skip it (ADR-45). Worth confirming with the human.
 - **Concurrency checked by one machine.** The race test runs 4 processes on one laptop; it proves
   the design refuses collisions cleanly, not how the app behaves under real multi-site load
   (`docs/CONCURRENCY.md`).
