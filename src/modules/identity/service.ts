@@ -296,14 +296,17 @@ export function ensureDemoCustomer(db: Db, customerId: number, now: Date): void 
   db.insert(users).values({ ...DEMO_CUSTOMER, customerId, passwordHash: hashPassword(DEMO_PASSWORD), createdAt: now.toISOString() }).run();
 }
 
-/** Create the demo accounts when there are no users; with `reset`, replace every user first. */
+/**
+ * Create the demo accounts when there are no staff users; with `reset`, replace every user first.
+ * Customer accounts do not count: the seed adds the demo customer before this runs (ADR-38).
+ */
 export function ensureDemoUsers(db: Db, now: Date, reset = false): void {
   db.transaction((tx) => {
     if (reset) {
       tx.delete(securityEvents).run();
       tx.delete(sessions).run();
       tx.delete(users).run();
-    } else if (tx.select({ id: users.id }).from(users).limit(1).get()) {
+    } else if (tx.select({ id: users.id }).from(users).where(ne(users.role, 'CUSTOMER')).limit(1).get()) {
       return;
     }
     for (const u of DEMO_USERS) {

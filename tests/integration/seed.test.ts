@@ -9,6 +9,7 @@ import {
 } from '@/modules/production';
 import { listLabour, listRoles } from '@/modules/workforce';
 import { listCustomers } from '@/modules/customers';
+import { DEMO_PASSWORD, listUsers, signIn } from '@/modules/identity';
 import { eventsOfType, timeline } from '@/modules/traceability';
 import { getResourceByCode, getLowStock, listResources } from '@/modules/inventory';
 import { getReceiptByCode, listReceipts } from '@/modules/purchasing';
@@ -264,6 +265,17 @@ describe('seedDemo idempotence and bootstrap', () => {
     const later = new Date(now.getTime() + 3_600_000);
     bootstrap(fresh, 'if-empty', later);
     expect(getSeededAt(fresh)).toBe(now.toISOString());
+  });
+
+  it('a fresh start creates every demo account, staff and customer, and each can sign in', () => {
+    const fresh = openDb(':memory:');
+    bootstrap(fresh, 'if-empty', now);
+    expect(listUsers(fresh).map((u) => [u.username, u.role]).sort()).toEqual([
+      ['admin', 'ADMIN'], ['customer', 'CUSTOMER'], ['operator', 'OPERATOR'], ['planner', 'PLANNER'], ['qa', 'QA'],
+    ]);
+    for (const username of ['admin', 'planner', 'operator', 'qa', 'customer']) {
+      expect(signIn(fresh, { username, password: DEMO_PASSWORD }, now).ok, username).toBe(true);
+    }
   });
 
   it("bootstrap 'always' reseeds", () => {

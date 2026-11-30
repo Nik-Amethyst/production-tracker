@@ -29,7 +29,9 @@ if (existsSync('public')) cpSync('public', path.join(out, 'public'), { recursive
 cpSync('drizzle', path.join(out, 'drizzle'), { recursive: true });
 
 // server.js chdirs to its own directory, so resolve a relative DB_PATH against the project root.
-const env = { ...process.env };
+// With no DB_PATH, use the project's data/app.db: the server's own default would land inside
+// .next/standalone, which every build replaces.
+const env = { ...process.env, DB_PATH: process.env.DB_PATH ?? 'data/app.db' };
 if (env.DB_PATH && env.DB_PATH !== ':memory:') env.DB_PATH = path.resolve(env.DB_PATH);
 
 const child = spawn(process.execPath, [path.join(out, 'server.js')], { stdio: 'inherit', env });
