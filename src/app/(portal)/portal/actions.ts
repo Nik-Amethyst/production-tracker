@@ -30,7 +30,12 @@ export async function placeOrderAction(input: unknown): Promise<PortalResult> {
     const r = createCustomerOrder(getDb(), {
       customerId: user.customerId, caseRef: raw.caseRef ?? '', dueDate: raw.dueDate, items: raw.items,
     }, { actor: user.name, now });
-    if (!r.ok) return { ok: false, error: r.error.message, ...(r.error.field ? { field: r.error.field } : {}) };
+    if (!r.ok) {
+      // The customer comes from the session, not the form: a refusal about it means staff archived
+      // this organisation, which the customer should hear in their own terms.
+      if (r.error.field === 'customerId') return { ok: false, error: 'Your organisation can no longer place orders here. Contact the manufacturer.' };
+      return { ok: false, error: r.error.message, ...(r.error.field ? { field: r.error.field } : {}) };
+    }
     revalidatePath('/', 'layout');
     return { ok: true, code: r.value.code };
   } catch (e) {

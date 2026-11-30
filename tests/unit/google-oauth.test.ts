@@ -20,6 +20,14 @@ describe('googleConfig', () => {
     expect(cfg.authUrl).toBe('https://accounts.google.com/o/oauth2/v2/auth');
     expect(cfg.tokenUrl).toBe('https://oauth2.googleapis.com/token');
   });
+  it('refuses endpoint overrides that are not https, except http to this machine (the e2e stand-in)', () => {
+    const base = { GOOGLE_CLIENT_ID: 'c', GOOGLE_CLIENT_SECRET: 's' };
+    expect(googleConfig({ ...base, GOOGLE_TOKEN_URL: 'http://evil.example/token' })).toBeNull();
+    expect(googleConfig({ ...base, GOOGLE_AUTH_URL: 'javascript:alert(1)' })).toBeNull();
+    expect(googleConfig({ ...base, GOOGLE_TOKEN_URL: 'not a url' })).toBeNull();
+    expect(googleConfig({ ...base, GOOGLE_TOKEN_URL: 'http://localhost:3999/token' })?.tokenUrl).toBe('http://localhost:3999/token');
+    expect(googleConfig({ ...base, GOOGLE_TOKEN_URL: 'https://idp.example/token' })?.tokenUrl).toBe('https://idp.example/token');
+  });
 });
 
 describe('authorizeUrl', () => {

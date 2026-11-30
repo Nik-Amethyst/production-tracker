@@ -79,3 +79,28 @@ test('the sign-up page without a Google sign-in, or a forged callback, gets nowh
   await page.goto('/auth/google/callback?code=x&state=y');
   await expect(page).toHaveURL('/login?error=google-failed');
 });
+
+test('a forged callback is logged, and an edited state cookie cannot redirect off-site', async ({ page, browser }) => {
+  await page.goto('/auth/google/callback?code=x&state=y');
+  await expect(page).toHaveURL('/login?error=google-failed');
+
+  // A Google account with an account here, so the callback uses the cookie's "next".
+  await page.getByRole('link', { name: 'Continue with Google' }).click();
+  await chooseGoogleAccount(page, 'pim@riverside.example', 'Dr. Pim');
+  await page.getByLabel('Hospital or clinic').fill('Riverside Bone Clinic');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page).toHaveURL('/portal');
+  await signOut(page);
+
+  // Start again, then point the cookie's "next" off-site before coming back.
+  await page.getByRole('link', { name: 'Continue with Google' }).click();
+  const c = (await page.context().cookies()).find((x) => x.name === 'g_oauth')!;
+  const v = JSON.parse(decodeURIComponent(c.value));
+  await page.context().addCookies([{ ...c, value: encodeURIComponent(JSON.stringify({ ...v, next: '//evil.example/x' })) }]);
+  await chooseGoogleAccount(page, 'pim@riverside.example');
+  await expect(page).toHaveURL('http://localhost:3000/portal');
+
+  const admin = await (await browser.newContext({ storageState: 'playwright/.auth/admin.json' })).newPage();
+  await admin.goto('/users');
+  await expect(admin.getByRole('table', { name: 'Security log' })).toContainText('Google: no sign-in in progress');
+});

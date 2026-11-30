@@ -94,6 +94,7 @@ describe('placing an order', () => {
     ['the same product twice', { items: [{ productId: 'CRANIAL', quantity: 1 }, { productId: 'CRANIAL', quantity: 1 }] }, 'items.1.productId'],
     ['a case reference over 40 characters', { caseRef: 'x'.repeat(41) }, 'caseRef'],
     ['items that are not a list', { items: 'CRANIAL' }, 'items'],
+    ['more than 20 items', { items: Array.from({ length: 21 }, (_, i) => ({ productId: i + 1, quantity: 1 })) }, 'items'],
   ])('refuses %s, names the field, and makes nothing', async (_, over, field) => {
     const before = snapshot();
     const input: Record<string, unknown> = { caseRef: '', dueDate: inAWeek(), items: [{ productId: 'CRANIAL', quantity: 1 }], ...over };
@@ -110,6 +111,15 @@ describe('placing an order', () => {
     db.update(products).set({ active: false }).where(eq(products.code, 'CRANIAL')).run();
     const r = await portal.placeOrderAction({ dueDate: inAWeek(), items: [{ productId: productId('CRANIAL'), quantity: 1 }] });
     expect(r.ok).toBe(false);
+  });
+
+  it('an archived customer still sees their orders but cannot place new ones, and is told why', async () => {
+    signInAs(db, 'admin', DEMO_PASSWORD);
+    expect((await setup.setCustomerActiveAction(lsmc, false)).ok).toBe(true);
+    signInAs(db, 'customer', DEMO_PASSWORD);
+    expect(await portal.placeOrderAction({ dueDate: inAWeek(), items: [{ productId: productId('CRANIAL'), quantity: 1 }] }))
+      .toEqual({ ok: false, error: 'Your organisation can no longer place orders here. Contact the manufacturer.' });
+    expect(portalOrders(db, lsmc, new Date()).length).toBeGreaterThan(0);
   });
 
   it('a request that is not an object is refused, not a crash', async () => {

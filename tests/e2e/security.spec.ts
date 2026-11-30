@@ -45,3 +45,36 @@ test.describe('signed out', () => {
     expect(violations).toEqual([]);
   });
 });
+
+test.describe('customer side (1 Dec review)', () => {
+  test.use(signedOut);
+
+  test('sign-up, the Google hand-off and the portal carry the headers; the portal runs under the CSP', async ({ page, request }) => {
+    for (const path of ['/signup', '/login?error=google-cancelled']) {
+      const h = (await request.get(path)).headers();
+      expect(h['content-security-policy'], path).toContain("script-src 'self' 'nonce-");
+      expect(h['x-frame-options'], path).toBe('DENY');
+    }
+    // Leaving for Google: a redirect, with the state cookie HttpOnly and scoped to /auth/google.
+    const res = await request.get('/auth/google', { maxRedirects: 0 });
+    expect(res.status()).toBe(307);
+    expect(res.headers()['location']).toMatch(/^http:\/\/localhost:3999\/auth\?.*code_challenge_method=S256/);
+    const cookie = res.headers()['set-cookie'];
+    expect(cookie).toMatch(/^g_oauth=/);
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/Path=\/auth\/google/i);
+    expect(cookie).toMatch(/SameSite=Lax/i);
+
+    const violations = cspViolations(page);
+    await page.goto('/login');
+    await page.getByRole('button', { name: /^Sign in as Customer\b/ }).click();
+    await expect(page.getByTestId('signed-in-user')).toBeVisible();
+    for (const path of ['/portal', '/portal/board', '/portal/orders', '/portal/orders/ORD-0014', '/portal/orders/new']) {
+      await page.goto(path, { waitUntil: 'networkidle' });
+    }
+    await page.goto('/portal/orders/ORD-0014');
+    await page.getByRole('button', { name: 'Ask for changes' }).click();
+    await expect(page.getByLabel('What should change?')).toBeVisible();
+    expect(violations).toEqual([]);
+  });
+});

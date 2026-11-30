@@ -21,11 +21,24 @@ export function googleConfig(env: Record<string, string | undefined> = process.e
   const clientId = env.GOOGLE_CLIENT_ID?.trim();
   const clientSecret = env.GOOGLE_CLIENT_SECRET?.trim();
   if (!clientId || !clientSecret) return null;
-  return {
-    clientId, clientSecret,
-    authUrl: env.GOOGLE_AUTH_URL || 'https://accounts.google.com/o/oauth2/v2/auth',
-    tokenUrl: env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token',
-  };
+  const authUrl = env.GOOGLE_AUTH_URL || 'https://accounts.google.com/o/oauth2/v2/auth';
+  const tokenUrl = env.GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token';
+  // The ID token is trusted because it comes straight from the token endpoint over TLS, so an
+  // override must be HTTPS too; plain http only to this machine (the e2e stand-in for Google).
+  if (!safeEndpoint(authUrl) || !safeEndpoint(tokenUrl)) {
+    console.error('[google] GOOGLE_AUTH_URL and GOOGLE_TOKEN_URL must be https (or http://localhost): Google sign-in is off');
+    return null;
+  }
+  return { clientId, clientSecret, authUrl, tokenUrl };
+}
+
+function safeEndpoint(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' || (u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname));
+  } catch {
+    return false;
+  }
 }
 
 /** Between leaving for Google and coming back (path /auth/google, 10 minutes). */

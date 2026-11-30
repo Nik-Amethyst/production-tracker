@@ -183,6 +183,13 @@ ADR-19 to ADR-24 record them).
   sign-up does not verify email, so it would allow a takeover), and built a stand-in Google server
   so the e2e run covers the whole round trip offline. It has not been tried against real Google:
   that needs the human's OAuth client (ADR-44).
+- **Customer test, review and OWASP round (1 Dec).** The human asked for customer test cases, a
+  code review with fixes, then an OWASP Top 10 pass, unattended. The AI wrote tests that call the
+  real server actions with a real customer session (every staff action must refuse one), ran an
+  AI code review over the customer features, and fixed what it found; the most serious was staff
+  data reaching the customer's browser in the RSC payload although hidden on screen. It also chose
+  to answer the review's brute-force finding with a 5-second cooldown rather than restore the
+  lockout the human had asked to remove (ADR-45): worth confirming with the human.
 - **Concurrency checked by one machine.** The race test runs 4 processes on one laptop; it proves
   the design refuses collisions cleanly, not how the app behaves under real multi-site load
   (`docs/CONCURRENCY.md`).

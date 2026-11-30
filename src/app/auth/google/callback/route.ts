@@ -1,16 +1,25 @@
 import { cookies } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getDb } from '@/shared/db/client';
-import { linkGoogle, signInWithGoogle, startGoogleSignUp } from '@/modules/identity';
+import { linkGoogle, logSecurityEvent, signInWithGoogle, startGoogleSignUp } from '@/modules/identity';
+import { safeNext } from '@/lib/safe-next';
 import { GOOGLE_SIGN_UP_COOKIE, GOOGLE_STATE_COOKIE, checkIdToken, exchangeCode, googleConfig, redirectUriFor, type GoogleErrorCode, type OAuthState } from '@/lib/google-oauth';
 import { requestOrigin } from '@/lib/request-origin';
 import { currentUser, setSessionCookie } from '@/lib/session';
 import { PORTAL_HOME } from '@/lib/home';
 
+/**
+ * The browser's copy of what we sent to Google. A cookie can be edited by its owner, so every field
+ * is checked again here: `next` goes back through safeNext, `mode` is one of two values.
+ */
 function readState(raw: string | undefined): OAuthState | null {
   try {
-    const s = JSON.parse(raw ?? '') as OAuthState;
-    return typeof s.state === 'string' && typeof s.nonce === 'string' && typeof s.verifier === 'string' ? s : null;
+    const s = JSON.parse(raw ?? '') as Record<string, unknown>;
+    if (typeof s.state !== 'string' || typeof s.nonce !== 'string' || typeof s.verifier !== 'string') return null;
+    return {
+      state: s.state, nonce: s.nonce, verifier: s.verifier,
+      next: safeNext(typeof s.next === 'string' ? s.next : '/'), mode: s.mode === 'link' ? 'link' : 'signin',
+    };
   } catch {
     return null;
   }
@@ -29,19 +38,29 @@ export async function GET(req: NextRequest) {
   const p = req.nextUrl.searchParams;
   const cfg = googleConfig();
   const linking = saved?.mode === 'link';
-  const fail = (code: GoogleErrorCode) =>
-    NextResponse.redirect(new URL(linking ? `${PORTAL_HOME}?google=${code}` : `/login?error=${code}`, origin));
+  const fail = (code: GoogleErrorCode, why?: string) => {
+    // A refused Google sign-in goes in the security log like a wrong password (OWASP A09); a
+    // cancel or a server without Google is not an attack.
+    if (why) {
+      try {
+        logSecurityEvent(getDb(), { type: 'SIGN_IN_FAILED', actor: null, detail: `Google: ${why}` }, new Date());
+      } catch (e) {
+        console.error('[security] could not log Google failure', e);
+      }
+    }
+    return NextResponse.redirect(new URL(linking ? `${PORTAL_HOME}?google=${code}` : `/login?error=${code}`, origin));
+  };
 
   if (!cfg) return fail('google-off');
   if (p.get('error')) return fail('google-cancelled');
   const code = p.get('code');
-  if (!saved || !code || p.get('state') !== saved.state) return fail('google-failed');
+  if (!saved || !code || p.get('state') !== saved.state) return fail('google-failed', saved ? 'state did not match' : 'no sign-in in progress');
 
   const t = await exchangeCode(cfg, { code, verifier: saved.verifier, redirectUri: redirectUriFor(origin) });
-  if (!t.ok) return fail('google-failed');
+  if (!t.ok) return fail('google-failed', 'code exchange refused');
   const now = new Date();
   const who = checkIdToken(t.value, { clientId: cfg.clientId, nonce: saved.nonce, now });
-  if (!who.ok) return fail(/verified/.test(who.error.message) ? 'google-unverified' : 'google-failed');
+  if (!who.ok) return fail(/verified/.test(who.error.message) ? 'google-unverified' : 'google-failed', who.error.message);
 
   try {
     const db = getDb();

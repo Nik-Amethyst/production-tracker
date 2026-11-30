@@ -13,7 +13,14 @@ export function GET(req: NextRequest) {
   if (!cfg) return NextResponse.redirect(new URL('/login?error=google-off', origin));
   const p = req.nextUrl.searchParams;
   const s = newOAuthState(safeNext(p.get('next') ?? undefined), p.get('mode') === 'link' ? 'link' : 'signin');
-  const res = NextResponse.redirect(authorizeUrl(cfg, s, redirectUriFor(origin)));
+  let to: string;
+  try {
+    to = authorizeUrl(cfg, s, redirectUriFor(origin));
+  } catch (e) {
+    console.error('[google] could not build the sign-in address', e);
+    return NextResponse.redirect(new URL('/login?error=google-failed', origin));
+  }
+  const res = NextResponse.redirect(to);
   res.cookies.set(GOOGLE_STATE_COOKIE, JSON.stringify(s), {
     httpOnly: true, sameSite: 'lax', secure: origin.startsWith('https:'), path: '/auth/google', maxAge: 600,
   });
