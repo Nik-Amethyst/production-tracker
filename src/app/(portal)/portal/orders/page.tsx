@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { RotateCcw } from 'lucide-react';
 import { getDb } from '@/shared/db/client';
-import { listOrders, type OrderFilter } from '@/modules/production';
+import { listCustomerOrders, listOrders, type OrderCard, type OrderFilter } from '@/modules/production';
 import { listStations } from '@/modules/catalog';
 import { requireCustomer } from '@/lib/session';
 import { PageHeader } from '@/components/page-header';
@@ -33,7 +33,17 @@ export default async function PortalOrdersPage({ searchParams }: { searchParams:
   const late = one(sp.late) === '1';
   const atRisk = one(sp.atRisk) === '1';
   const filter: OrderFilter = { q, status, stepId: step?.id, late: late || undefined, atRisk: atRisk || undefined };
-  const orders = listOrders(db, filter, new Date()).filter((o) => o.customer?.id === user.customerId);
+  const now = new Date();
+  const matching = listOrders(db, filter, now).filter((o) => o.customer?.id === user.customerId);
+  // One row per customer order (ADR-41) with any item that matches, then orders the factory
+  // entered for them without one (each is a single item).
+  const hit = new Set(matching.map((o) => o.customerOrder?.code).filter(Boolean));
+  const rows: Row[] = [
+    ...listCustomerOrders(db, user.customerId, now).filter((c) => hit.has(c.code)).map((c) => ({
+      code: c.code, caseRef: c.caseRef, dueDate: c.dueDate, status: c.status, items: c.items,
+    })),
+    ...matching.filter((o) => !o.customerOrder).map((o) => ({ code: o.code, caseRef: o.caseRef, dueDate: o.dueDate, status: o.status, items: [o] })),
+  ];
   const filtered = Object.values(filter).some((v) => v !== undefined);
 
   return (
@@ -42,7 +52,7 @@ export default async function PortalOrdersPage({ searchParams }: { searchParams:
       <form method="get" action="/portal/orders" role="search" aria-label="Filter orders" className="mb-3 flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
           Search
-          <input type="search" name="q" defaultValue={q ?? ''} placeholder="Code, product, case, serial or lot" className={cn(field, 'w-72 max-w-full')} />
+          <input type="search" name="q" defaultValue={q ?? ''} placeholder="Order, product, case, serial or lot" className={cn(field, 'w-72 max-w-full')} />
         </label>
         <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
           Status
@@ -74,9 +84,9 @@ export default async function PortalOrdersPage({ searchParams }: { searchParams:
         </Link>
       </form>
       <p aria-live="polite" className="mb-2 text-[0.8125rem] text-muted-foreground tabular-nums">
-        {orders.length} {orders.length === 1 ? 'order' : 'orders'}
+        {rows.length} {rows.length === 1 ? 'order' : 'orders'}
       </p>
-      {orders.length === 0 ? (
+      {rows.length === 0 ? (
         <div className="rounded-lg border border-border bg-card p-6 text-muted-foreground">
           {filtered
             ? <>No orders match these filters — <Link href="/portal/orders" className="underline underline-offset-3">clear filters</Link></>
@@ -85,46 +95,40 @@ export default async function PortalOrdersPage({ searchParams }: { searchParams:
       ) : (
         <div role="region" aria-label="Orders table" tabIndex={0}
           className="relative overflow-x-auto rounded-lg border border-border bg-card outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-          <table aria-label="Orders" className="w-full min-w-[56rem] text-sm">
+          <table aria-label="Orders" className="w-full min-w-[52rem] text-sm">
             <thead className="border-b border-border text-xs text-muted-foreground">
               <tr>
                 <th scope="col" className={th}>Order</th>
-                <th scope="col" className={th}>Product</th>
+                <th scope="col" className={th}>Items</th>
                 <th scope="col" className={th}>Case</th>
-                <th scope="col" className={th}>Step</th>
-                <th scope="col" className={th}>Stage</th>
                 <th scope="col" className={th}>Needed by</th>
-                <th scope="col" className={th}>Serial / lot</th>
-                <th scope="col" className={th}>Expires</th>
                 <th scope="col" className={th}>Status</th>
               </tr>
             </thead>
             <tbody>
-              {orders.map((o) => {
-                const due = o.status === 'ACTIVE' ? (o.late ? 'late' : o.atRisk ? 'risk' : null) : null;
+              {rows.map((r) => {
+                const late = r.status === 'ACTIVE' && r.items.some((o) => o.late);
+                const risk = !late && r.status === 'ACTIVE' && r.items.some((o) => o.atRisk);
+                const done = r.items.filter((o) => o.status === 'COMPLETED').length;
                 return (
-                  <tr key={o.id} className="border-b border-border last:border-0">
+                  <tr key={r.code} className="border-b border-border align-top last:border-0">
                     <td className="px-3 py-2.5">
-                      <Link href={`/portal/orders/${encodeURIComponent(o.code)}`} className="rounded-sm font-medium underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">
-                        {o.code}
+                      <Link href={`/portal/orders/${encodeURIComponent(r.code)}`} className="rounded-sm font-medium underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">
+                        {r.code}
                       </Link>
+                      {r.items.length > 1 && <span className="block text-[0.8125rem] text-muted-foreground tabular-nums">{done} of {r.items.length} items finished</span>}
                     </td>
-                    <td className="px-3 py-2.5">{o.product} <span className="text-muted-foreground">× {o.quantity}</span></td>
-                    <td className="px-3 py-2.5">{o.caseRef.trim() || <span className="text-muted-foreground">—</span>}</td>
                     <td className="px-3 py-2.5">
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        {o.stepName ?? <span className="text-muted-foreground">—</span>}
-                        {o.reworkCount > 0 && <Badge variant="outline" className="text-muted-foreground"><RotateCcw aria-hidden />Rework ×{o.reworkCount}</Badge>}
-                      </span>
+                      <ul aria-label={`Items of ${r.code}`} className="grid gap-1.5">
+                        {r.items.map((o) => <ItemLine key={o.id} order={o} showCode={o.code !== r.code} />)}
+                      </ul>
                     </td>
-                    <td className="px-3 py-2.5 text-muted-foreground">{o.stage === 'IN_PROGRESS' ? 'In progress' : o.stage === 'WAITING' ? 'Waiting' : '—'}</td>
-                    <td className={cn('px-3 py-2.5 tabular-nums', due === 'late' && 'text-late', due === 'risk' && 'text-risk')}>
-                      <time dateTime={o.dueDate}>{formatDate(o.dueDate)}</time>
-                      {due && <span className="ml-1.5 font-medium">{due === 'late' ? 'Late' : 'At risk'}</span>}
+                    <td className="px-3 py-2.5">{r.caseRef.trim() || <span className="text-muted-foreground">—</span>}</td>
+                    <td className={cn('px-3 py-2.5 tabular-nums', late && 'text-late', risk && 'text-risk')}>
+                      <time dateTime={r.dueDate}>{formatDate(r.dueDate)}</time>
+                      {(late || risk) && <span className="ml-1.5 font-medium">{late ? 'Late' : 'At risk'}</span>}
                     </td>
-                    <td className="px-3 py-2.5 font-mono text-[0.8125rem]">{o.deviceIds.join(', ') || <span className="font-sans text-muted-foreground">—</span>}</td>
-                    <td className="px-3 py-2.5 tabular-nums">{o.expiresOn ? <ExpiryText expiresOn={o.expiresOn} expired={o.expired} /> : <span className="text-muted-foreground">—</span>}</td>
-                    <td className="px-3 py-2.5"><StatusBadge status={o.status} /></td>
+                    <td className="px-3 py-2.5"><StatusBadge status={r.status} /></td>
                   </tr>
                 );
               })}
@@ -133,5 +137,28 @@ export default async function PortalOrdersPage({ searchParams }: { searchParams:
         </div>
       )}
     </>
+  );
+}
+
+type Row = { code: string; caseRef: string; dueDate: string; status: OrderCard['status']; items: OrderCard[] };
+
+/** One item: its product and quantity, where it is (or its serial/lot and expiry once finished). */
+function ItemLine({ order: o, showCode }: { order: OrderCard; showCode: boolean }) {
+  return (
+    <li className="grid gap-0.5">
+      <span>
+        {o.product} <span className="text-muted-foreground">× {o.quantity}</span>{' '}
+        {showCode && <Link href={`/portal/orders/${encodeURIComponent(o.code)}`} className="text-[0.8125rem] text-muted-foreground tabular-nums underline-offset-3 hover:underline">{o.code}</Link>}
+        {o.reworkCount > 0 && <Badge variant="outline" className="ml-1.5 text-muted-foreground"><RotateCcw aria-hidden />Rework ×{o.reworkCount}</Badge>}
+      </span>
+      <span className="text-[0.8125rem] text-muted-foreground">
+        {o.status === 'ACTIVE' && o.stepName
+          ? `${o.stage === 'IN_PROGRESS' ? 'In progress at' : 'Waiting for'} ${o.stepName}`
+          : o.status === 'COMPLETED'
+            ? <>Finished{o.deviceIds.length > 0 && <> · <span className="font-mono">{o.deviceIds.join(', ')}</span></>}
+              {o.expiresOn && <> · expires <ExpiryText expiresOn={o.expiresOn} expired={o.expired} /></>}</>
+            : 'Cancelled'}
+      </span>
+    </li>
   );
 }

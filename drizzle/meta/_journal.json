@@ -99,6 +99,13 @@
       "when": 1796019579326,
       "tag": "0013_customer_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796023597327,
+      "tag": "0014_customer_orders",
+      "breakpoints": true
     }
   ]
 }

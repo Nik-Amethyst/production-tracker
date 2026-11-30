@@ -32,11 +32,13 @@ test('a customer signs up, lands on their dashboard and places an order', async 
   await page.getByRole('link', { name: 'New order' }).click();
   await page.getByRole('button', { name: 'Place order' }).click();
   await expect(page.locator('form').getByRole('alert')).toHaveText('Choose a product');
-  await page.getByLabel('Product').selectOption({ label: 'Cranial plate' });
-  await page.getByLabel('Quantity').fill('2');
+  await page.getByLabel('Item 1 product').selectOption({ label: 'Cranial plate' });
+  await page.getByLabel('Item 1 quantity').fill('2');
   await page.getByLabel('Case reference (optional)').fill('RBC-001');
   await page.getByRole('button', { name: 'Place order' }).click();
 
+  await expect(page).toHaveURL('/portal/orders/CO-0001');
+  await page.getByRole('list', { name: 'Items' }).getByRole('link', { name: /Cranial plate/ }).click();
   await expect(page).toHaveURL('/portal/orders/ORD-0016');
   await expect(page.getByTestId('portal-where')).toHaveText('Waiting for Design Review');
   // Resource consumption: nothing used yet, against the plan for the whole order.
@@ -53,6 +55,47 @@ test('a customer signs up, lands on their dashboard and places an order', async 
   await expect(page.getByRole('list', { name: 'Recent activity' })).toContainText('ORD-0016 · Created');
 });
 
+test('one order with several items: each is made on its own, and the order tracks them all', async ({ page, browser }) => {
+  await signInAs(page, 'Customer');
+  await page.goto('/portal/orders/new');
+  await page.getByLabel('Item 1 product').selectOption({ label: 'Cranial plate' });
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await page.getByLabel('Item 2 product').selectOption({ label: 'Cranial plate' });
+  await page.getByRole('button', { name: 'Place order (2 items)' }).click();
+  await expect(page.getByText('This product is already in the order — change its quantity instead')).toBeVisible();
+  await expect(page.getByLabel('Item 2 product')).toHaveAttribute('aria-invalid', 'true');
+
+  await page.getByLabel('Item 2 product').selectOption({ label: 'Knee cutting guide' });
+  await page.getByLabel('Item 2 quantity').fill('3');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await page.getByRole('button', { name: 'Remove item 3' }).click();
+  await page.getByRole('button', { name: 'Place order (2 items)' }).click();
+
+  await expect(page).toHaveURL('/portal/orders/CO-0001');
+  const items = page.getByRole('list', { name: 'Items' }).getByRole('listitem');
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText('1. Cranial plate × 1');
+  await expect(items.nth(0)).toContainText('Waiting for Design Review · step 1 of 7');
+  await expect(items.nth(1)).toContainText('2. Knee cutting guide × 3');
+  await expect(page.getByRole('list', { name: 'Resources' })).toContainText('PA12 nylon powder');
+  await expect(page.getByRole('list', { name: 'Resources' })).toContainText('Ti-6Al-4V powder');
+
+  await items.nth(1).getByRole('link').click();
+  await expect(page.getByTestId('part-of')).toHaveText('Item 2 of 2 in order CO-0001');
+
+  await page.goto('/portal/orders');
+  const row = page.getByRole('table', { name: 'Orders' }).getByRole('row', { name: /CO-0001/ });
+  await expect(row.getByRole('list', { name: 'Items of CO-0001' }).getByRole('listitem')).toHaveCount(2);
+  await expect(row).toContainText('0 of 2 items finished');
+
+  // Staff see two ordinary production orders, each marked with its customer order.
+  const admin = await (await browser.newContext({ storageState: 'playwright/.auth/admin.json' })).newPage();
+  await admin.goto('/orders?q=CO-0001');
+  await expect(admin.locator('tbody tr')).toHaveCount(2);
+  await admin.goto('/orders/ORD-0017');
+  await expect(admin.getByTestId('customer-order')).toHaveText('Item 2 of 2 in CO-0001');
+});
+
 test('sign-up errors point at the field, and a taken username creates nothing', async ({ page }) => {
   await signUp(page, { Username: 'admin' });
   await expect(page.getByLabel('Username', { exact: true })).toHaveAttribute('aria-invalid', 'true');
@@ -63,7 +106,7 @@ test('sign-up errors point at the field, and a taken username creates nothing', 
 test('a past due date is refused', async ({ page }) => {
   await signInAs(page, 'Customer');
   await page.goto('/portal/orders/new');
-  await page.getByLabel('Product').selectOption({ label: 'Cranial plate' });
+  await page.getByLabel('Item 1 product').selectOption({ label: 'Cranial plate' });
   await page.getByLabel('Needed by').fill('2020-01-01');
   await page.getByRole('button', { name: 'Place order' }).click();
   await expect(page.getByText('Choose a due date from today on')).toBeVisible();
@@ -102,10 +145,10 @@ test('the demo customer sees only their own orders and none of the staff app', a
 test('staff see the customer order on the line and the account on Users', async ({ page, browser }) => {
   await signUp(page);
   await page.goto('/portal/orders/new');
-  await page.getByLabel('Product').selectOption({ label: 'Talus replacement' });
+  await page.getByLabel('Item 1 product').selectOption({ label: 'Talus replacement' });
   await page.getByRole('button', { name: 'Place order' }).click();
-  await expect(page).toHaveURL(/\/portal\/orders\/ORD-\d{4}$/);
-  const code = page.url().split('/').pop()!;
+  await expect(page).toHaveURL('/portal/orders/CO-0001');
+  const code = 'ORD-0016';
 
   const admin = await (await browser.newContext({ storageState: 'playwright/.auth/admin.json' })).newPage();
   await admin.goto(`/orders/${code}`);

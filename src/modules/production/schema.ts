@@ -1,5 +1,20 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { index, integer, real, sqliteTable, text, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
+
+/**
+ * What a customer ordered at once (ADR-41): one or more items, each its own production order with
+ * its own route. Shared by its items: the customer, case reference and needed-by date.
+ */
+export const customerOrders = sqliteTable('customer_orders', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  code: text('code').notNull().unique(),
+  // No FK: refers to customers' customers.id (module boundary).
+  customerId: integer('customer_id').notNull(),
+  caseRef: text('case_ref').notNull(),
+  dueDate: text('due_date').notNull(),
+  createdAt: text('created_at').notNull(),
+  createdBy: text('created_by').notNull(),
+});
 
 export const orders = sqliteTable(
   'orders',
@@ -36,6 +51,9 @@ export const orders = sqliteTable(
     expiresOn: text('expires_on'),
     /** Who the order is for (ADR-36); null only for orders made before customers. No FK: customers module. */
     customerId: integer('customer_id'),
+    /** The customer order this is an item of, and its number there (ADR-41); null for staff-made orders. */
+    customerOrderId: integer('customer_order_id').references((): AnySQLiteColumn => customerOrders.id),
+    itemNo: integer('item_no'),
     /** Copied from the product at creation (ADR-36): serial per unit or one lot. */
     tracking: text('tracking', { enum: ['SERIAL', 'LOT'] }).notNull().default('LOT'),
     reworkCount: integer('rework_count').notNull().default(0),

@@ -145,6 +145,12 @@ function OrderMeta({ order }: { order: OrderCard }) {
           <span aria-hidden>·</span>
         </>
       )}
+      {order.customerOrder && (
+        <>
+          <span data-testid="customer-order">Item {order.customerOrder.item} of {order.customerOrder.items} in {order.customerOrder.code}</span>
+          <span aria-hidden>·</span>
+        </>
+      )}
       {order.caseRef.trim() !== '' && (
         <>
           <span>Case {order.caseRef}</span>

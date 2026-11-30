@@ -1,11 +1,11 @@
-import { and, asc, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
 import type { Db } from '@/shared/db/client';
 import { listMachines, listStations, orderability, type ShelfLife, type Station } from '@/modules/catalog';
 import { isExpired } from '@/shared/dates';
 import { getResourcesByIds } from '@/modules/inventory';
 import { timeline } from '@/modules/traceability';
 import { listLabour } from '@/modules/workforce';
-import { deviceIds, orderOperations, orders } from './schema';
+import { customerOrders, deviceIds, orderOperations, orders } from './schema';
 import { listCustomers } from '@/modules/customers';
 import { loadRoute, loadRoutes, type RouteStep } from './route';
 import type { OrderStatus, Priority, Stage, StepDef } from './domain/machine';
@@ -51,6 +51,17 @@ export type OrderCard = {
   customer: { id: number; code: string; name: string } | null;
   /** ADR-36: serial per unit or one lot; `deviceIds` are assigned when the order finishes. */
   tracking: 'SERIAL' | 'LOT'; deviceIds: string[];
+  /** ADR-41: the customer order this is item `item` of (out of `items`); null for staff-made orders. */
+  customerOrder: { code: string; item: number; items: number } | null;
+};
+
+/**
+ * A customer's order of one or more items (ADR-41). Its status follows its items: active while
+ * any item is, cancelled when all were, otherwise completed.
+ */
+export type CustomerOrderView = {
+  id: number; code: string; customerId: number; caseRef: string; dueDate: string; createdAt: string;
+  items: OrderCard[]; status: OrderStatus; late: boolean; finished: number;
 };
 /**
  * An active person as the Start dialog sees them: which stations their role works at, and the
@@ -79,6 +90,9 @@ function loadCards(db: Db, now: Date): OrderCard[] {
   const people = new Map(listLabour(db, { includeArchived: true }).map((p) => [p.id, p.name]));
   const machines = new Map(listMachines(db, { includeArchived: true }).map((m) => [m.id, m]));
   const clients = new Map(listCustomers(db, { includeArchived: true }).map((c) => [c.id, c]));
+  const groups = new Map(db.select().from(customerOrders).all().map((c) => [c.id, c.code]));
+  const itemCount = new Map<number, number>();
+  for (const o of rows) if (o.customerOrderId !== null) itemCount.set(o.customerOrderId, (itemCount.get(o.customerOrderId) ?? 0) + 1);
   const numbers = new Map<number, string[]>();
   for (const d of db.select().from(deviceIds).orderBy(asc(deviceIds.id)).all()) {
     numbers.set(d.orderId, [...(numbers.get(d.orderId) ?? []), d.code]);
@@ -105,6 +119,8 @@ function loadCards(db: Db, now: Date): OrderCard[] {
       expiresOn: o.expiresOn, expired: isExpired(o.expiresOn, now),
       customer: (() => { const c = o.customerId === null ? undefined : clients.get(o.customerId); return c ? { id: c.id, code: c.code, name: c.name } : null; })(),
       tracking: o.tracking, deviceIds: numbers.get(o.id) ?? [],
+      customerOrder: o.customerOrderId === null ? null
+        : { code: groups.get(o.customerOrderId) ?? '?', item: o.itemNo ?? 1, items: itemCount.get(o.customerOrderId) ?? 1 },
     };
   });
 }
@@ -174,7 +190,7 @@ export function listOrders(db: Db, filter: OrderFilter, now: Date): OrderCard[] 
   const q = filter.q?.trim().toLowerCase();
   return loadCards(db, now)
     // Search also finds an order by its customer or a device's serial or lot (ADR-36).
-    .filter((o) => !q || [o.code, o.product, o.caseRef, o.customer?.name ?? '', ...o.deviceIds].some((f) => f.toLowerCase().includes(q)))
+    .filter((o) => !q || [o.code, o.product, o.caseRef, o.customer?.name ?? '', o.customerOrder?.code ?? '', ...o.deviceIds].some((f) => f.toLowerCase().includes(q)))
     .filter((o) => !filter.status || o.status === filter.status)
     .filter((o) => filter.stepId === undefined || o.stepId === filter.stepId)
     .filter((o) => !filter.priority || o.priority === filter.priority)
@@ -260,4 +276,26 @@ export function findOrdersForTrace(db: Db, query: string, now: Date): OrderCard[
 /** Does any order name this customer? Then it is archived, not deleted. */
 export function isCustomerUsed(db: Pick<Db, 'select'>, customerId: number): boolean {
   return !!db.select({ id: orders.id }).from(orders).where(eq(orders.customerId, customerId)).get();
+}
+
+function toCustomerOrder(c: typeof customerOrders.$inferSelect, cards: OrderCard[]): CustomerOrderView {
+  const items = cards.filter((o) => o.customerOrder?.code === c.code).sort((a, b) => (a.customerOrder!.item - b.customerOrder!.item));
+  const status: OrderStatus = items.some((o) => o.status === 'ACTIVE') ? 'ACTIVE'
+    : items.length > 0 && items.every((o) => o.status === 'CANCELLED') ? 'CANCELLED' : 'COMPLETED';
+  return {
+    id: c.id, code: c.code, customerId: c.customerId, caseRef: c.caseRef, dueDate: c.dueDate, createdAt: c.createdAt,
+    items, status, late: items.some((o) => o.late), finished: items.filter((o) => o.status === 'COMPLETED').length,
+  };
+}
+
+/** A customer's orders (ADR-41), newest first. */
+export function listCustomerOrders(db: Db, customerId: number, now: Date): CustomerOrderView[] {
+  const cards = loadCards(db, now);
+  return db.select().from(customerOrders).where(eq(customerOrders.customerId, customerId)).orderBy(desc(customerOrders.id)).all()
+    .map((c) => toCustomerOrder(c, cards));
+}
+
+export function getCustomerOrder(db: Db, code: string, now: Date): CustomerOrderView | null {
+  const c = db.select().from(customerOrders).where(eq(customerOrders.code, code.trim().toUpperCase())).get();
+  return c ? toCustomerOrder(c, loadCards(db, now)) : null;
 }

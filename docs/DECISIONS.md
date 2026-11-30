@@ -1097,3 +1097,31 @@ lights the longest matching link.
 **Consequences.** Customers and staff share one look and the same components, so a change to the
 board card or chart shows in both; the `customerView` and `showCapacity` switches mark what
 customers must not see.
+
+## ADR-41 One customer order, several items
+
+**Context.** The user asked that one order from a customer can hold more than one item. An order
+here is one product moving through that product's route (ADR-25); the board, steps, reservations,
+history, serial numbers and traceability are all per order.
+
+**Decision.**
+- **A customer order (`CO-####`, table `customer_orders`) groups production orders.** Placing one
+  creates the customer order and one production order (`ORD-####`) per item, in one transaction,
+  so a bad item leaves nothing behind. Each item keeps its own route, quantity, steps, serial or
+  lot, and history, exactly as before; `orders` gains `customer_order_id` and `item_no`.
+- **Items share** the customer, case reference and needed-by date. A product appears once per
+  order (change its quantity instead); 1 to 20 items. Errors name the row (`items.<i>.<field>`).
+- **Status follows the items:** active while any item is active, cancelled when every item was,
+  otherwise completed.
+- **Portal:** New order has item rows (Add item, Remove). Orders lists one row per customer order
+  with its items and where each is; `/portal/orders/CO-…` shows every item's progress and the
+  resources of all items; an item page says "Item 2 of 3 in order CO-…".
+- **Staff** see ordinary production orders on the board and lists; the order page says which
+  customer order an item belongs to, and searching `CO-…` finds its items.
+
+**Alternatives.** Several products inside one production order (every step, reservation, event
+and serial would need a per-item dimension: a rewrite of the core for one form). Several
+products on one route (products have different routes, e.g. the knee guide skips CNC).
+
+**Consequences.** Staff New order still makes a single order without a customer order. Items of
+one customer order can finish on different days; the customer order is done when all are.

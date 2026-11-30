@@ -119,8 +119,9 @@ has used against plan. **New order** sits in the top bar for roles that may crea
 sign-in page (organisation, name, email, username, password) and lands on the same sidebar app as
 staff, with only their orders: **Dashboard** (active, completed, late and at-risk counts, their
 orders by step, recent activity), **Production board** (each of their orders at its step,
-read-only) and **Orders** (search and filters, serial or lot numbers, expiry). **New order** asks for the product, quantity, needed-by date
-and their case reference; it goes straight onto the line. An order's page shows its progress, the
+read-only) and **Orders** (search and filters, serial or lot numbers, expiry). **New order** takes
+one or more items (product and quantity; **Add item**), a needed-by date and their case reference.
+It becomes customer order `CO-…`, and each item goes onto the line as its own order. An order's page shows its progress, the
 materials and machine time used so far against the plan, and its history. Customers see only
 their own orders; staff see customer orders like any other and the accounts on the Users page.
 

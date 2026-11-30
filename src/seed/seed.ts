@@ -14,7 +14,7 @@ import { eq } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
   appMeta, orderEvents, orderOperationLines, orderOperations, orders, purchaseReceipts, receiptLines, resources,
-  stockMovements, uomConversions, uoms, lotHolds, labourers, labourRoles, labourRoleStations, machines, lotExpiries, deviceIds, customers,
+  stockMovements, uomConversions, uoms, lotHolds, labourers, labourRoles, labourRoleStations, machines, lotExpiries, deviceIds, customers, customerOrders,
 } from '@/shared/db/schema';
 import {
   bomLines, products, sopOperationResources, sopOperations, stations as stationsTable,
@@ -192,6 +192,7 @@ function wipe(db: Db): void {
   db.delete(orderOperations).run();
   db.delete(deviceIds).run();
   db.delete(orders).run();
+  db.delete(customerOrders).run();
   db.delete(customers).run();
   db.delete(machines).run();
   db.delete(labourers).run();

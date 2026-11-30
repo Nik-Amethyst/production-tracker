@@ -14,7 +14,7 @@ import { hasEventsForLabourer, hasEventsForMachine, hasEventsForStep, record, ty
 import { getMachine, getProductCode, listStations, orderability } from '@/modules/catalog';
 import { getCustomer } from '@/modules/customers';
 import { getLabourer } from '@/modules/workforce';
-import { deviceIds, orderOperationLines, orderOperations, orders } from './schema';
+import { customerOrders, deviceIds, orderOperationLines, orderOperations, orders } from './schema';
 import { loadRoute } from './route';
 import { capacityOf } from './capacity';
 import { addPeriod, localYmd } from '@/shared/dates';
@@ -216,7 +216,16 @@ export function createOrder(db: Db, input: unknown, ctx: Ctx): Result<{ id: numb
     return err('INVALID_INPUT', issue.message, field === undefined ? undefined : String(field));
   }
   const v = parsed.data;
-  return runCommand(db, (tx) => {
+  return runCommand(db, (tx) => insertOrder(tx, v, ctx));
+}
+
+type OrderInput = z.infer<typeof createOrderSchema>;
+
+/** One production order inside the caller's transaction; `item` links it to a customer order (ADR-41). */
+function insertOrder(
+  tx: Tx, v: OrderInput, ctx: Ctx, item?: { customerOrderId: number; customerOrderCode: string; itemNo: number },
+): Result<{ id: number; code: string }> {
+  {
     const product = orderability(tx, v.productId);
     if (!product.ok) {
       return product.error.code === 'NOT_FOUND'
@@ -242,6 +251,7 @@ export function createOrder(db: Db, input: unknown, ctx: Ctx): Result<{ id: numb
       caseRef: v.caseRef, quantity: v.quantity, priority: v.priority, dueDate: v.dueDate,
       shelfLifeAmount: p.product.shelfLife?.amount ?? null, shelfLifeUnit: p.product.shelfLife?.unit ?? null,
       customerId: customer.id, tracking: p.product.tracking,
+      customerOrderId: item?.customerOrderId ?? null, itemNo: item?.itemNo ?? null,
       status: 'ACTIVE', currentStepId: null, currentOperationId: null, stage: 'WAITING', reworkCount: 0, version: 0,
       createdAt: ts, updatedAt: ts,
     }).returning().get();
@@ -252,9 +262,75 @@ export function createOrder(db: Db, input: unknown, ctx: Ctx): Result<{ id: numb
       productId: p.product.id, productCode: p.product.code, product: p.product.name, productRevision: p.product.revision,
       caseRef: v.caseRef, quantity: v.quantity, priority: v.priority, dueDate: v.dueDate,
       customerId: customer.id, customerCode: customer.code, customer: customer.name,
+      ...(item ? { customerOrderCode: item.customerOrderCode, itemNo: item.itemNo } : {}),
       ...(shortages.length > 0 ? { materialShort: true } : {}),
     })]);
     return ok({ id: row.id, code });
+  }
+}
+
+export const MAX_ITEMS = 20;
+const ITEMS_MSG = `Add from 1 to ${MAX_ITEMS} items`;
+
+export const customerOrderSchema = z.object({
+  customerId: z.preprocess(wholeNumber, z.number({ error: CUSTOMER_MSG }).int({ error: CUSTOMER_MSG }).min(1, { error: CUSTOMER_MSG })),
+  caseRef: z.string({ error: 'Case reference must be text' }).trim()
+    .max(40, { error: 'Case reference must be 40 characters or fewer' }).default(''),
+  dueDate: z.string({ error: 'Enter a due date' })
+    .regex(/^\d{4}-\d{2}-\d{2}$/, { error: 'Due date must be a valid date (YYYY-MM-DD)' })
+    .refine(isCalendarDate, { error: 'Due date must be a valid date (YYYY-MM-DD)' }),
+  items: z.array(z.object({ productId: z.unknown(), quantity: z.unknown() }), { error: ITEMS_MSG })
+    .min(1, { error: ITEMS_MSG }).max(MAX_ITEMS, { error: ITEMS_MSG }),
+});
+
+/**
+ * A customer's order of one or more items (ADR-41): a CO-#### record and one production order per
+ * item, all in one transaction, so a bad item leaves nothing behind. Items share the customer,
+ * case reference and needed-by date; each follows its own product's route. A product appears once
+ * (change its quantity instead). Material shortages are accepted, as for any customer order
+ * (ADR-38). Errors on an item name its field as `items.<i>.<field>`.
+ */
+export function createCustomerOrder(
+  db: Db, input: unknown, ctx: Ctx,
+): Result<{ code: string; orders: { id: number; code: string }[] }> {
+  const parsed = customerOrderSchema.safeParse(input);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return err('INVALID_INPUT', issue.message, issue.path.length ? issue.path.map(String).join('.') : undefined);
+  }
+  const v = parsed.data;
+  const seen = new Set<unknown>();
+  for (const [i, it] of v.items.entries()) {
+    const id = wholeNumber(it.productId);
+    if (typeof id === 'number' && seen.has(id)) return err('INVALID_INPUT', 'This product is already in the order — change its quantity instead', `items.${i}.productId`);
+    seen.add(id);
+  }
+  return runCommand(db, (tx) => {
+    const { max } = tx.select({ max: sql<number | null>`max(cast(substr(${customerOrders.code}, 4) as integer))` })
+      .from(customerOrders).get()!;
+    const code = `CO-${String((max ?? 0) + 1).padStart(4, '0')}`;
+    const co = tx.insert(customerOrders).values({
+      code, customerId: v.customerId as number, caseRef: v.caseRef, dueDate: v.dueDate,
+      createdAt: ctx.now.toISOString(), createdBy: normaliseActor(ctx.actor) ?? 'Unknown',
+    }).returning({ id: customerOrders.id }).get();
+    const made: { id: number; code: string }[] = [];
+    for (const [i, it] of v.items.entries()) {
+      const one = createOrderSchema.safeParse({
+        productId: it.productId, customerId: v.customerId, caseRef: v.caseRef, quantity: it.quantity,
+        priority: 'NORMAL', dueDate: v.dueDate, acceptShortage: true,
+      });
+      if (!one.success) {
+        const issue = one.error.issues[0];
+        return err('INVALID_INPUT', issue.message, `items.${i}.${String(issue.path[0] ?? 'productId')}`);
+      }
+      const r = insertOrder(tx, one.data, ctx, { customerOrderId: co.id, customerOrderCode: code, itemNo: i + 1 });
+      if (!r.ok) {
+        const f = r.error.field;
+        return err(r.error.code, r.error.message, f === 'productId' || f === 'quantity' ? `items.${i}.${f}` : f);
+      }
+      made.push(r.value);
+    }
+    return ok({ code, orders: made });
   });
 }
 

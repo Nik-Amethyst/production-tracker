@@ -1,8 +1,8 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
-import { getDb } from '@/shared/db/client';
-import { getOrderByCode, getOrderProgress, getOrderRoute } from '@/modules/production';
+import { getDb, type Db } from '@/shared/db/client';
+import { getCustomerOrder, getOrderByCode, getOrderProgress, getOrderRoute, type CustomerOrderView, type OrderCard } from '@/modules/production';
 import { listResources } from '@/modules/inventory';
 import { timeline } from '@/modules/traceability';
 import { consumptionVisits, historyRows, safeDecode } from '@/lib/order-history';
@@ -31,25 +31,19 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ co
   const user = await requireCustomer();
   const db = getDb();
   const decoded = safeDecode(code);
+  // A CO- code is a whole customer order (ADR-41); anything else one item (a production order).
+  const group = decoded === null ? null : getCustomerOrder(db, decoded, new Date());
+  if (group) {
+    if (group.customerId !== user.customerId) notFound();
+    return <CustomerOrderPage group={group} />;
+  }
   const order = decoded === null ? null : getOrderByCode(db, decoded, new Date());
   if (!order || order.customer?.id !== user.customerId) notFound();
 
   const progress = getOrderProgress(db, order.id);
   const events = timeline(db, order.id);
 
-  // Planned: every operation's recipe on the order's own route, times the quantity.
-  // Used: what each completed step (and failed inspection) recorded.
-  const names = new Map(listResources(db, { includeArchived: true }).map((r) => [r.id, r]));
-  const rows = new Map<number, { name: string; unit: string; kind: string; planned: number; used: number }>();
-  const row = (id: number) => {
-    const r = names.get(id);
-    const e = rows.get(id) ?? { name: r?.name ?? '?', unit: r?.unit ?? '', kind: r?.kind ?? 'MATERIAL', planned: 0, used: 0 };
-    rows.set(id, e);
-    return e;
-  };
-  for (const step of getOrderRoute(db, order.id)) for (const l of step.recipe) row(l.resourceId).planned += l.quantityPerUnit * order.quantity;
-  for (const v of consumptionVisits(events)) for (const l of v.lines) row(l.resourceId).used += l.actual;
-  const resources = [...rows.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+  const resources = resourceUse(db, [order]);
 
   const late = order.status === 'ACTIVE' && order.late;
   const where = order.status === 'ACTIVE' && order.stepName
@@ -68,6 +62,14 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ co
           <StatusBadge status={order.status} />
         </h1>
         <p className="text-lg">{order.product} <span className="text-muted-foreground">× {order.quantity}</span></p>
+        {order.customerOrder && (
+          <p data-testid="part-of">
+            Item {order.customerOrder.item} of {order.customerOrder.items} in order{' '}
+            <Link href={`/portal/orders/${encodeURIComponent(order.customerOrder.code)}`} className="font-medium text-primary underline-offset-3 hover:underline">
+              {order.customerOrder.code}
+            </Link>
+          </p>
+        )}
         <p className="flex flex-wrap gap-x-2 text-muted-foreground tabular-nums">
           {order.caseRef.trim() !== '' && <span>Case {order.caseRef} ·</span>}
           <span className={cn(late && 'text-late')}>
@@ -97,29 +99,7 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ co
         <OrderStepper progress={progress} status={order.status} />
       </Section>
 
-      <Section id="resources" title="Resources" note="Used so far, against the plan for the whole order: materials and machine time.">
-        <ul aria-label="Resources" className="grid gap-3">
-          {resources.map((r) => {
-            const planned = roundQty(r.planned);
-            const used = roundQty(r.used);
-            const scale = Math.max(planned, used, Number.EPSILON);
-            return (
-              <li key={r.name} className="grid gap-1">
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="font-medium">{r.name}</span>
-                  <span className="tabular-nums">
-                    <span className="font-semibold">{formatQty(used, r.unit)}</span>
-                    <span className="text-muted-foreground"> of {formatQty(planned, r.unit)}</span>
-                  </span>
-                </span>
-                <span aria-hidden className="h-2 overflow-hidden rounded-full bg-foreground/10">
-                  <span className="block h-full rounded-full bg-foreground/60" style={{ width: `${Math.round((used / scale) * 100)}%` }} />
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </Section>
+      <Resources resources={resources} note="Used so far, against the plan for this item: materials and machine time." />
 
       <Section id="history" title="History" note="Newest first.">
         <ol aria-label="History" className="grid divide-y divide-border">
@@ -132,6 +112,118 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ co
           ))}
         </ol>
       </Section>
+    </div>
+  );
+}
+
+type ResourceUse = { name: string; unit: string; kind: string; planned: number; used: number };
+
+/**
+ * Planned: every operation's recipe on each order's own route, times its quantity. Used: what each
+ * completed step (and failed inspection) recorded. Summed over the given orders.
+ */
+function resourceUse(db: Db, orders: OrderCard[]): ResourceUse[] {
+  const names = new Map(listResources(db, { includeArchived: true }).map((r) => [r.id, r]));
+  const rows = new Map<number, ResourceUse>();
+  const row = (id: number) => {
+    const r = names.get(id);
+    const e = rows.get(id) ?? { name: r?.name ?? '?', unit: r?.unit ?? '', kind: r?.kind ?? 'MATERIAL', planned: 0, used: 0 };
+    rows.set(id, e);
+    return e;
+  };
+  for (const o of orders) {
+    for (const step of getOrderRoute(db, o.id)) for (const l of step.recipe) row(l.resourceId).planned += l.quantityPerUnit * o.quantity;
+    for (const v of consumptionVisits(timeline(db, o.id))) for (const l of v.lines) row(l.resourceId).used += l.actual;
+  }
+  return [...rows.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+}
+
+function Resources({ resources, note }: { resources: ResourceUse[]; note: string }) {
+  return (
+    <Section id="resources" title="Resources" note={note}>
+      <ul aria-label="Resources" className="grid gap-3">
+        {resources.map((r) => {
+          const planned = roundQty(r.planned);
+          const used = roundQty(r.used);
+          const scale = Math.max(planned, used, Number.EPSILON);
+          return (
+            <li key={r.name} className="grid gap-1">
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="font-medium">{r.name}</span>
+                <span className="tabular-nums">
+                  <span className="font-semibold">{formatQty(used, r.unit)}</span>
+                  <span className="text-muted-foreground"> of {formatQty(planned, r.unit)}</span>
+                </span>
+              </span>
+              <span aria-hidden className="h-2 overflow-hidden rounded-full bg-foreground/10">
+                <span className="block h-full rounded-full bg-foreground/60" style={{ width: `${Math.round((used / scale) * 100)}%` }} />
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </Section>
+  );
+}
+
+/** A whole customer order (ADR-41): each item with where it is, and the resources of all items. */
+function CustomerOrderPage({ group }: { group: CustomerOrderView }) {
+  const late = group.status === 'ACTIVE' && group.late;
+  return (
+    <div className="grid gap-5">
+      <Link href="/portal/orders" className="inline-flex min-h-9 w-fit items-center gap-1 text-[0.8125rem] text-muted-foreground hover:text-foreground">
+        <ChevronLeft aria-hidden className="size-4" />All orders
+      </Link>
+      <header className="grid gap-1.5">
+        <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-[-0.01em]">
+          <span className="tabular-nums">{group.code}</span>
+          <StatusBadge status={group.status} />
+        </h1>
+        <p className="text-lg">
+          {group.items.length} {group.items.length === 1 ? 'item' : 'items'}
+          <span className="text-muted-foreground"> · {group.finished} finished</span>
+        </p>
+        <p className="flex flex-wrap gap-x-2 text-muted-foreground tabular-nums">
+          {group.caseRef.trim() !== '' && <span>Case {group.caseRef} ·</span>}
+          <span className={cn(late && 'text-late')}>
+            Needed by <time dateTime={group.dueDate}>{formatDate(group.dueDate)}</time>{late && <span className="font-medium"> · Late</span>}
+          </span>
+        </p>
+      </header>
+
+      <Section id="items" title="Items" note="Each item is made on its own and moves through its own steps. Open one to see its progress.">
+        <ol aria-label="Items" className="grid divide-y divide-border">
+          {group.items.map((o) => {
+            const done = o.route.length === 0 ? 0 : o.status === 'COMPLETED' ? o.route.length
+              : Math.max(0, (o.operation ? o.route.findIndex((r) => r.id === o.operation!.id) : 0));
+            return (
+              <li key={o.id}>
+                <Link href={`/portal/orders/${encodeURIComponent(o.code)}`}
+                  className="grid gap-1.5 py-3 outline-none hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/30">
+                  <span className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="font-medium">{o.customerOrder?.item}. {o.product} <span className="font-normal text-muted-foreground">× {o.quantity}</span></span>
+                    <span className="text-[0.8125rem] text-muted-foreground tabular-nums">{o.code}</span>
+                  </span>
+                  <span aria-hidden className="flex gap-1">
+                    {o.route.map((r, i) => (
+                      <span key={r.id} className={cn('h-1.5 flex-1 rounded-full', i < done ? 'bg-done' : i === done && o.status === 'ACTIVE' ? 'bg-foreground/60' : 'bg-foreground/12')} />
+                    ))}
+                  </span>
+                  <span className="text-[0.8125rem]">
+                    {o.status === 'ACTIVE' && o.stepName
+                      ? `${o.stage === 'IN_PROGRESS' ? 'In progress at' : 'Waiting for'} ${o.stepName} · step ${done + 1} of ${o.route.length}`
+                      : o.status === 'COMPLETED'
+                        ? <>Finished{o.deviceIds.length > 0 && <> · <span className="font-mono">{o.deviceIds.join(', ')}</span></>}</>
+                        : 'Cancelled'}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ol>
+      </Section>
+
+      <Resources resources={resourceUse(getDb(), group.items)} note="Used so far by all items, against the plan for the whole order." />
     </div>
   );
 }

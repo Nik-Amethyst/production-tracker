@@ -3,13 +3,13 @@
 import { revalidatePath } from 'next/cache';
 import { getDb } from '@/shared/db/client';
 import { localYmd } from '@/shared/dates';
-import { createOrder } from '@/modules/production';
+import { createCustomerOrder } from '@/modules/production';
 import { authorize } from '@/lib/session';
 
 export type PortalResult = { ok: true; code: string } | { ok: false; error: string; field?: string };
 
 /**
- * A customer places an order for their own organisation (ADR-38). The customer comes from the
+ * A customer places an order of one or more items for their own organisation (ADR-38, ADR-41). The customer comes from the
  * session, never the form, so one customer cannot order for another. Customer orders are normal
  * priority; a material shortage is accepted (planners see "Material out of stock"), so stock
  * levels are never shown to a customer.
@@ -25,9 +25,9 @@ export async function placeOrderAction(input: unknown): Promise<PortalResult> {
     return { ok: false, error: 'Choose a due date from today on', field: 'dueDate' };
   }
   try {
-    const r = createOrder(getDb(), {
-      productId: raw.productId, customerId: user.customerId, caseRef: raw.caseRef ?? '', quantity: raw.quantity,
-      priority: 'NORMAL', dueDate: raw.dueDate, acceptShortage: true,
+    // One customer order of one or more items (ADR-41); each item becomes its own production order.
+    const r = createCustomerOrder(getDb(), {
+      customerId: user.customerId, caseRef: raw.caseRef ?? '', dueDate: raw.dueDate, items: raw.items,
     }, { actor: user.name, now });
     if (!r.ok) return { ok: false, error: r.error.message, ...(r.error.field ? { field: r.error.field } : {}) };
     revalidatePath('/', 'layout');
