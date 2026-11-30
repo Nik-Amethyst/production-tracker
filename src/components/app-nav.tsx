@@ -8,7 +8,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-type NavLink = { href: string; label: string; icon: LucideIcon };
+export type NavLink = { href: string; label: string; icon: LucideIcon };
+export type NavGroup = { label: string; links: NavLink[] };
 
 const GROUPS: { label: string; links: NavLink[] }[] = [
   {
@@ -37,18 +38,28 @@ const GROUPS: { label: string; links: NavLink[] }[] = [
   },
 ];
 
-function isActive(pathname: string, href: string): boolean {
+function matches(pathname: string, href: string): boolean {
   return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** The current link is the longest one the path is under, so /portal is not lit on /portal/board. */
+function currentHref(pathname: string, groups: NavGroup[]): string | undefined {
+  return groups.flatMap((g) => g.links.map((l) => l.href)).filter((h) => matches(pathname, h))
+    .sort((a, b) => b.length - a.length)[0];
 }
 
 const ADMIN: { label: string; links: NavLink[] } = {
   label: 'Admin', links: [{ href: '/users', label: 'Users', icon: KeyRound }],
 };
 
-/** `admin` adds the Admin group; the Users page and its actions check the role again on the server. */
-export function AppNav({ admin = false }: { admin?: boolean }) {
+/**
+ * `admin` adds the Admin group; the Users page and its actions check the role again on the server.
+ * `groups` replaces the staff links (the customer portal's sidebar, ADR-40).
+ */
+export function AppNav({ admin = false, groups: custom }: { admin?: boolean; groups?: NavGroup[] }) {
   const pathname = usePathname();
-  const groups = admin ? [...GROUPS, ADMIN] : GROUPS;
+  const groups = custom ?? (admin ? [...GROUPS, ADMIN] : GROUPS);
+  const current = currentHref(pathname, groups);
   return (
     <nav aria-label="Main" className="relative -mx-1 overflow-x-auto md:mx-0 md:overflow-visible">
       <div className="flex gap-3 px-1 md:flex-col md:gap-5 md:px-0">
@@ -57,7 +68,7 @@ export function AppNav({ admin = false }: { admin?: boolean }) {
             <p aria-hidden className="mb-1 hidden px-2 text-xs text-muted-foreground md:block">{group.label}</p>
             <ul aria-label={group.label} className="flex gap-0.5 md:flex-col">
               {group.links.map(({ href, label, icon: Icon }) => {
-                const active = isActive(pathname, href);
+                const active = href === current;
                 return (
                   <li key={href}>
                     <Link

@@ -85,7 +85,7 @@ More screens: [production board](docs/screenshots/board.png) ·
 | Setup | Stations | `/setup/stations` (`/workflow` redirects here) |
 | Setup | Units and conversions | `/setup/units` |
 | Admin | Users | `/users` |
-| Customer portal | My orders, New order, order | `/portal`, `/portal/orders/new`, `/portal/orders/[code]` |
+| Customer portal | Dashboard, Production board, Orders, order, New order | `/portal`, `/portal/board`, `/portal/orders`, `/portal/orders/[code]`, `/portal/orders/new` |
 | | Customer sign-up | `/signup` |
 | Simple view | Overview, Steps, Orders, order | `/work`, `/work/steps` (`?step=CODE`), `/work/orders`, `/work/orders/[code]` |
 | | Sign in | `/login` |
@@ -116,9 +116,10 @@ searches all orders by status; an order shows where it is, its next action, prog
 has used against plan. **New order** sits in the top bar for roles that may create orders.
 
 **Customer portal.** A hospital or clinic signs up with **Create a customer account** on the
-sign-in page (organisation, name, email, username, password) and lands on **My orders**: how many
-orders are in production, late or completed, which step each one is at, and every order with its
-serial or lot numbers once finished. **New order** asks for the product, quantity, needed-by date
+sign-in page (organisation, name, email, username, password) and lands on the same sidebar app as
+staff, with only their orders: **Dashboard** (active, completed, late and at-risk counts, their
+orders by step, recent activity), **Production board** (each of their orders at its step,
+read-only) and **Orders** (search and filters, serial or lot numbers, expiry). **New order** asks for the product, quantity, needed-by date
 and their case reference; it goes straight onto the line. An order's page shows its progress, the
 materials and machine time used so far against the plan, and its history. Customers see only
 their own orders; staff see customer orders like any other and the accounts on the Users page.

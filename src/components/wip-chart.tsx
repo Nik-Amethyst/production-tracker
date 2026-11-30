@@ -42,7 +42,7 @@ function labelWidth(names: string[]): number {
 type Datum = WipRow & { total: number; mark: number };
 
 /** Stacked horizontal bars (in progress + waiting) per step, capacity as a tick on each bar. */
-export function WipChart({ rows }: { rows: WipRow[] }) {
+export function WipChart({ rows, showCapacity = true }: { rows: WipRow[]; showCapacity?: boolean }) {
   const data: Datum[] = rows.map((r) => ({ ...r, total: r.inProgress + r.waiting, mark: r.capacity ?? r.inProgress + r.waiting }));
   const max = Math.max(1, ...data.map((d) => Math.max(d.total, d.mark)));
   const bottleneck = rows.find((r) => r.isBottleneck);
@@ -50,7 +50,7 @@ export function WipChart({ rows }: { rows: WipRow[] }) {
 
   return (
     <div>
-      <Legend />
+      <Legend showCapacity={showCapacity} />
       <div aria-hidden inert className="mt-2" style={{ height: data.length * ROW + 28 }}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart layout="vertical" data={data} margin={{ top: 4, right: 40, bottom: 0, left: 0 }} barSize={BAR}>
@@ -83,17 +83,19 @@ export function WipChart({ rows }: { rows: WipRow[] }) {
       <div className="sr-only">
       <table>
         <caption>
-          Orders in progress and waiting at each step, against the step&apos;s capacity.
-          {bottleneck ? ` The bottleneck is ${bottleneck.stepName}.` : ' No step is a bottleneck.'}
+          {showCapacity ? <>
+            Orders in progress and waiting at each step, against the step&apos;s capacity.
+            {bottleneck ? ` The bottleneck is ${bottleneck.stepName}.` : ' No step is a bottleneck.'}
+          </> : 'Orders in progress and waiting at each step.'}
         </caption>
         <thead>
-          <tr><th scope="col">Step</th><th scope="col">In progress</th><th scope="col">Waiting</th><th scope="col">Capacity</th></tr>
+          <tr><th scope="col">Step</th><th scope="col">In progress</th><th scope="col">Waiting</th>{showCapacity && <th scope="col">Capacity</th>}</tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.stepId}>
               <th scope="row">{r.stepName}{r.isBottleneck ? ' (bottleneck)' : ''}</th>
-              <td>{r.inProgress}</td><td>{r.waiting}</td><td>{r.capacity ?? 'No limit'}</td>
+              <td>{r.inProgress}</td><td>{r.waiting}</td>{showCapacity && <td>{r.capacity ?? 'No limit'}</td>}
             </tr>
           ))}
         </tbody>
@@ -103,12 +105,13 @@ export function WipChart({ rows }: { rows: WipRow[] }) {
   );
 }
 
-function Legend() {
+/** `showCapacity` false: the customer portal (ADR-40), where station limits are not shown. */
+function Legend({ showCapacity }: { showCapacity: boolean }) {
   return (
     <ul aria-hidden className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-[2px]" style={{ background: IN_PROGRESS }} />In progress</li>
       <li className="flex items-center gap-1.5"><span className="size-2.5 rounded-[2px]" style={{ background: WAITING }} />Waiting</li>
-      <li className="flex items-center gap-1.5"><span className="h-3 w-0.5 rounded-full" style={{ background: INK }} />Capacity</li>
+      {showCapacity && <li className="flex items-center gap-1.5"><span className="h-3 w-0.5 rounded-full" style={{ background: INK }} />Capacity</li>}
     </ul>
   );
 }

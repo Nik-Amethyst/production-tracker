@@ -1,35 +1,19 @@
 'use client';
 
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { Gauge, Plus, type LucideIcon } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { LayoutDashboard, ListOrdered, SquareKanban } from 'lucide-react';
+import { AppNav, type NavGroup } from '@/components/app-nav';
 
-const TABS: { href: string; label: string; icon: LucideIcon }[] = [
-  { href: '/portal', label: 'My orders', icon: Gauge },
-  { href: '/portal/orders/new', label: 'New order', icon: Plus },
-];
+/** The portal's sidebar links (ADR-40): the first app's pages, for one customer's orders. */
+const GROUPS: NavGroup[] = [{
+  label: 'My orders',
+  links: [
+    { href: '/portal', label: 'Dashboard', icon: LayoutDashboard },
+    { href: '/portal/board', label: 'Production board', icon: SquareKanban },
+    { href: '/portal/orders', label: 'Orders', icon: ListOrdered },
+  ],
+}];
 
-/** The portal's two tabs. An order page counts as "My orders". */
+/** Defined on the client: icons are components, which a server layout cannot pass down. */
 export function PortalNav() {
-  const pathname = usePathname();
-  const active = (href: string) => (href === '/portal' ? pathname !== '/portal/orders/new' : pathname === href);
-  return (
-    <nav aria-label="Main">
-      <ul className="grid grid-cols-2 gap-1 sm:flex">
-        {TABS.map(({ href, label, icon: Icon }) => (
-          <li key={href}>
-            <Link href={href} aria-current={active(href) ? 'page' : undefined}
-              className={cn(
-                'flex min-h-11 items-center justify-center gap-2 rounded-md px-4 font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/30',
-                active(href) ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-              )}>
-              <Icon aria-hidden className="size-4 shrink-0" />
-              {label}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  );
+  return <AppNav groups={GROUPS} />;
 }

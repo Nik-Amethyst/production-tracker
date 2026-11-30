@@ -58,8 +58,8 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ co
 
   return (
     <div className="grid gap-5">
-      <Link href="/portal" className="inline-flex min-h-9 w-fit items-center gap-1 text-[0.8125rem] text-muted-foreground hover:text-foreground">
-        <ChevronLeft aria-hidden className="size-4" />My orders
+      <Link href="/portal/orders" className="inline-flex min-h-9 w-fit items-center gap-1 text-[0.8125rem] text-muted-foreground hover:text-foreground">
+        <ChevronLeft aria-hidden className="size-4" />All orders
       </Link>
 
       <header className="grid gap-1.5">

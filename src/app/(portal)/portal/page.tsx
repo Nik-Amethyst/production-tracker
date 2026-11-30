@@ -1,130 +1,128 @@
 import Link from 'next/link';
-import { ChevronRight, Plus } from 'lucide-react';
+import { CircleAlert, Clock } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { getDb } from '@/shared/db/client';
-import { getBoard, listOrders, type OrderCard } from '@/modules/production';
+import { getBoard, listOrders } from '@/modules/production';
+import { recentActivity } from '@/modules/traceability';
+import { activityRows } from '@/lib/order-history';
 import { requireCustomer } from '@/lib/session';
-import { formatDate } from '@/shared/format';
-import { StatusBadge } from '@/components/status-badge';
-import { Section } from '@/components/work/section';
-import { buttonVariants } from '@/components/ui/button';
+import { PageHeader } from '@/components/page-header';
+import { KpiTile } from '@/components/kpi-tile';
+import { WipChart, type WipRow } from '@/components/wip-chart';
+import { formatDateTime, formatDayMonth } from '@/shared/format';
 import { cn } from '@/lib/utils';
 
-export const metadata = { title: 'My orders' };
+export const metadata = { title: 'Dashboard' };
+
+const ACTIVITY_ROWS = 10;
 
 /**
- * A customer's overview (ADR-38): the status of all their orders and which step each active one is
- * at — the brief's "overview" and "orders at each step", for one organisation.
+ * The customer's dashboard (ADR-40): the first app's dashboard for one organisation's orders —
+ * key figures, their orders at each step, what needs attention and recent activity. Staff names,
+ * station limits and stock are not shown (ADR-38).
  */
-export default async function PortalHomePage() {
+export default async function PortalDashboardPage() {
   const user = await requireCustomer();
   const db = getDb();
   const now = new Date();
-  // Only this customer's orders, ever.
   const mine = listOrders(db, {}, now).filter((o) => o.customer?.id === user.customerId);
   const active = mine.filter((o) => o.status === 'ACTIVE');
-  const steps = getBoard(db, now).map((c) => ({
-    step: c.step,
-    orders: active.filter((o) => o.stepId === c.step.id),
+  const codes = new Set(mine.map((o) => o.code));
+
+  // Every step, with only this customer's orders; no station limit (that is the factory's business).
+  const wip: WipRow[] = getBoard(db, now).map((c) => ({
+    stepId: c.step.id, stepName: c.step.name, capacity: null, isBottleneck: false,
+    waiting: active.filter((o) => o.stepId === c.step.id && o.stage === 'WAITING').length,
+    inProgress: active.filter((o) => o.stepId === c.step.id && o.stage === 'IN_PROGRESS').length,
   }));
 
-  return (
-    <div className="grid gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-[-0.01em]">My orders</h1>
-        <Link href="/portal/orders/new" className={cn(buttonVariants(), 'min-h-11')}>
-          <Plus aria-hidden />New order
-        </Link>
-      </div>
+  const byDue = (a: { dueDate: string }, b: { dueDate: string }) => a.dueDate.localeCompare(b.dueDate);
+  const attention = [
+    ...active.filter((o) => o.late).sort(byDue).map((o) => ({
+      key: `late-${o.id}`, code: o.code, text: `${o.code} late (needed by ${formatDayMonth(o.dueDate)})`,
+      icon: <CircleAlert aria-hidden className="size-4 text-late" />,
+    })),
+    ...active.filter((o) => o.atRisk && !o.late).sort(byDue).map((o) => ({
+      key: `risk-${o.id}`, code: o.code, text: `${o.code} at risk (needed by ${formatDayMonth(o.dueDate)})`,
+      icon: <Clock aria-hidden className="size-4 text-risk" />,
+    })),
+  ];
 
-      <ul aria-label="Order status" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Count label="In production" value={active.length} />
-        <Count label="Being worked on" value={active.filter((o) => o.stage === 'IN_PROGRESS').length} />
-        <Count label="Late" value={active.filter((o) => o.late).length} tone="late" />
-        <Count label="Completed" value={mine.filter((o) => o.status === 'COMPLETED').length} />
+  // The recent events of this customer's orders only, without who did them.
+  const events = recentActivity(db, 2000).filter((e) => codes.has(e.orderCode));
+  const activity = activityRows(events, ACTIVITY_ROWS, { omitWorker: true })
+    .map((r) => (r.text === 'Created while short of material' ? { ...r, text: 'Created' } : r));
+
+  return (
+    <>
+      <PageHeader title="Dashboard" description="Where your orders stand right now." />
+
+      <ul aria-label="Key figures" className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <li><KpiTile label="Active" value={active.length} hint="In production" href="/portal/orders?status=ACTIVE" /></li>
+        <li><KpiTile label="Completed" value={mine.filter((o) => o.status === 'COMPLETED').length} hint="Finished" href="/portal/orders?status=COMPLETED" /></li>
+        <li><KpiTile label="Late" value={active.filter((o) => o.late).length} hint="Past the needed-by date" href="/portal/orders?late=1" tone="late" /></li>
+        <li><KpiTile label="At risk" value={active.filter((o) => o.atRisk).length} hint="May finish after it is needed" href="/portal/orders?atRisk=1" tone="risk" /></li>
       </ul>
 
-      <Section id="at-step" title="At each step" note="Where your orders in production are now.">
-        <ol aria-label="Steps" className="grid divide-y divide-border">
-          {steps.map(({ step, orders }) => (
-            <li key={step.id} className="grid gap-1.5 py-2.5 sm:grid-cols-[14rem_minmax(0,1fr)] sm:gap-4">
-              <span className="flex items-baseline justify-between gap-2 font-medium sm:block">
-                {step.name}
-                <span className="text-[0.8125rem] font-normal tabular-nums text-muted-foreground sm:block">
-                  {orders.length} {orders.length === 1 ? 'order' : 'orders'}
-                </span>
-              </span>
-              {orders.length > 0 && (
-                <ul aria-label={`Your orders at ${step.name}`} className="flex flex-wrap gap-1.5">
-                  {orders.map((o) => (
-                    <li key={o.id}>
-                      <Link href={`/portal/orders/${encodeURIComponent(o.code)}`}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-[0.8125rem] outline-none hover:border-foreground/30 focus-visible:ring-3 focus-visible:ring-ring/30">
-                        <span className="font-medium tabular-nums">{o.code}</span>{' '}
-                        <span className="text-muted-foreground">{o.stage === 'IN_PROGRESS' ? 'in progress' : 'waiting'}</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ol>
-      </Section>
+      <div className="grid gap-4 lg:grid-cols-5">
+        <Panel id="wip" title="Your orders by step" className="lg:col-span-3" description="Your active orders at each step, waiting or in progress.">
+          {active.length === 0 ? (
+            <p className="text-muted-foreground">
+              No orders in production. <Link href="/portal/orders/new" className="font-medium text-primary underline-offset-3 hover:underline">Place an order</Link>.
+            </p>
+          ) : <WipChart rows={wip} showCapacity={false} />}
+        </Panel>
 
-      <section aria-labelledby="all-h" className="grid gap-3">
-        <h2 id="all-h" className="text-base font-semibold">All orders</h2>
-        {mine.length === 0 ? (
-          <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-muted-foreground">
-            No orders yet. <Link href="/portal/orders/new" className="font-medium text-primary underline-offset-3 hover:underline">Place your first order</Link>.
-          </p>
-        ) : (
-          <ul aria-label="All orders" className="grid gap-2">
-            {mine.map((o) => <Row key={o.id} order={o} />)}
-          </ul>
-        )}
-      </section>
-    </div>
+        <Panel id="attention" title="Needs attention" className="lg:col-span-2">
+          {attention.length === 0 ? (
+            <p className="text-muted-foreground">Nothing needs attention</p>
+          ) : (
+            <ul aria-label="Needs attention" className="-mx-1 grid">
+              {attention.map((a) => (
+                <li key={a.key}>
+                  <Link href={`/portal/orders/${encodeURIComponent(a.code)}`}
+                    className="flex items-center gap-2.5 rounded-md px-1 py-1.5 tabular-nums outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30">
+                    {a.icon}<span>{a.text}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+
+        <Panel id="activity" title="Recent activity" className="lg:col-span-5">
+          {activity.length === 0 ? (
+            <p className="text-muted-foreground">No activity yet</p>
+          ) : (
+            <ol aria-label="Recent activity" className="-mx-4 grid">
+              {activity.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-border px-4 py-2.5 last:border-0">
+                  <span className="min-w-0">
+                    <Link href={`/portal/orders/${encodeURIComponent(r.orderCode)}`}
+                      className="rounded-sm font-medium tabular-nums underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">
+                      {r.orderCode}
+                    </Link>
+                    <span className="text-muted-foreground"> · </span>{r.text}
+                  </span>
+                  <time dateTime={r.at} className="text-[0.8125rem] text-muted-foreground tabular-nums">{formatDateTime(r.at)}</time>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Panel>
+      </div>
+    </>
   );
 }
 
-function Count({ label, value, tone }: { label: string; value: number; tone?: 'late' }) {
-  const alert = value > 0 && tone === 'late';
+function Panel({ id, title, description, className, children }: { id: string; title: string; description?: string; className?: string; children: ReactNode }) {
   return (
-    <li className={cn('grid gap-0.5 rounded-lg border border-border bg-card px-3 py-2.5', alert && 'border-l-2 border-l-late')}>
-      <span className="text-[0.8125rem] text-muted-foreground">{label}</span>
-      <span className={cn('text-2xl font-semibold tabular-nums', alert && 'text-late')}>{value}</span>
-    </li>
-  );
-}
-
-function Row({ order: o }: { order: OrderCard }) {
-  const late = o.status === 'ACTIVE' && o.late;
-  return (
-    <li>
-      <Link href={`/portal/orders/${encodeURIComponent(o.code)}`}
-        className={cn(
-          'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg border border-border bg-card px-3 py-3 outline-none hover:border-foreground/25 focus-visible:ring-3 focus-visible:ring-ring/30',
-          late && 'border-l-2 border-l-late',
-        )}>
-        <span className="grid min-w-0 gap-0.5">
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="font-semibold tabular-nums">{o.code}</span>
-            <StatusBadge status={o.status} />
-          </span>
-          <span className="truncate">{o.product} <span className="text-muted-foreground">× {o.quantity}</span>
-            {o.caseRef.trim() && <span className="text-muted-foreground"> · Case {o.caseRef}</span>}</span>
-          {o.status === 'ACTIVE' && o.stepName && (
-            <span className="text-[0.8125rem]">{o.stage === 'IN_PROGRESS' ? 'In progress at' : 'Waiting for'} {o.stepName}</span>
-          )}
-          {o.deviceIds.length > 0 && (
-            <span className="truncate font-mono text-[0.8125rem]">{o.deviceIds.join(', ')}</span>
-          )}
-          <span className={cn('text-[0.8125rem] tabular-nums text-muted-foreground', late && 'text-late')}>
-            Due <time dateTime={o.dueDate}>{formatDate(o.dueDate)}</time>{late && <span className="font-medium"> · Late</span>}
-          </span>
-        </span>
-        <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
-      </Link>
-    </li>
+    <section aria-labelledby={`${id}-title`} className={cn('rounded-lg border border-border bg-card p-4', className)}>
+      <header className="mb-3">
+        <h2 id={`${id}-title`} className="text-base font-semibold">{title}</h2>
+        {description && <p className="text-[0.8125rem] text-muted-foreground">{description}</p>}
+      </header>
+      {children}
+    </section>
   );
 }

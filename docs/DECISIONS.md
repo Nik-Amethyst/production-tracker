@@ -1078,3 +1078,22 @@ OWASP A07 gap, listed in `docs/SECURITY.md`.
 
 **When we'd revisit.** Before any deployment outside a demo: rate limits at the proxy, or the
 lockout back with an admin unlock.
+
+## ADR-40 The customer portal uses the first app's layout
+
+**Context.** The portal (ADR-38) first had its own phone-style layout with top tabs. The user
+asked for customers to use "our first UI": the original app from 26 Nov, with the sidebar,
+Dashboard, Production board and Orders.
+
+**Decision.** The portal keeps its routes and rules (ADR-38) but takes the first app's shell and
+pages: a sidebar with **New order** and *My orders* → Dashboard (`/portal`), Production board
+(`/portal/board`), Orders (`/portal/orders`); the order page and New order form stay. Each page
+shows only the customer's orders. The board card reuses the staff card with `customerView`, which
+hides the worker, machine, customer line and stock warning, and it has no buttons (customers hold
+no step permission). The dashboard's chart is the staff WIP chart with `showCapacity={false}`, and
+its activity list leaves out who did each step. The sidebar nav takes its own link groups and
+lights the longest matching link.
+
+**Consequences.** Customers and staff share one look and the same components, so a change to the
+board card or chart shows in both; the `customerView` and `showCapacity` switches mark what
+customers must not see.

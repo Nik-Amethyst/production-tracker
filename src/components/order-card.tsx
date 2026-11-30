@@ -31,10 +31,12 @@ export type OrderCardProps = {
   inProgressCount: number;
   /** Where the order code links: the full app's order page unless the simple app passes its own. */
   href?: string;
+  /** The customer portal (ADR-40): no staff names, machines or stock warnings. */
+  customerView?: boolean;
 };
 
 /** One order on the board: who it is, how urgent, and the one thing to do next. */
-export function OrderCardView({ order, resources, labour, machines, atCapacity, inProgressCount, href }: OrderCardProps) {
+export function OrderCardView({ order, resources, labour, machines, atCapacity, inProgressCount, href, customerView = false }: OrderCardProps) {
   const step = order.operation;
   const mayAct = useCan(step?.isInspection ? 'inspection.decide' : 'steps.run');
   if (!step) return null;
@@ -64,7 +66,7 @@ export function OrderCardView({ order, resources, labour, machines, atCapacity, 
       </div>
 
       <p className="line-clamp-2 leading-snug">{order.product}</p>
-      {order.customer && <p className="-mt-1 truncate text-[0.8125rem] text-muted-foreground" data-testid="card-customer">{order.customer.name}</p>}
+      {order.customer && !customerView && <p className="-mt-1 truncate text-[0.8125rem] text-muted-foreground" data-testid="card-customer">{order.customer.name}</p>}
 
       <p className="flex flex-wrap items-center gap-x-1.5 text-[0.8125rem] text-muted-foreground tabular-nums">
         <span>Qty {order.quantity}</span>
@@ -79,7 +81,7 @@ export function OrderCardView({ order, resources, labour, machines, atCapacity, 
         )}
       </p>
 
-      {order.labour && (
+      {order.labour && !customerView && (
         <p className="flex items-center gap-1.5 text-[0.8125rem]" data-testid="labour">
           <UserRound aria-hidden className="size-3.5 text-muted-foreground" />
           <span className="sr-only">Worked on by </span>{order.labour.name}
@@ -87,9 +89,9 @@ export function OrderCardView({ order, resources, labour, machines, atCapacity, 
         </p>
       )}
 
-      {(order.reworkCount > 0 || order.shortages.length > 0) && (
+      {(order.reworkCount > 0 || (order.shortages.length > 0 && !customerView)) && (
         <div className="flex flex-wrap gap-1.5">
-          {order.shortages.length > 0 && <MaterialShortBadge />}
+          {order.shortages.length > 0 && !customerView && <MaterialShortBadge />}
           {order.reworkCount > 0 && (
             <Badge variant="outline" className="text-muted-foreground">
               <RotateCcw aria-hidden />

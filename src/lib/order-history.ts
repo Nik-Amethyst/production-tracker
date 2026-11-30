@@ -125,7 +125,7 @@ export type ActivityRow = { id: number; orderCode: string; text: string; actor: 
  * like the order timeline: a failed inspection absorbs the REWORK_SENT recorded for the same
  * order right after it. Pass a few more events than `limit` so merging still leaves `limit` rows.
  */
-export function activityRows(newestFirst: OrderEvent[], limit: number): ActivityRow[] {
+export function activityRows(newestFirst: OrderEvent[], limit: number, opts: { omitWorker?: boolean } = {}): ActivityRow[] {
   const rows: ActivityRow[] = [];
   const absorbed = new Set<number>();
   for (let i = 0; i < newestFirst.length && rows.length < limit; i++) {
@@ -136,7 +136,7 @@ export function activityRows(newestFirst: OrderEvent[], limit: number): Activity
     for (let j = i - 1; j >= 0; j--) {
       if (newestFirst[j].orderId === e.orderId) { next = newestFirst[j]; break; }
     }
-    const d = describe(e, next);
+    const d = describe(e, next, opts);
     if (d.merged && next) {
       absorbed.add(next.id);
       const at = rows.findIndex((r) => r.id === next.id);

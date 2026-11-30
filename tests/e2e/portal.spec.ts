@@ -17,14 +17,19 @@ async function signUp(page: Page, over: Partial<Record<string, string>> = {}) {
   await page.getByRole('button', { name: 'Create account' }).click();
 }
 
-test('a customer signs up, lands on their empty portal and places an order', async ({ page }) => {
+test('a customer signs up, lands on their dashboard and places an order', async ({ page }) => {
   await signUp(page);
   await expect(page).toHaveURL('/portal');
+  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
   await expect(page.getByTestId('portal-customer')).toHaveText('Riverside Bone Clinic');
   await expect(page.getByTestId('signed-in-user')).toContainText('Dr. Pim');
-  await expect(page.getByText('No orders yet.')).toBeVisible();
+  await expect(page.getByText('No orders in production.')).toBeVisible();
+  // The first app's sidebar, with only the customer's pages.
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Production board', 'Orders']);
+  await expect(nav.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
 
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'New order' }).click();
+  await page.getByRole('link', { name: 'New order' }).click();
   await page.getByRole('button', { name: 'Place order' }).click();
   await expect(page.locator('form').getByRole('alert')).toHaveText('Choose a product');
   await page.getByLabel('Product').selectOption({ label: 'Cranial plate' });
@@ -38,9 +43,14 @@ test('a customer signs up, lands on their empty portal and places an order', asy
   await expect(page.getByRole('list', { name: 'Resources' }).getByRole('listitem').filter({ hasText: 'Ti-6Al-4V powder' })).toContainText(/0 kg of \d/);
   await expect(page.getByRole('list', { name: 'History' })).toContainText('Created');
 
-  await page.getByRole('link', { name: 'My orders' }).first().click();
-  await expect(page.getByRole('list', { name: 'Your orders at Design Review' })).toContainText('ORD-0016 waiting');
-  await expect(page.getByRole('list', { name: 'All orders' }).getByRole('listitem')).toHaveCount(1);
+  await nav.getByRole('link', { name: 'Production board' }).click();
+  await expect(nav.getByRole('link', { name: 'Production board' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('region', { name: /^Design Review/ }).getByRole('list', { name: 'Waiting' })).toContainText('ORD-0016');
+
+  await nav.getByRole('link', { name: 'Orders' }).click();
+  await expect(page.getByRole('table', { name: 'Orders' }).locator('tbody tr')).toHaveCount(1);
+  await page.goto('/portal');
+  await expect(page.getByRole('list', { name: 'Recent activity' })).toContainText('ORD-0016 · Created');
 });
 
 test('sign-up errors point at the field, and a taken username creates nothing', async ({ page }) => {
@@ -63,9 +73,18 @@ test('the demo customer sees only their own orders and none of the staff app', a
   await signInAs(page, 'Customer');
   await expect(page).toHaveURL('/portal');
   await expect(page.getByTestId('portal-customer')).toHaveText('Lakeside Medical Centre');
-  const all = page.getByRole('list', { name: 'All orders' });
+  await page.goto('/portal/orders');
+  const all = page.getByRole('table', { name: 'Orders' });
   await expect(all).toContainText('ORD-0008');
   await expect(all).not.toContainText('ORD-0001');
+
+  // The board shows their in-progress order with no staff name, machine or buttons.
+  await page.goto('/portal/board');
+  const card = page.getByRole('region', { name: /^CNC Finishing/ }).getByRole('listitem').filter({ hasText: 'ORD-0008' });
+  await expect(card).toBeVisible();
+  await expect(card.getByTestId('labour')).toHaveCount(0);
+  await expect(page.locator('main').getByRole('button')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText('ORD-0001');
 
   // Another customer's order looks like one that does not exist.
   const res = await page.goto('/portal/orders/ORD-0001');
@@ -106,7 +125,7 @@ test('no portal page is wider than a phone', async ({ page }) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390);
   }
   await signInAs(page, 'Customer');
-  for (const path of ['/portal', '/portal/orders/new', '/portal/orders/ORD-0008', '/portal/orders/ORD-0002']) {
+  for (const path of ['/portal', '/portal/board', '/portal/orders', '/portal/orders/new', '/portal/orders/ORD-0008', '/portal/orders/ORD-0002']) {
     await page.goto(path);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(390);
   }
