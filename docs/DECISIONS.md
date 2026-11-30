@@ -1245,19 +1245,29 @@ Verifying the token's signature against Google's keys if the token ever came thr
 **Context.** ADR-39 removed ADR-31's lockout (5 failures locked a username for 15 minutes) because
 it locked the admin out of the demo. That left password guessing unlimited (OWASP A07), which the
 code review of 1 Dec flagged, now that open sign-up (ADR-38) and Google sign-in (ADR-44) bring the
-sign-in page to more people.
+sign-in page to more people. A second review then showed that a plain per-username cooldown is a
+lockout by another name: an attacker who guesses once every 5 seconds keeps it running forever.
 
-**Decision.** After 5 failed sign-ins for a username within 15 minutes, each next attempt must come
-at least 5 seconds after the latest failure; earlier ones are refused with "Too many failed
-sign-ins. Wait N seconds and try again." without checking the password, and logged as
-`SIGN_IN_THROTTLED`. Counted from the security log (no new table; survives restarts). Per typed
-username, so unknown names behave the same (no enumeration). The same cooldown guards the current
-password on Change password, so a stolen session cannot guess either.
+**Decision.**
+- **Cooldown.** After 5 failed sign-ins for a username within 15 minutes, each next attempt must
+  come at least 5 seconds after the latest failure; earlier ones are refused with "Too many failed
+  sign-ins. Wait N seconds" without checking the password. Counted from the security log (indexed
+  on type, actor, time); per typed username, so unknown names behave the same.
+- **Known devices skip it** (OWASP's "device cookies"). A successful sign-in gives the browser a
+  random 1-year `device` cookie (HttpOnly; only its SHA-256 is stored, in `known_devices`). That
+  browser, for that user, is not slowed, so the attacker slows only themselves. A known device whose
+  user then has 5 failures in 15 minutes and fails again loses its pass, so a stolen device cookie
+  is not unlimited guesses.
+- **Change password has no cooldown**: the real user is signed in and must be able to change it
+  while under attack. Instead, 5 wrong current passwords in 15 minutes end that session, so a stolen
+  session cannot be used to guess the password.
+- **Logging stays bounded:** a throttled attempt is logged at most once a minute per username.
 
-**Alternatives.** The old lockout (what ADR-39 removed). Per-IP limits (belong at the proxy; the app
-sees the proxy's address). An exponential delay (better against a patient attacker, but a mistyping
-user could wait long; 5 seconds is the most a person ever waits).
+**Alternatives.** The old lockout (what ADR-39 removed). Only a cooldown (the second review's
+denial of service). Per-IP limits (belong at the proxy; the app sees the proxy's address). An
+exponential delay (better against a patient attacker, but a mistyping user on a new browser could
+wait long).
 
 **Consequences.** Guessing is capped at about 720 tries an hour per username, still too many for a
-weak password: the 8-character minimum and, before production, rate limits at the proxy matter.
-Nobody is locked out: the right password works 5 seconds after the last failure.
+weak password: the 8-character minimum and, before production, rate limits at the proxy matter. A
+real user on a new browser during an attack waits up to 5 seconds; on their usual browser, never.

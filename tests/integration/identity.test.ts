@@ -142,7 +142,8 @@ describe('an admin acting on themselves', () => {
 
 describe('no lockout, a short cooldown (ADR-39, ADR-45)', () => {
   const at = (s: number) => new Date(now.getTime() + s * 1000);
-  const tryAt = (s: number, password = 'wrong') => signIn(db, { username: 'planner', password }, at(s));
+  const tryAt = (s: number, password = 'wrong', device?: string) => signIn(db, { username: 'planner', password }, at(s), device);
+  const tooMany = { ok: false, error: { message: expect.stringMatching(/^Too many failed sign-ins\. Wait \d seconds?/) } };
 
   it('after 5 failures, the next try waits 5 seconds after the last one; then the right password works', () => {
     for (let i = 0; i < 5; i++) expect(tryAt(i)).toMatchObject({ ok: false, error: { message: 'Wrong username or password.' } });
@@ -152,18 +153,45 @@ describe('no lockout, a short cooldown (ADR-39, ADR-45)', () => {
     expect(tryAt(9, 'demo').ok).toBe(true);
   });
 
-  it('caps guessing at one try per 5 seconds, however fast the requests come', () => {
+  it('caps guessing at one try per 5 seconds, however fast the requests come, and logs the flood once a minute', () => {
     let tried = 0;
     for (let s = 0; s < 60; s += 0.5) {
       const r = tryAt(s);
       if (!r.ok && r.error.message === 'Wrong username or password.') tried++;
     }
     expect(tried).toBeLessThanOrEqual(5 + 60 / 5);
+    expect(listSecurityEvents(db).filter((e) => e.type === 'SIGN_IN_THROTTLED')).toHaveLength(1);
+  });
+
+  it('an attacker guessing every 5 seconds cannot keep the real user out of a browser they signed in from before', () => {
+    const first = tryAt(0, 'demo');
+    if (!first.ok) throw new Error();
+    const device = first.value.device;
+    // The attacker: one wrong guess every 5 seconds, from their own browser (no device cookie).
+    for (let s = 1; s <= 116; s += 5) tryAt(s);
+    // Two seconds after the latest guess, a new browser of the real user's is slowed like the attacker...
+    expect(tryAt(118, 'demo')).toMatchObject(tooMany);
+    // ...but their usual browser signs in at once, and keeps the same device token.
+    const back = tryAt(118, 'demo', device);
+    expect(back.ok && back.value.device).toBe(device);
+  });
+
+  it("a device token only helps the user it signed in as, and one that keeps failing loses its pass", () => {
+    const admin = signIn(db, { username: 'admin', password: 'demo' }, at(0));
+    if (!admin.ok) throw new Error();
+    for (let i = 1; i <= 5; i++) tryAt(i);
+    expect(tryAt(6, 'demo', admin.value.device)).toMatchObject(tooMany);
+
+    const mine = tryAt(10, 'demo');
+    if (!mine.ok) throw new Error();
+    // Its first failure inside the 15 minutes (the 6th for this username) costs it the pass.
+    tryAt(11, 'wrong', mine.value.device);
+    expect(tryAt(12, 'demo', mine.value.device)).toMatchObject(tooMany);
   });
 
   it('is per username, also for names that do not exist (so it says nothing about which do)', () => {
     for (let i = 0; i < 5; i++) signIn(db, { username: 'nobody', password: 'x' }, at(i));
-    expect(signIn(db, { username: 'nobody', password: 'x' }, at(5))).toMatchObject({ ok: false, error: { message: expect.stringMatching(/^Too many/) } });
+    expect(signIn(db, { username: 'nobody', password: 'x' }, at(5))).toMatchObject(tooMany);
     expect(signIn(db, { username: 'admin', password: 'demo' }, at(5)).ok).toBe(true);
   });
 
@@ -264,14 +292,16 @@ describe('changing your own password', () => {
     expect(listSecurityEvents(db).some((e) => e.type === 'PASSWORD_CHANGED' && e.actor === 'qa')).toBe(true);
   });
 
-  it('a wrong current password is refused and logged; after 5, the cooldown applies, never a lockout', () => {
+  it('a wrong current password is refused and logged, never cooled down; 5 wrong ones end that session', () => {
     const s = login('planner');
     if (!s.ok) throw new Error();
-    const change = (current: string, sec: number) =>
-      changeOwnPassword(db, { userId: idOf('planner'), currentToken: s.value.token, current, next: 'long-enough' }, new Date(now.getTime() + sec * 1000));
-    for (let i = 0; i < 5; i++) expect(change('x', i)).toMatchObject({ ok: false, error: { field: 'current', message: 'Current password is wrong.' } });
-    expect(change('demo', 5)).toMatchObject({ ok: false, error: { field: 'current', message: expect.stringMatching(/^Too many failed/) } });
-    expect(change('demo', 10).ok).toBe(true);
+    const change = (current: string) =>
+      changeOwnPassword(db, { userId: idOf('planner'), currentToken: s.value.token, current, next: 'long-enough' }, now);
+    for (let i = 0; i < 4; i++) expect(change('x')).toMatchObject({ ok: false, error: { field: 'current', message: 'Current password is wrong.' } });
+    // The real user, right after four mistakes: no wait.
+    expect(userForSession(db, s.value.token, now)).not.toBeNull();
+    expect(change('x')).toMatchObject({ ok: false, error: { message: 'Too many wrong passwords: you have been signed out. Sign in again.' } });
+    expect(userForSession(db, s.value.token, now)).toBeNull();
   });
 
 });

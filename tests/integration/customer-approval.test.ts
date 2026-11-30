@@ -52,9 +52,9 @@ describe('completing a step the customer approves', () => {
     expect(col.approval.map((o) => o.id)).toEqual([id]);
     expect(col.waiting.map((o) => o.id)).not.toContain(id);
     expect(fail(startStep(db, { orderId: id, version: row(id).version, labourId: freeLabourFor(db, id) }, ctx)).code).toBe('WRONG_STAGE');
-    // The staff WIP chart counts it as waiting at its step, but not as load on the station.
+    // The staff WIP chart names it apart, as the board does: not waiting in the queue, not load.
     const design = getWip(db).find((w) => w.stepName === 'Design Review')!;
-    expect(design).toMatchObject({ waiting: 1, inProgress: 0, awaitingApproval: 1, isBottleneck: false });
+    expect(design).toMatchObject({ waiting: 0, inProgress: 0, awaitingApproval: 1, isBottleneck: false });
   });
 
   it('an order without a customer (made before customers) has nobody to ask, so it moves on', () => {

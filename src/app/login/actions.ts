@@ -4,16 +4,17 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/shared/db/client';
 import { changeOwnPassword, signIn, signOut } from '@/modules/identity';
-import { SESSION_COOKIE, currentUser, setSessionCookie } from '@/lib/session';
+import { SESSION_COOKIE, currentUser, deviceCookie, setDeviceCookie, setSessionCookie } from '@/lib/session';
 import { homeFor } from '@/lib/home';
 
 export type SignInResult = { ok: true; home?: string } | { ok: false; error: string; field?: string };
 
 export async function signInAction(username: unknown, password: unknown): Promise<SignInResult> {
   try {
-    const r = signIn(getDb(), { username, password }, new Date());
+    const r = signIn(getDb(), { username, password }, new Date(), await deviceCookie());
     if (!r.ok) return { ok: false, error: r.error.message };
     await setSessionCookie(r.value.token, r.value.expiresAt);
+    await setDeviceCookie(r.value.device);
     return { ok: true, home: homeFor(r.value.user.role) };
   } catch (e) {
     console.error('[action] signIn failed', e);

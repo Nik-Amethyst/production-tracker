@@ -62,7 +62,7 @@ closed.
 |---|---|---|
 | Passwords | scrypt (N=16384, r=8, p=1), 16-byte random salt per hash, constant-time compare | `src/modules/identity/password.ts` |
 | Session tokens | 32 random bytes; the database stores only SHA-256, so a stolen database copy cannot be replayed | `src/modules/identity/service.ts` |
-| Cookie | `HttpOnly`, `SameSite=Lax`, `Secure` behind HTTPS (`X-Forwarded-Proto`) or `COOKIE_SECURE=true` | `src/lib/session.ts` |
+| Cookie | `HttpOnly`, `SameSite=Lax`, `Secure` behind HTTPS (`X-Forwarded-Proto`) or `COOKIE_SECURE=true`; the same for the 1-year `device` cookie (ADR-45), whose token is stored only as SHA-256 | `src/lib/session.ts`; `customer.spec.ts` |
 | Transport | HSTS behind a TLS proxy; the app itself does not terminate TLS | `src/middleware.ts` |
 
 ## A05 Injection
@@ -88,7 +88,7 @@ closed.
 
 | Check | In the app | Evidence |
 |---|---|---|
-| Brute force | **Fixed in the 1 Dec review (ADR-45):** ADR-39 had left guessing unlimited. Now, after 5 failures for a username in 15 minutes, each try must wait 5 seconds after the last failure (no lockout: the right password works after 5 seconds); refused tries are logged as throttled. Also guards Change password. Every attempt still costs one scrypt | `signInCooldown` in `service.ts`; `tests/integration/identity.test.ts` |
+| Brute force | **Fixed in the 1 Dec review (ADR-45):** ADR-39 had left guessing unlimited. After 5 failures for a username in 15 minutes, each try must wait 5 seconds after the last failure; a browser that signed in as that user before (device cookie) is not slowed, so an attacker cannot keep the real user out. Change password: no wait, but 5 wrong current passwords end the session. Throttled tries logged once a minute | `service.ts` (`signInCooldown`, `knownDeviceOf`); `tests/integration/identity.test.ts` |
 | Username enumeration | One message for unknown user, wrong password and deactivated user. **Fixed in review:** an unknown username skipped scrypt, so timing told them apart; it now verifies against a dummy hash | `service.ts` (`signIn`) |
 | Password policy | **Raised in review:** 8 characters minimum for new and changed passwords (the seeded demo accounts keep `demo`) | `MIN_PASSWORD` |
 | Change password | **Added:** needs the current password; ends the user's other sessions | `changeOwnPassword`; `users.spec.ts` |
@@ -135,7 +135,7 @@ here run in CI with the rest.
 | A04 Cryptography | Google state, nonce and PKCE verifier are 32 random bytes; the pending Google sign-up token is stored as SHA-256 | The ID token is trusted without a signature check only because it comes from the token endpoint over TLS: **endpoint overrides must now be `https`** |
 | A05 Injection | No raw HTML, all SQL bound; customer-typed text (organisation, case, Google name) is escaped by React and guarded in the CSV export | Nothing new |
 | A06 Insecure design | Customers order only for their own organisation (the request's `customerId` is ignored), only normal priority (the request's `priority` is ignored), only offered products, quantities 1–100, at most 20 items | An archived organisation is told it can no longer order, instead of "choose another customer" |
-| A07 Authentication | Password guessing, Google linking, session replay after sign-out, deactivation and password change ending sessions | **Unlimited guessing (ADR-39) replaced by a 5-second cooldown after 5 failures (ADR-45)**, on sign-in and Change password; never a lockout |
+| A07 Authentication | Password guessing, Google linking, session replay after sign-out, deactivation and password change ending sessions | **Unlimited guessing (ADR-39) replaced by a 5-second cooldown after 5 failures (ADR-45)**, which known devices skip, so it can never become a lockout (the second review showed a plain cooldown could); Change password ends a session after 5 wrong current passwords |
 | A08 Integrity | The Google state cookie can be edited by its owner | **Its fields are checked again on return:** `next` goes through `safeNext`, `mode` is one of two values; e2e edits the cookie to `//evil.example` and lands on `/portal` |
 | A09 Logging | Customer sign-up, Google sign-in and linking, throttled attempts, refused actions | **Refused Google sign-ins** (no sign-in in progress, state mismatch, code refused, bad token) are now in the security log |
 | A10 Exceptions | `?error=__proto__` and similar on `/login` and `?google=` on the portal; a malformed Google address | **`/login?error=__proto__` crashed the sign-in page** (prototype lookup); now `Object.hasOwn`. Building the Google address can no longer throw a 500 |

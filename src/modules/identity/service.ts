@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, count, eq, gt, lte, max, ne } from 'drizzle-orm';
 import { z } from 'zod';
-import { securityEvents, sessions, users } from './schema';
+import { knownDevices, securityEvents, sessions, users } from './schema';
 import { hashPassword, verifyPassword } from './password';
 import { ROLES, type Role } from './permissions';
 import { logSecurityEvent, type By } from './audit';
@@ -60,8 +60,9 @@ function toView(u: typeof users.$inferSelect): UserView {
  * Slow down, never lock out (ADR-45, replacing ADR-31's lockout that ADR-39 removed). After
  * `COOLDOWN_AFTER` failed sign-ins for a username within `COOLDOWN_WINDOW_MIN` minutes, the next
  * attempt must wait `COOLDOWN_SECONDS` after the latest failure. That caps password guessing at
- * about 720 tries an hour per username, while a person who mistyped waits seconds, not minutes.
- * Counted from the security log, so it needs no table of its own and holds across restarts.
+ * about 720 tries an hour per username. A browser that has signed in as that user before (a known
+ * device) skips the wait, so an attacker guessing every 5 seconds cannot keep the real user out
+ * (OWASP's device cookies). Counted from the security log, so it holds across restarts.
  */
 export const COOLDOWN_AFTER = 5;
 export const COOLDOWN_SECONDS = 5;
@@ -89,15 +90,19 @@ let dummyHash: string | undefined;
  */
 export function signIn(
   db: Db, input: { username: unknown; password: unknown }, now: Date,
-): Result<{ token: string; expiresAt: Date; user: SessionUser }> {
+  /** The browser's device cookie, if it has one (ADR-45). */
+  device?: string,
+): Result<OpenedSession & { device: string }> {
   const username = typeof input.username === 'string' ? input.username.trim().toLowerCase() : '';
   const password = typeof input.password === 'string' ? input.password : '';
   if (!username || !password) return err('INVALID_INPUT', 'Enter your username and password.');
   // Usernames are logged as typed (capped): never the password.
   const typed = username.slice(0, 32);
-  const wait = signInCooldown(db, typed, now);
+  const known = knownDeviceOf(db, device, username);
+  const wait = known ? 0 : signInCooldown(db, typed, now);
   if (wait > 0) {
-    logSecurityEvent(db, { type: 'SIGN_IN_THROTTLED', actor: typed, detail: `wait ${wait}s` }, now);
+    // One log line a minute per username is enough to see it; a flood must not grow the log.
+    if (!recentlyThrottled(db, typed, now)) logSecurityEvent(db, { type: 'SIGN_IN_THROTTLED', actor: typed, detail: `wait ${wait}s` }, now);
     return err('INVALID_INPUT', tooFast(wait));
   }
   const u = db.select().from(users).where(eq(users.username, username)).get();
@@ -105,7 +110,9 @@ export function signIn(
   if (!u || !matches || !u.active || orphaned(u)) {
     // The reason is for the admin's log only; the form gives one message for all of them.
     const reason = !u ? 'unknown username' : !matches ? 'wrong password' : !u.active ? 'deactivated user' : 'customer account without a customer';
-    logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: typed, detail: reason }, now);
+    logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: typed, detail: known ? `${reason} (known device)` : reason }, now);
+    // A known device that keeps failing loses its pass: a stolen device cookie is not unlimited guesses.
+    if (known && failuresSince(db, typed, now) >= COOLDOWN_AFTER) db.delete(knownDevices).where(eq(knownDevices.tokenHash, known)).run();
     return err('INVALID_INPUT', WRONG);
   }
   // The password was checked before the write lock: if an admin changed it or deactivated the
@@ -115,7 +122,44 @@ export function signIn(
     logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: typed, detail: 'changed during sign-in' }, now);
     return err('INVALID_INPUT', WRONG);
   }
-  return ok(opened);
+  return ok({ ...opened, device: rememberDevice(db, u.id, known ? device! : null, now) });
+}
+
+const DEVICE_DAYS = 365;
+
+/** The stored hash of this browser's device token, if it signed in as `username` within a year. */
+function knownDeviceOf(db: Db, device: string | undefined, username: string): string | null {
+  if (!device) return null;
+  const h = hashToken(device);
+  const row = db.select({ username: users.username, lastUsedAt: knownDevices.lastUsedAt }).from(knownDevices)
+    .innerJoin(users, eq(users.id, knownDevices.userId)).where(eq(knownDevices.tokenHash, h)).get();
+  return row && row.username === username ? h : null;
+}
+
+/** Keep (or start) this browser's device token for the user; returns the token for the cookie. */
+function rememberDevice(db: Db, userId: number, existing: string | null, now: Date): string {
+  if (existing) {
+    db.update(knownDevices).set({ lastUsedAt: now.toISOString() }).where(eq(knownDevices.tokenHash, hashToken(existing))).run();
+    return existing;
+  }
+  const token = randomBytes(32).toString('base64url');
+  db.transaction((tx) => {
+    tx.delete(knownDevices).where(lte(knownDevices.lastUsedAt, new Date(now.getTime() - DEVICE_DAYS * 86_400_000).toISOString())).run();
+    tx.insert(knownDevices).values({ tokenHash: hashToken(token), userId, createdAt: now.toISOString(), lastUsedAt: now.toISOString() }).run();
+  }, { behavior: 'immediate' });
+  return token;
+}
+
+function failuresSince(db: Db, actor: string, now: Date): number {
+  const since = new Date(now.getTime() - COOLDOWN_WINDOW_MIN * 60_000).toISOString();
+  return db.select({ n: count() }).from(securityEvents)
+    .where(and(eq(securityEvents.type, 'SIGN_IN_FAILED'), eq(securityEvents.actor, actor), gt(securityEvents.at, since))).get()?.n ?? 0;
+}
+
+function recentlyThrottled(db: Db, actor: string, now: Date): boolean {
+  const since = new Date(now.getTime() - 60_000).toISOString();
+  return !!db.select({ id: securityEvents.id }).from(securityEvents)
+    .where(and(eq(securityEvents.type, 'SIGN_IN_THROTTLED'), eq(securityEvents.actor, actor), gt(securityEvents.at, since))).get();
 }
 
 /** A customer account must belong to a customer; one that does not cannot use the portal or the staff app. */
@@ -290,6 +334,15 @@ export function deleteUser(db: Db, id: number, by?: By, now = new Date()): Resul
   });
 }
 
+const WRONG_CURRENT = 'wrong current password on password change';
+
+function wrongCurrentSince(db: Db, actor: string, now: Date): number {
+  const since = new Date(now.getTime() - COOLDOWN_WINDOW_MIN * 60_000).toISOString();
+  return db.select({ n: count() }).from(securityEvents).where(and(
+    eq(securityEvents.type, 'SIGN_IN_FAILED'), eq(securityEvents.actor, actor), eq(securityEvents.detail, WRONG_CURRENT), gt(securityEvents.at, since),
+  )).get()?.n ?? 0;
+}
+
 /**
  * A user changes their own password (OWASP A07): the current one must match, the new one meets the
  * length rule, and every other session of theirs ends; the one they are using stays. A wrong
@@ -300,14 +353,14 @@ export function changeOwnPassword(
 ): Result<void> {
   const u = db.select().from(users).where(eq(users.id, input.userId)).get();
   if (!u || !u.active) return err('NOT_FOUND', 'User not found');
-  // The same cooldown as sign-in: a stolen session must not become a password-guessing machine.
-  const wait = signInCooldown(db, u.username, now);
-  if (wait > 0) {
-    logSecurityEvent(db, { type: 'SIGN_IN_THROTTLED', actor: u.username, detail: `password change, wait ${wait}s` }, now);
-    return err('INVALID_INPUT', tooFast(wait), 'current');
-  }
   if (typeof input.current !== 'string' || !verifyPassword(input.current, u.passwordHash)) {
-    logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: u.username, detail: 'wrong current password on password change' }, now);
+    logSecurityEvent(db, { type: 'SIGN_IN_FAILED', actor: u.username, detail: WRONG_CURRENT }, now);
+    // No cooldown here (ADR-45): the real user is signed in and must be able to change it. But a
+    // stolen session must not become a password-guessing machine: after 5 wrong tries, it ends.
+    if (wrongCurrentSince(db, u.username, now) >= COOLDOWN_AFTER) {
+      db.delete(sessions).where(eq(sessions.tokenHash, hashToken(input.currentToken))).run();
+      return err('INVALID_INPUT', 'Too many wrong passwords: you have been signed out. Sign in again.', 'current');
+    }
     return err('INVALID_INPUT', 'Current password is wrong.', 'current');
   }
   const p = parse(passwordSchema, input.next);

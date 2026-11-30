@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { getDb } from '@/shared/db/client';
 import { signIn } from '@/modules/identity';
-import { setSessionCookie } from '@/lib/session';
+import { setDeviceCookie, setSessionCookie } from '@/lib/session';
 import { signUpCustomer } from '@/lib/customer-signup';
 import { PORTAL_HOME } from '@/lib/home';
 
@@ -26,6 +26,7 @@ export async function signUpAction(input: unknown): Promise<SignUpResult> {
     const s = signIn(db, { username: form.username, password: form.password }, now);
     if (!s.ok) return { ok: false, error: s.error.message };
     await setSessionCookie(s.value.token, s.value.expiresAt);
+    await setDeviceCookie(s.value.device);
     revalidatePath('/', 'layout');
     return { ok: true, home: PORTAL_HOME };
   } catch (e) {

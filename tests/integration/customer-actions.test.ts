@@ -280,7 +280,7 @@ describe('staff and customer accounts', () => {
     const { customerId } = riverside();
     signInAs(db, 'admin', DEMO_PASSWORD);
     expect(await setup.deleteCustomerAction(customerId)).toMatchObject({
-      ok: false, error: 'Riverside Bone Clinic has a portal account — delete it on Users first, or archive the customer.',
+      ok: false, error: 'Riverside Bone Clinic has a portal account — archive the customer instead (an account that never signed in can be deleted on Users first).',
     });
     const pim = db.select().from(users).where(eq(users.username, 'pim')).get()!;
     expect((await usersA.deleteUserAction(pim.id)).ok).toBe(true);

@@ -8,6 +8,11 @@ import {
 export type WipRow = {
   /** null: the station has no limit (ADR-34), so there is no tick. */
   stepId: number; stepName: string; capacity: number | null; waiting: number; inProgress: number; isBottleneck: boolean;
+  /**
+   * Done and waiting for the customer's approval (ADR-43). Not drawn as a bar: they hold no slot
+   * and are not in the station's queue, so they are named under the step instead.
+   */
+  awaitingApproval?: number;
 };
 
 /*
@@ -47,6 +52,7 @@ export function WipChart({ rows, showCapacity = true }: { rows: WipRow[]; showCa
   const max = Math.max(1, ...data.map((d) => Math.max(d.total, d.mark)));
   const bottleneck = rows.find((r) => r.isBottleneck);
   const axisWidth = labelWidth(rows.map((r) => r.stepName));
+  const held = rows.some((r) => (r.awaitingApproval ?? 0) > 0);
 
   return (
     <div>
@@ -63,7 +69,8 @@ export function WipChart({ rows, showCapacity = true }: { rows: WipRow[]; showCa
               interval={0}
               tick={({ x, y, payload }: TickProps) => (
                 <StepTick x={Number(x ?? 0)} y={Number(y ?? 0)} name={payload?.value ?? ''}
-                  flagged={payload !== undefined && data[payload.index]?.isBottleneck === true} />
+                  flagged={payload !== undefined && data[payload.index]?.isBottleneck === true}
+                  held={payload !== undefined ? data[payload.index]?.awaitingApproval ?? 0 : 0} />
               )}
             />
             <Tooltip cursor={{ fill: '#EEF1F5' }} content={WipTooltip} isAnimationActive={false} />
@@ -89,13 +96,17 @@ export function WipChart({ rows, showCapacity = true }: { rows: WipRow[]; showCa
           </> : 'Orders in progress and waiting at each step.'}
         </caption>
         <thead>
-          <tr><th scope="col">Step</th><th scope="col">In progress</th><th scope="col">Waiting</th>{showCapacity && <th scope="col">Capacity</th>}</tr>
+          <tr>
+            <th scope="col">Step</th><th scope="col">In progress</th><th scope="col">Waiting</th>
+            {held && <th scope="col">Awaiting approval</th>}{showCapacity && <th scope="col">Capacity</th>}
+          </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.stepId}>
               <th scope="row">{r.stepName}{r.isBottleneck ? ' (bottleneck)' : ''}</th>
-              <td>{r.inProgress}</td><td>{r.waiting}</td>{showCapacity && <td>{r.capacity ?? 'No limit'}</td>}
+              <td>{r.inProgress}</td><td>{r.waiting}</td>{held && <td>{r.awaitingApproval ?? 0}</td>}
+              {showCapacity && <td>{r.capacity ?? 'No limit'}</td>}
             </tr>
           ))}
         </tbody>
@@ -148,13 +159,14 @@ function CapacityMark({ cx, cy, payload }: ScatterShape) {
 
 type TickProps = { x?: number | string; y?: number | string; payload?: { value: string; index: number } };
 
-/** Step name, with the bottleneck flagged in words (colour only reinforces it). */
-function StepTick({ x, y, name, flagged }: { x: number; y: number; name: string; flagged: boolean }) {
+/** Step name, with the bottleneck flagged in words (colour only reinforces it), and any orders held for approval. */
+function StepTick({ x, y, name, flagged, held }: { x: number; y: number; name: string; flagged: boolean; held: number }) {
+  const note = flagged ? 'Bottleneck' : held > 0 ? `${held} awaiting approval` : null;
   return (
     <g>
-      <text x={x - 8} y={y} dy={flagged ? '-0.25em' : '0.35em'} textAnchor="end" fontSize={13} fill={INK}>{name}</text>
-      {flagged && (
-        <text x={x - 8} y={y} dy="1.05em" textAnchor="end" fontSize={12} fontWeight={600} fill={RISK}>Bottleneck</text>
+      <text x={x - 8} y={y} dy={note ? '-0.25em' : '0.35em'} textAnchor="end" fontSize={13} fill={INK}>{name}</text>
+      {note && (
+        <text x={x - 8} y={y} dy="1.05em" textAnchor="end" fontSize={12} fontWeight={flagged ? 600 : 400} fill={flagged ? RISK : MUTED}>{note}</text>
       )}
     </g>
   );
@@ -175,6 +187,7 @@ function WipTooltip({ active, payload }: { active?: boolean; payload?: ReadonlyA
       <div className="font-medium">{d.stepName}{d.isBottleneck ? ' · bottleneck' : ''}</div>
       {line(IN_PROGRESS, 'in progress', d.inProgress)}
       {line(WAITING, 'waiting', d.waiting)}
+      {(d.awaitingApproval ?? 0) > 0 && <div className="text-muted-foreground">{d.awaitingApproval} awaiting the customer&apos;s approval</div>}
       {d.capacity === null
         ? <div className="text-muted-foreground">No capacity limit</div>
         : line(INK, 'capacity', d.capacity, false)}

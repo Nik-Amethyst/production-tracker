@@ -64,6 +64,18 @@ export async function authorize(
   return { ok: true, user };
 }
 
+/** A browser that has signed in before (ADR-45): skips the sign-in cooldown for that user. */
+export const DEVICE_COOKIE = 'device';
+
+export async function deviceCookie(): Promise<string | undefined> {
+  return (await cookies()).get(DEVICE_COOKIE)?.value;
+}
+
+export async function setDeviceCookie(token: string): Promise<void> {
+  const secure = (await headers()).get('x-forwarded-proto') === 'https' || process.env.COOKIE_SECURE === 'true';
+  (await cookies()).set(DEVICE_COOKIE, token, { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: 365 * 86_400 });
+}
+
 export async function setSessionCookie(token: string, expires: Date): Promise<void> {
   // Secure behind HTTPS (a proxy sets x-forwarded-proto); plain http on localhost still works.
   const secure = (await headers()).get('x-forwarded-proto') === 'https' || process.env.COOKIE_SECURE === 'true';

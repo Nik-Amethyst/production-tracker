@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 export const users = sqliteTable('users', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -26,6 +26,18 @@ export const sessions = sqliteTable('sessions', {
 });
 
 /**
+ * A browser that has signed in as this user before (ADR-45, OWASP "device cookies"): it skips the
+ * cooldown after repeated failures, so someone guessing a password cannot keep the real user out.
+ * The browser holds a long-lived random token; only its SHA-256 is here.
+ */
+export const knownDevices = sqliteTable('known_devices', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: text('created_at').notNull(),
+  lastUsedAt: text('last_used_at').notNull(),
+});
+
+/**
  * A Google sign-in with no account yet (ADR-44): who Google says they are, kept for 15 minutes
  * while they name their hospital. The browser holds the token in a cookie; only its SHA-256 is here.
  */
@@ -50,4 +62,7 @@ export const securityEvents = sqliteTable('security_events', {
   /** The user it was done to, for user changes. */
   target: text('target'),
   detail: text('detail').notNull().default(''),
-});
+}, (t) => [
+  // The sign-in cooldown counts a username's recent failures on every attempt (ADR-45).
+  index('security_events_type_actor_at_idx').on(t.type, t.actor, t.at),
+]);

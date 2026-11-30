@@ -7,7 +7,7 @@ import { caseLabel, forCustomer, itemsText } from '@/lib/portal-orders';
 const route = ['Design Review', '3D Printing', 'CNC Finishing'].map((name, i) => ({ id: i + 1, name }));
 const card = (over: Partial<OrderCard>): OrderCard => ({
   id: 1, code: 'ORD-0001', product: 'Cranial plate', quantity: 1, route, status: 'ACTIVE', stage: 'WAITING',
-  stepName: 'Design Review', operation: { id: 1, name: 'Design Review', recipe: [{ resourceId: 1, quantityPerUnit: 2 }] },
+  stepName: 'Design Review', operation: { id: 1, name: 'Design Review', capacity: 2, recipe: [{ resourceId: 1, quantityPerUnit: 2 }] },
   labour: { id: 3, name: 'Kanya' }, machine: { id: 4, code: 'CNC-01', name: 'CNC' },
   shortages: [{ resourceId: 1, name: 'Ti powder', need: 3, available: 0.4 }],
   ...over,
@@ -35,7 +35,7 @@ describe('forCustomer', () => {
   it('keeps what the customer sees and drops who, which machine, stock and the recipe', () => {
     const o = forCustomer(card({}));
     expect(o).toMatchObject({ code: 'ORD-0001', product: 'Cranial plate', stage: 'WAITING', labour: null, machine: null, shortages: [] });
-    expect(o.operation).toMatchObject({ id: 1, name: 'Design Review', recipe: [] });
+    expect(o.operation).toMatchObject({ id: 1, name: 'Design Review', recipe: [], capacity: null });
     expect(JSON.stringify(o)).not.toMatch(/Kanya|CNC-01|available|quantityPerUnit/);
   });
 });

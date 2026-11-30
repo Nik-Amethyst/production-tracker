@@ -151,10 +151,14 @@ test('a customer finds their orders by search, status, step and late', async ({ 
   await expect(page.getByText(/No orders/)).toBeVisible();
 });
 
-test('the session cookie is HttpOnly and SameSite=Lax, and signing out ends it on the server', async ({ page }) => {
+test('the session and device cookies are HttpOnly and SameSite=Lax, and signing out ends the session on the server', async ({ page }) => {
   await signInAs(page, 'Customer');
   const cookie = (await page.context().cookies()).find((c) => c.name === 'session')!;
   expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/' });
+  // The device cookie (ADR-45): HttpOnly, kept about a year, so this browser skips the sign-in cooldown.
+  const device = (await page.context().cookies()).find((c) => c.name === 'device')!;
+  expect(device).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/' });
+  expect(device.expires * 1000 - Date.now()).toBeGreaterThan(360 * 86_400_000);
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login/);

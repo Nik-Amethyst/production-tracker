@@ -103,7 +103,7 @@ export function deleteCustomer(
     const c = tx.select().from(customers).where(eq(customers.id, input.id)).get();
     if (!c) return err('NOT_FOUND', NOT_FOUND);
     if (isReferencedElsewhere(tx, c.id)) return err('IN_USE', `${c.name} has orders — archive them instead.`);
-    if (hasAccounts(tx, c.id)) return err('IN_USE', `${c.name} has a portal account — delete it on Users first, or archive the customer.`);
+    if (hasAccounts(tx, c.id)) return err('IN_USE', `${c.name} has a portal account — archive the customer instead (an account that never signed in can be deleted on Users first).`);
     tx.delete(customers).where(eq(customers.id, c.id)).run();
     return ok(undefined);
   });

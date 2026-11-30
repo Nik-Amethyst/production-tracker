@@ -26,11 +26,15 @@ export function googleConfig(env: Record<string, string | undefined> = process.e
   // The ID token is trusted because it comes straight from the token endpoint over TLS, so an
   // override must be HTTPS too; plain http only to this machine (the e2e stand-in for Google).
   if (!safeEndpoint(authUrl) || !safeEndpoint(tokenUrl)) {
-    console.error('[google] GOOGLE_AUTH_URL and GOOGLE_TOKEN_URL must be https (or http://localhost): Google sign-in is off');
+    // Once per process: this runs on every sign-in page view.
+    if (!warnedUnsafe) console.error('[google] GOOGLE_AUTH_URL and GOOGLE_TOKEN_URL must be https (or http://localhost): Google sign-in is off');
+    warnedUnsafe = true;
     return null;
   }
   return { clientId, clientSecret, authUrl, tokenUrl };
 }
+
+let warnedUnsafe = false;
 
 function safeEndpoint(raw: string): boolean {
   try {

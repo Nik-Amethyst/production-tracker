@@ -40,9 +40,11 @@ export default async function PortalDashboardPage() {
   // Every step, empty ones too, is on the Production board.
   const wip: WipRow[] = getBoard(db, now).map((c) => ({
     stepId: c.step.id, stepName: c.step.name, capacity: null, isBottleneck: false,
-    waiting: active.filter((o) => o.stepId === c.step.id && o.stage !== 'IN_PROGRESS').length,
+    waiting: active.filter((o) => o.stepId === c.step.id && o.stage === 'WAITING').length,
     inProgress: active.filter((o) => o.stepId === c.step.id && o.stage === 'IN_PROGRESS').length,
-  })).filter((r) => r.waiting + r.inProgress > 0);
+    // Held for their approval (ADR-43): named under the step, as on the staff dashboard.
+    awaitingApproval: active.filter((o) => o.stepId === c.step.id && o.stage === 'APPROVAL').length,
+  })).filter((r) => r.waiting + r.inProgress + r.awaitingApproval > 0);
 
   const byDue = (a: { dueDate: string }, b: { dueDate: string }) => a.dueDate.localeCompare(b.dueDate);
   const attention = [

@@ -40,12 +40,13 @@ export function caseLabel(ref: string): string {
 /**
  * An order as a customer may see it, for anything handed to a client component: props travel to
  * the browser in the RSC payload even when the component hides them, so who is on the step, the
- * machine, stock shortages and the per-step material recipe stay on the server (ADR-38).
+ * machine, stock shortages, the per-step material recipe and the station's capacity stay on the
+ * server (ADR-38; the portal's dashboard hides capacity too).
  */
 export function forCustomer(o: OrderCard): OrderCard {
   return {
     ...o,
     labour: null, machine: null, shortages: [],
-    operation: o.operation && { ...o.operation, recipe: [] },
+    operation: o.operation && { ...o.operation, recipe: [], capacity: null },
   };
 }
