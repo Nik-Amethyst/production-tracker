@@ -25,6 +25,8 @@ closed.
 | Open redirect | **Fixed in review:** `?next=/%09/evil.example` passed the old check (browsers drop the tab). Now parsed as a URL and kept only on this origin | `src/lib/safe-next.ts`; `tests/unit/safe-next.test.ts`; `auth.spec.ts` |
 | CSRF | Server actions are POST with Next's Origin/Host check; session cookie is `SameSite=Lax`; no `allowedOrigins` widening. Next 15.5 is not affected by CVE-2026-27978 (16.x only) | `next.config.ts` |
 | SSRF | The server makes no outbound requests | n/a |
+| Customer accounts see only their own data (ADR-38) | `CUSTOMER` holds only `portal.order`, so every staff action refuses it; staff layouts and the lot CSV send customers away; the portal filters by the session's customer, never a form value; another customer's order is a 404 | `src/lib/session.ts` (`requireStaff`, `requireCustomer`); `tests/e2e/portal.spec.ts`; `tests/integration/customer-portal.test.ts` |
+| Public sign-up cannot make staff | `signUpAction` is public like sign-in, but `addCustomerAccount` always writes role `CUSTOMER`; staff cannot edit a customer account's role | `src/modules/identity/service.ts`; `server-actions-guarded.test.ts` lists it as public |
 
 ## A02 Security Misconfiguration
 
@@ -114,7 +116,8 @@ closed.
 ## What a production deployment would still need
 
 - **Single sign-on** through the company's identity provider, with multi-factor authentication.
-- **Per-IP rate limits** at the proxy, and a shared throttle store if the app ever runs as more than one instance.
+- **Sign-up approval or invites, a CAPTCHA and email verification** for customer accounts: sign-up is open and instant in the prototype (ADR-38), so anyone can create a customer and place orders.
+- **Per-IP rate limits** at the proxy (sign-up has none in the app), and a shared throttle store if the app ever runs as more than one instance.
 - **21 CFR Part 11 electronic signatures**: re-enter the password to sign a QA release, and record the meaning of the signature.
 - **Log shipping and alerting** on the `[security]` lines, with retention rules.
 - **`__Host-` cookie prefix** once the app only runs behind HTTPS.

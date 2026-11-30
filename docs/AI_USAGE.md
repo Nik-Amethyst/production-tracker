@@ -165,6 +165,10 @@ ADR-19 to ADR-24 record them).
   screen, customer portal or restyle; the human chose the simple app), a short design the human
   approved, then built unattended. The AI's calls (Operator and QA land on it, no new rules, the
   card reused through an `href` prop) are in ADR-37.
+- **Customer portal round.** The AI offered two questions (what customers can do; how accounts are
+  approved); the human answered "do like in the pdf", so the AI mapped the brief's four abilities
+  onto one customer's orders and chose open sign-up itself. Those calls, and the security gap they
+  leave (no approval, no rate limit), are in ADR-38 and `docs/SECURITY.md`.
 - **Concurrency checked by one machine.** The race test runs 4 processes on one laptop; it proves
   the design refuses collisions cleanly, not how the app behaves under real multi-site load
   (`docs/CONCURRENCY.md`).

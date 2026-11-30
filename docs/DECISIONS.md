@@ -1022,3 +1022,43 @@ belongs. Setup, receipts, lots, trace and users stay in the full app only.
 
 **When we'd revisit.** A kiosk mode pinned to one station, offline use on the shop floor, or
 barcode scanning of order and lot labels.
+
+## ADR-38 Customer sign-up, sign-in and portal
+
+**Context.** The user asked for customer sign-up and sign-in, and for customers to "do like in
+the pdf": the brief's four abilities. Until now only staff could sign in, and customers were
+records staff kept (ADR-36). Design: `docs/superpowers/specs/2026-11-30-customer-portal-design.md`.
+
+**Decision.**
+- **A `CUSTOMER` role outside the staff roles**, on the same `users` table with a `customer_id`
+  (null for staff). It is granted only `portal.order`. Staff permissions, the staff layouts
+  (`requireStaff`) and the lot CSV refuse it; the portal (`requireCustomer`) refuses staff.
+- **Open sign-up** at `/signup`: organisation, name, email, phone, username, password. One
+  transaction creates the customer (code from the initials, `-2` when taken) and its account, so a
+  taken username leaves nothing behind; then it signs in. Sign-up can only create `CUSTOMER`.
+- **The portal (`/portal`) is the brief for one organisation**: *create orders* (product, quantity,
+  needed-by date, case ref; normal priority; straight onto the line), *orders at each step*
+  (every step with their orders there, waiting or in progress), *resource consumption* (per order,
+  used so far against the plan for the whole route), *overview* (counts and all their orders, with
+  serial or lot numbers when finished). *Advancing* orders stays with staff: customers do not run
+  the line.
+- **Isolation by the session.** The customer id comes from the session, never a form; every page
+  filters by it; another customer's order code gives the same 404 as an unknown one. Customers do
+  not see staff names, stock levels or shortages (a short order is created and flagged for the
+  planner).
+- **Staff side.** Customer orders appear like any other, created by the contact's name. The Users
+  page lists customer accounts as "Customer · organisation" with Deactivate and Delete, no Edit.
+- **Demo.** `customer` / `demo` (Dr. Mali, Lakeside Medical Centre). Reset demo data replaces all
+  customers, so it removes customer accounts and recreates the demo one.
+
+**Alternatives.** Staff approval of each sign-up, or invite codes (safer; the user asked not to be
+asked, so the prototype takes the simplest flow and records the gap in `docs/SECURITY.md`). Order
+*requests* a planner accepts (one more state on orders). A separate customer identity store (two
+sign-in systems for one prototype).
+
+**Consequences.** Anyone can create a customer and place orders. Customer orders count in staff
+KPIs at once. A customer account is tied to one customer for life.
+
+**When we'd revisit.** Before any real customer uses it: approval or invites, email verification,
+rate limits, several contacts per customer with their own accounts, and order requests instead of
+direct orders.
