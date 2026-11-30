@@ -13,7 +13,9 @@ export function whereText(o: OrderCard): string {
   if (o.status === 'COMPLETED') return 'Finished';
   if (o.status === 'CANCELLED') return 'Cancelled';
   if (!o.stepName) return 'Waiting to start';
-  return `${o.stage === 'IN_PROGRESS' ? 'In progress at' : 'Waiting for'} ${o.stepName} · step ${stepsDone(o) + 1} of ${o.route.length}`;
+  const at = o.stage === 'APPROVAL' ? `Waiting for your approval of ${o.stepName}`
+    : `${o.stage === 'IN_PROGRESS' ? 'In progress at' : 'Waiting for'} ${o.stepName}`;
+  return `${at} · step ${stepsDone(o) + 1} of ${o.route.length}`;
 }
 
 /**

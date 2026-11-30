@@ -3,7 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { getDb } from '@/shared/db/client';
 import { localYmd } from '@/shared/dates';
-import { createCustomerOrder } from '@/modules/production';
+import { approveStep, createCustomerOrder, getOrderByCode, requestChanges } from '@/modules/production';
+import type { Result } from '@/shared/result';
 import { authorize } from '@/lib/session';
 
 export type PortalResult = { ok: true; code: string } | { ok: false; error: string; field?: string };
@@ -34,6 +35,46 @@ export async function placeOrderAction(input: unknown): Promise<PortalResult> {
     return { ok: true, code: r.value.code };
   } catch (e) {
     console.error('[action] placeOrder failed', e);
+    return { ok: false, error: 'Something went wrong on the server. Try again.' };
+  }
+}
+
+export type DecisionResult = { ok: true; message: string } | { ok: false; error: string; field?: string; stale?: true };
+
+/**
+ * ADR-43: the customer approves the step waiting for them, or asks for changes with a reason. Only
+ * on their own orders: anyone else's code is answered like one that does not exist.
+ */
+export async function decideApprovalAction(
+  code: string, version: number, decision: 'approve' | 'changes', text: string,
+): Promise<DecisionResult> {
+  const a = await authorize('portal.approve');
+  if (!a.ok) return { ok: false, error: a.error };
+  const { user } = a;
+  if (typeof code !== 'string' || !Number.isSafeInteger(version) || (decision !== 'approve' && decision !== 'changes')) {
+    return { ok: false, error: 'Invalid request. Reload the page.' };
+  }
+  try {
+    const db = getDb();
+    const now = new Date();
+    const order = getOrderByCode(db, code, now);
+    if (!order || user.customerId === null || order.customer?.id !== user.customerId) {
+      return { ok: false, error: 'Order not found. Reload the page.', stale: true };
+    }
+    const ctx = { actor: user.name, now };
+    const r: Result<{ code: string; step: string }> = decision === 'approve'
+      ? approveStep(db, { orderId: order.id, version, note: text }, ctx)
+      : requestChanges(db, { orderId: order.id, version, reason: text }, ctx);
+    if (!r.ok) {
+      return {
+        ok: false, error: r.error.message, ...(r.error.field ? { field: r.error.field } : {}),
+        ...(r.error.code === 'STALE_VERSION' ? { stale: true as const } : {}),
+      };
+    }
+    revalidatePath('/', 'layout');
+    return { ok: true, message: decision === 'approve' ? `${r.value.step} approved — ${r.value.code} moves on` : `Changes sent — ${r.value.code} goes back to ${r.value.step}` };
+  } catch (e) {
+    console.error('[action] decideApproval failed', e);
     return { ok: false, error: 'Something went wrong on the server. Try again.' };
   }
 }

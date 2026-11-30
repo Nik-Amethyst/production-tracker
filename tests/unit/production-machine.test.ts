@@ -5,7 +5,7 @@ import {
 } from '@/modules/production/domain/machine';
 
 const mk = (id: number, name: string, capacity: number, recipe: StepDef['recipe'], isInspection = false): StepDef => ({
-  id, stationId: 100 + id, code: `S${id}`, name, sequence: id, capacity, isInspection, recipe,
+  id, stationId: 100 + id, code: `S${id}`, name, sequence: id, capacity, isInspection, needsApproval: false, recipe,
 });
 // resource ids: 1 powder, 2 argon, 3 SLM, 4 technician
 const steps: StepDef[] = [

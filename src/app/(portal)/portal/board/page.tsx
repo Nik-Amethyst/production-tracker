@@ -14,7 +14,7 @@ export default async function PortalBoardPage() {
   const user = await requireCustomer();
   const mine = (o: OrderCard) => o.customer?.id === user.customerId;
   const columns = getBoard(getDb(), new Date()).map((c) => ({
-    step: c.step, inProgress: c.inProgress.filter(mine), waiting: c.waiting.filter(mine),
+    step: c.step, inProgress: c.inProgress.filter(mine), waiting: c.waiting.filter(mine), approval: c.approval.filter(mine),
   }));
   return (
     <>
@@ -27,10 +27,11 @@ export default async function PortalBoardPage() {
               <section key={c.step.id} aria-labelledby={id} className="flex flex-col gap-3 rounded-lg bg-muted/60 p-2.5">
                 <h2 id={id} className="flex items-baseline justify-between gap-2 px-0.5 pt-0.5 font-semibold leading-tight">
                   <span>{c.step.name}</span>{' '}
-                  <span className="text-[0.8125rem] font-medium tabular-nums text-muted-foreground">{c.inProgress.length + c.waiting.length}</span>
+                  <span className="text-[0.8125rem] font-medium tabular-nums text-muted-foreground">{c.inProgress.length + c.waiting.length + c.approval.length}</span>
                 </h2>
                 <Group label="In progress" orders={c.inProgress} />
                 <Group label="Waiting" orders={c.waiting} />
+                {c.approval.length > 0 && <Group label="Waiting for your approval" orders={c.approval} />}
               </section>
             );
           })}

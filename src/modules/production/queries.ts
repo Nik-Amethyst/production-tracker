@@ -71,7 +71,10 @@ export type LabourOption = { id: number; name: string; roleName: string; station
 /** An active machine at a station, as the Start dialog sees it (ADR-34); null busyOn = free. */
 export type MachineOption = { id: number; code: string; name: string; typeId: number; typeName: string; stationId: number; busyOn: string | null };
 export type BoardColumn = {
-  step: StationInfo; inProgress: OrderCard[]; waiting: OrderCard[]; atCapacity: boolean; archived: boolean;
+  step: StationInfo; inProgress: OrderCard[]; waiting: OrderCard[];
+  /** ADR-43: orders whose step here is done and waits for the customer's approval. */
+  approval: OrderCard[];
+  atCapacity: boolean; archived: boolean;
 };
 export type OrderFilter = {
   q?: string; status?: OrderStatus; stepId?: number; priority?: Priority; late?: boolean; atRisk?: boolean;
@@ -152,6 +155,8 @@ export function getBoard(db: Db, now: Date): BoardColumn[] {
     const inProgress = here.filter((o) => o.stage === 'IN_PROGRESS');
     return {
       step, inProgress, waiting: here.filter((o) => o.stage === 'WAITING'),
+      // ADR-43: done here, held for the customer's approval; not startable, and no load on the station.
+      approval: here.filter((o) => o.stage === 'APPROVAL'),
       atCapacity: isFull(inProgress.length, step.capacity), archived: step.archived,
     };
   });

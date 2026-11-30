@@ -10,7 +10,7 @@ all orders. The process must be traceable, and the app runnable locally or hoste
 
 | Requirement | Functional specification |
 |---|---|
-| Create and advance orders | FS-1 create order from a product (warns if material is short) · FS-2 start · FS-3 complete → next · FS-4 inspection fail → rework · FS-5 cancel |
+| Create and advance orders | FS-1 create order from a product (warns if material is short) · FS-2 start · FS-3 complete → next (or the customer approves the design first) · FS-4 inspection fail → rework · FS-5 cancel |
 | Orders at each step | FS-6 production board: one column per station, Waiting / In progress, capacity (e.g. 2/3) |
 | Resource consumption | FS-7 per-order recipe (SOP + BOM); start reserves, complete records actual · FS-8 stock ledger with receipt and lot · FS-9 planned vs actual |
 | Manage the setup | FS-10 CRUD, archive/delete for units, materials, machines, labour, stations · FS-11 products with revisioned SOP route and BOM |
@@ -50,6 +50,6 @@ Consumption records its lot, oldest first. Rationale: `docs/DECISIONS.md`.
 - **Run with Docker:** `docker compose up --build`, then open http://localhost:3000.
 - **Run with Node 20:** `npm ci && npm run dev`, then open http://localhost:3000 (it migrates and
   seeds itself; no environment variables needed).
-- **Tests:** 505 Vitest unit and integration tests and 143 Playwright end-to-end tests, all
+- **Tests:** 516 Vitest unit and integration tests and 145 Playwright end-to-end tests, all
   passing; ESLint and `tsc`. Reviews: `docs/SECURITY.md`, `docs/CONCURRENCY.md`.
 - **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app _[to be added]_.

@@ -69,7 +69,7 @@ export function seedWorkflow(db: Db): Workflow {
   }
   const steps: StepDef[] = STEPS.map((s, i) => ({
     id: st[s.code], stationId: st[s.code], code: s.code, name: s.name, sequence: i + 1, capacity: s.capacity,
-    isInspection: s.isInspection,
+    isInspection: s.isInspection, needsApproval: false,
     recipe: s.recipe.map(([code, quantityPerUnit]) => ({ resourceId: res[code], quantityPerUnit })),
   }));
   for (const [code, quantity] of [['TI64', 10], ['ARGON', 50], ['PACK', 20], ['PA12', 10]] as const) {

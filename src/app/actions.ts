@@ -11,7 +11,7 @@ import { getDb } from '@/shared/db/client';
 import type { Result, RuleViolation } from '@/shared/result';
 import type { Line } from '@/modules/inventory';
 import {
-  cancelOrder, checkOrderMaterials, completeStep, createOrder, createOrderSchema, failInspection, isAtInspection, startStep,
+  approveStep, cancelOrder, checkOrderMaterials, requestChanges, completeStep, createOrder, createOrderSchema, failInspection, isAtInspection, startStep,
   type Ctx, type Shortage,
 } from '@/modules/production';
 import { seedDemo } from '@/seed/seed';
@@ -99,7 +99,9 @@ export async function completeStepAction(
 ): Promise<ActionResult> {
   return badIds(orderId, version) ?? as(stepPermission(orderId), (user) => run('completeStep',
     () => completeStep(getDb(), { orderId, version, actuals }, ctx(user)),
-    ({ code, finished }) => ({ message: finished ? `${code} finished` : `${code} step completed`, code })));
+    ({ code, finished, awaitingApproval }) => ({
+      message: finished ? `${code} finished` : awaitingApproval ? `${code} sent to the customer for approval` : `${code} step completed`, code,
+    })));
 }
 
 export async function failInspectionAction(
@@ -116,6 +118,21 @@ export async function cancelOrderAction(
   return badIds(orderId, version) ?? as('orders.manage', (user) => run('cancelOrder',
     () => cancelOrder(getDb(), { orderId, version, reason }, ctx(user)),
     ({ code }) => ({ message: `${code} cancelled`, code })));
+}
+
+/**
+ * ADR-43: staff record the customer's answer when it came by email or phone. Approve needs a note
+ * saying how it was given; changes need the reason. Planners and admins, like other order changes.
+ */
+export async function recordApprovalAction(
+  orderId: number, version: number, decision: 'approve' | 'changes', text: string,
+): Promise<ActionResult> {
+  if (decision !== 'approve' && decision !== 'changes') return { ok: false, error: 'Invalid decision. Reload the page.' };
+  return badIds(orderId, version) ?? as('orders.manage', (user) => decision === 'approve'
+    ? run('recordApproval', () => approveStep(getDb(), { orderId, version, note: text, onBehalf: true }, ctx(user)),
+      ({ code, step }) => ({ message: `${step} approved for ${code}`, code }))
+    : run('recordChanges', () => requestChanges(getDb(), { orderId, version, reason: text, onBehalf: true }, ctx(user)),
+      ({ code, step }) => ({ message: `${code} back to ${step}`, code })));
 }
 
 export async function resetDemoAction(): Promise<ActionResult> {

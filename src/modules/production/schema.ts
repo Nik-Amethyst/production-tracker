@@ -82,6 +82,8 @@ export const orderOperations = sqliteTable(
     stationId: integer('station_id').notNull(),
     stationName: text('station_name').notNull(),
     isInspection: integer('is_inspection', { mode: 'boolean' }).notNull(),
+    /** Copied from the station at creation (ADR-43): the customer approves this step's work. */
+    needsApproval: integer('needs_approval', { mode: 'boolean' }).notNull().default(false),
     instructions: text('instructions').notNull().default(''),
   },
   (t) => [

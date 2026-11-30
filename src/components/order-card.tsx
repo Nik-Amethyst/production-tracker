@@ -101,8 +101,15 @@ export function OrderCardView({ order, resources, labour, machines, atCapacity, 
         </div>
       )}
 
+      {/* ADR-43: the step's work is done and waits for the customer; nothing to start or complete. */}
+      {order.stage === 'APPROVAL' && (
+        <p data-testid="awaiting-approval" className="mt-1 rounded-md border border-primary/40 px-2 py-1.5 text-[0.8125rem] font-medium">
+          {customerView ? 'Waiting for your approval' : 'Waiting for customer approval'}
+        </p>
+      )}
+
       {/* Inspection steps belong to QA, the rest to operators (ADR-30). Others see the card only. */}
-      {mayAct && <div className="mt-1.5 flex gap-2 *:flex-1">
+      {mayAct && order.stage !== 'APPROVAL' && <div className="mt-1.5 flex gap-2 *:flex-1">
         {order.stage === 'WAITING' ? (
           <StartButton order={order} step={step} resources={resources} labour={labour} machines={machines}
             atCapacity={atCapacity} inProgressCount={inProgressCount} />

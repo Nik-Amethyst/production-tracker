@@ -22,6 +22,7 @@ const PERMISSIONS = {
   'inspection.decide': 'start, pass or fail inspection steps',
   'lots.hold': 'hold or release lots',
   'portal.order': 'place orders in the customer portal',
+  'portal.approve': 'approve or ask for changes in the customer portal',
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 
@@ -29,7 +30,7 @@ const GRANTS: Record<Exclude<Role, 'ADMIN'>, readonly Permission[]> = {
   PLANNER: ['orders.manage', 'receipts.manage', 'setup.manage'],
   OPERATOR: ['steps.run'],
   QA: ['inspection.decide', 'lots.hold'],
-  CUSTOMER: ['portal.order'],
+  CUSTOMER: ['portal.order', 'portal.approve'],
 };
 
 /** Admin can do everything; every other role only what it is granted. */

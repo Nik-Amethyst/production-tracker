@@ -182,7 +182,8 @@ export async function saveStationAction(input: unknown): Promise<ActionResult> {
     name: text(input.name), capacityMode: capacityMode as catalog.CapacityMode,
     // Only "Input" has a number; the other modes keep the station's old one (ADR-34).
     capacity: capacityMode === 'FIXED' ? num(input.capacity) as number : undefined,
-    isInspection: input.isInspection === true || input.isInspection === 'on', description: text(input.description),
+    isInspection: input.isInspection === true || input.isInspection === 'on',
+    needsApproval: input.needsApproval === true || input.needsApproval === 'on', description: text(input.description),
     machines: machinesOf(input),
   };
   const busyOn = { busyOn: (tx: Tx, machineId: number) => production.machineBusyOn(tx, machineId) };
@@ -240,7 +241,7 @@ export async function moveStationAction(id: number, direction: 'up' | 'down'): P
     for (const [i, s] of order.entries()) {
       if (s.sortOrder === i + 1) continue;
       const r = catalog.updateStation(db, {
-        id: s.id, name: s.name, capacityMode: s.capacityMode, capacity: s.capacity, isInspection: s.isInspection,
+        id: s.id, name: s.name, capacityMode: s.capacityMode, capacity: s.capacity, isInspection: s.isInspection, needsApproval: s.needsApproval,
         description: s.description, sortOrder: i + 1,
       });
       if (!r.ok) return r;

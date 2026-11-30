@@ -94,7 +94,7 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
 function Row({ order: o }: { order: OrderCard }) {
   const due = o.status === 'ACTIVE' ? (o.late ? 'late' : o.atRisk ? 'risk' : null) : null;
   const where = o.status === 'ACTIVE' && o.stepName
-    ? `${o.stage === 'IN_PROGRESS' ? 'In progress at' : 'Waiting for'} ${o.stepName}${o.labour ? ` — ${o.labour.name}` : ''}`
+    ? o.stage === 'APPROVAL' ? `Waiting for customer approval of ${o.stepName}` : `${o.stage === 'IN_PROGRESS' ? 'In progress at' : 'Waiting for'} ${o.stepName}${o.labour ? ` — ${o.labour.name}` : ''}`
     : null;
   return (
     <li>

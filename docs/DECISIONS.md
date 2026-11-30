@@ -1158,5 +1158,43 @@ overview of all orders (dashboard, Orders list).
 **Not built, and why.** *An expected finish date*: the app has no step durations or queue model,
 so a date would be a guess; the at-risk rule is the honest signal it has. *Notifications*: no email
 or messaging in a local prototype. *Design approval by the surgeon*, the central step in implant
-portals: it changes the process (a customer gate on a step), so it is a question for the client
-first.
+portals: it changes the process (a customer gate on a step), so it was left for the client; the
+user then asked for it, see ADR-43.
+
+## ADR-43 The surgeon approves the design before manufacture
+
+**Context.** The user asked to see design approval by the surgeon, which ADR-42 left out because it
+changes the process. In implant-case portals (Stryker iD, Paragon 28 SMART28, restor3d) and the
+patent literature, the surgeon's approval of the design is the step before manufacture.
+
+**Decision.**
+- **A station setting, "Customer approves after this step"** (`stations.needs_approval`), on
+  Design Review in the demo data. Like the inspection flag it is copied onto each order's route
+  when the order is created, so changing the station later does not change orders already made.
+- **Complete holds the order.** Completing such a step records the work and its consumption as
+  usual, then leaves the order at that step in a third stage, `APPROVAL`, instead of moving on. It
+  takes no station slot and cannot be started. Orders with no customer, and a flagged last step,
+  move on as before.
+- **Approve** moves the order to its next step, waiting. **Ask for changes** needs a reason and
+  sends it back to the same step, waiting, counted as rework; done again, it asks again. Cancel
+  still works while held. Each is one command in one transaction with the version check.
+- **Who answers.** The customer, in the portal, on their own orders only (new permission
+  `portal.approve`; another customer's code is refused like a missing one). Staff with order rights
+  (planner, admin) can record an answer that came by email or phone; approving needs a note saying
+  how, and the timeline says "(recorded by staff)".
+- **Where it shows.** Portal: a "Needs your approval" box first on the dashboard, a *Needs your
+  approval* status that outranks Late, and an approval panel on the item and customer-order pages.
+  Staff: an "Awaiting approval" list in the board column, "Waiting for customer approval" on the
+  card (no buttons), and the panel on the order page in both apps.
+- **Events** `APPROVAL_REQUESTED`, `APPROVED` and `CHANGES_REQUESTED` keep the decision, its note or
+  reason, and who recorded it on the order's timeline and device history record.
+
+**Alternatives.** A separate "Customer approval" station (it would need capacity, people and a
+Start, and would show on every route). An approval flag on the product's SOP operation (finer, but
+every product would need editing; the station is where the rule lives today).
+
+**Consequences.** Migration 0015 adds the flag, sets it on the DESIGN station and on Design Review
+operations already copied, so in an existing database orders reaching the end of Design Review
+start asking. The seed approves each order an hour after its design, as its customer, and leaves
+ORD-0014 (Lakeside, the demo customer) waiting. The prototype has no design file to look at; a real
+portal would attach the design (PDF or 3D model) to the approval.

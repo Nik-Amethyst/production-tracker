@@ -38,7 +38,7 @@ export default async function WorkStepsPage({ searchParams }: { searchParams: Pr
           <Chip href="/work/steps" current={!chosen}>All steps</Chip>
           {columns.map((c) => (
             <Chip key={c.step.id} href={`/work/steps?step=${encodeURIComponent(c.step.code)}`} current={chosen?.step.id === c.step.id}>
-              {c.step.name} <span className="tabular-nums opacity-70">{c.inProgress.length + c.waiting.length}</span>
+              {c.step.name} <span className="tabular-nums opacity-70">{c.inProgress.length + c.waiting.length + c.approval.length}</span>
             </Chip>
           ))}
         </ul>
@@ -78,12 +78,15 @@ function StepSection({ col, resources, labour, machines }: { col: BoardColumn; r
       </header>
       <Group label="In progress" orders={col.inProgress} col={col} resources={resources} labour={labour} machines={machines} />
       <Group label="Waiting" orders={col.waiting} col={col} resources={resources} labour={labour} machines={machines} />
+      {col.approval.length > 0 && (
+        <Group label="Awaiting approval" orders={col.approval} col={col} resources={resources} labour={labour} machines={machines} />
+      )}
     </section>
   );
 }
 
 function Group({ label, orders, col, resources, labour, machines }: {
-  label: 'In progress' | 'Waiting'; orders: OrderCard[]; col: BoardColumn; resources: ResourceRef[]; labour: LabourOption[]; machines: MachineOption[];
+  label: 'In progress' | 'Waiting' | 'Awaiting approval'; orders: OrderCard[]; col: BoardColumn; resources: ResourceRef[]; labour: LabourOption[]; machines: MachineOption[];
 }) {
   return (
     <div className="grid gap-2">

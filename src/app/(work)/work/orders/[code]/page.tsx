@@ -1,3 +1,4 @@
+import { ApprovalPanel } from '@/components/approval-panel';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowUp, ChevronLeft, PanelsTopLeft } from 'lucide-react';
@@ -170,6 +171,7 @@ function NowCard({ order, role }: { order: OrderCard; role: Role }) {
       </p>
     );
   }
+  if (order.stage === 'APPROVAL') return <ApprovalPanel order={order} stepName={step.name} mode="staff" />;
   const db = getDb();
   const recipeIds = new Set(step.recipe.map((r) => r.resourceId));
   const freeLots = getFreeLots(db);

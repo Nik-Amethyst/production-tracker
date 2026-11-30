@@ -13,6 +13,7 @@ import { StepPips, stepsDone, whereText } from '@/components/portal/item-progres
 import { itemHealth, orderHealth } from '@/lib/order-health';
 import { caseLabel } from '@/lib/portal-orders';
 import { buttonVariants } from '@/components/ui/button';
+import { ApprovalPanel } from '@/components/approval-panel';
 import { ExpiryText } from '@/components/expiry-text';
 import { Section } from '@/components/work/section';
 import { periodText } from '@/shared/dates';
@@ -50,9 +51,10 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ co
   const resources = resourceUse(db, [order]);
 
   const health = itemHealth(order);
-  const late = health === 'LATE';
+  const late = order.status === 'ACTIVE' && order.late;
   const where = order.status === 'ACTIVE' && order.stepName
-    ? `${order.stage === 'IN_PROGRESS' ? 'In progress at' : 'Waiting for'} ${order.stepName}`
+    ? order.stage === 'APPROVAL' ? `Waiting for your approval of ${order.stepName}`
+      : `${order.stage === 'IN_PROGRESS' ? 'In progress at' : 'Waiting for'} ${order.stepName}`
     : order.status === 'COMPLETED' ? 'Finished' : 'Cancelled';
   const done = stepsDone(order);
 
@@ -81,6 +83,10 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ co
           </span>
         </p>
       </header>
+
+      {order.status === 'ACTIVE' && order.stage === 'APPROVAL' && order.operation && (
+        <ApprovalPanel order={order} stepName={order.operation.name} mode="customer" />
+      )}
 
       {/* The answer to "where is it?" first (ADR-42): the step, how far along, and the route at a glance. */}
       <div className="grid gap-2 rounded-lg border border-foreground/30 bg-card px-4 py-3">
@@ -182,7 +188,7 @@ function Resources({ resources, note }: { resources: ResourceUse[]; note: string
 /** A whole customer order (ADR-41): each item with where it is, and the resources of all items. */
 function CustomerOrderPage({ group }: { group: CustomerOrderView }) {
   const health = orderHealth(group.items);
-  const late = health === 'LATE';
+  const late = group.status === 'ACTIVE' && group.late;
   return (
     <div className="grid gap-5">
       <TopBar again={group.code} />
@@ -202,6 +208,12 @@ function CustomerOrderPage({ group }: { group: CustomerOrderView }) {
           </span>
         </p>
       </header>
+
+      {/* ADR-43: approve each item's design here, without opening the items one by one. */}
+      {group.items.filter((o) => o.status === 'ACTIVE' && o.stage === 'APPROVAL' && o.operation).map((o) => (
+        <ApprovalPanel key={o.id} order={o} stepName={o.operation!.name} mode="customer"
+          item={`Item ${o.customerOrder?.item ?? ''} · ${o.product} × ${o.quantity}`} />
+      ))}
 
       <Section id="items" title="Items" note="Each item is made on its own and moves through its own steps. Open one to see its progress.">
         <ol aria-label="Items" className="grid divide-y divide-border">

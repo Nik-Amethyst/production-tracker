@@ -63,6 +63,9 @@ function Column({ col, resources, labour, machines }: { col: BoardColumn; resour
       </header>
       <Section label="In progress" orders={col.inProgress} col={col} resources={resources} labour={labour} machines={machines} />
       <Section label="Waiting" orders={col.waiting} col={col} resources={resources} labour={labour} machines={machines} />
+      {col.approval.length > 0 && (
+        <Section label="Awaiting approval" orders={col.approval} col={col} resources={resources} labour={labour} machines={machines} />
+      )}
     </section>
   );
 }
@@ -70,7 +73,7 @@ function Column({ col, resources, labour, machines }: { col: BoardColumn; resour
 function Section({
   label, orders, col, resources, labour, machines,
 }: {
-  label: 'In progress' | 'Waiting'; orders: OrderCard[]; col: BoardColumn; resources: ResourceRef[];
+  label: 'In progress' | 'Waiting' | 'Awaiting approval'; orders: OrderCard[]; col: BoardColumn; resources: ResourceRef[];
   labour: LabourOption[]; machines: MachineOption[];
 }) {
   return (

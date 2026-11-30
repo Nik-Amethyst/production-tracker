@@ -2,6 +2,7 @@ export type { OrderState, StepDef, OrderStatus, Stage, Priority } from './domain
 export type { Ctx } from './service';
 export {
   createOrderSchema, createOrder, createCustomerOrder, MAX_ITEMS, startStep, completeStep, failInspection, cancelOrder,
+  approveStep, requestChanges,
 } from './service';
 export { isLate, isAtRisk, compareForColumn } from './domain/status';
 export type { RouteStep } from './route';

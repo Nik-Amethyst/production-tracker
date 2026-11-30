@@ -20,7 +20,7 @@ import { capacityOf } from './capacity';
 import { addPeriod, localYmd } from '@/shared/dates';
 import { findShortages, formatShortages, type Shortage } from './domain/shortage';
 import {
-  decideCancel, decideComplete, decideFail, decideStart, plannedLines,
+  decideCancel, decideApprove, decideComplete, decideRequestChanges, decideFail, decideStart, plannedLines,
   type OrderState, type OrderStatus, type Priority, type Stage, type StepDef,
 } from './domain/machine';
 
@@ -193,7 +193,7 @@ function copyRoute(tx: Tx, orderId: number, p: Extract<ReturnType<typeof orderab
     const station = stations.get(o.stationId)!;
     const id = tx.insert(orderOperations).values({
       orderId, sequence: o.sequence, stationId: o.stationId, stationName: o.stationName,
-      isInspection: station.isInspection, instructions: o.instructions,
+      isInspection: station.isInspection, needsApproval: station.needsApproval, instructions: o.instructions,
     }).returning({ id: orderOperations.id }).get().id;
     const recipe = [
       ...o.resources,
@@ -203,7 +203,7 @@ function copyRoute(tx: Tx, orderId: number, p: Extract<ReturnType<typeof orderab
     if (recipe.length) tx.insert(orderOperationLines).values(recipe.map((r) => ({ operationId: id, ...r }))).run();
     return {
       id, stationId: o.stationId, code: o.stationCode, name: o.stationName, sequence: o.sequence,
-      capacity: capacityOf(tx, station), isInspection: station.isInspection, recipe,
+      capacity: capacityOf(tx, station), isInspection: station.isInspection, needsApproval: station.needsApproval, recipe,
     };
   });
 }
@@ -474,18 +474,28 @@ export function startStep(
 
 export function completeStep(
   db: Db, input: { orderId: number; version: number; actuals: Line[] }, ctx: Ctx,
-): Result<{ code: string; finished: boolean }> {
+): Result<{ code: string; finished: boolean; awaitingApproval?: true }> {
   return runCommand(db, (tx) => {
     const l = load(tx, input.orderId, input.version);
     if (!l.ok) return l;
     const { order, steps: all, step } = l.value;
-    const d = decideComplete(order, all);
+    const row = tx.select().from(orders).where(eq(orders.id, order.id)).get()!;
+    const d = decideComplete(order, all, row.customerId !== null);
     if (!d.ok) return d;
     const lines = consumeStep(tx, order, step!, input.actuals, ctx);
     if (!lines.ok) return lines;
+    if ('awaitApproval' in d.value) {
+      // ADR-43: the work is done and recorded; the order stays here until the customer approves.
+      record(tx, [
+        event(order, 'COMPLETED_STEP', step!, ctx, { lines: lines.value }),
+        event(order, 'APPROVAL_REQUESTED', step!, ctx),
+      ]);
+      const held = saveOrder(tx, order, ctx, { stage: 'APPROVAL', labourId: null, machineId: null });
+      if (!held.ok) return held;
+      return ok({ code: order.code, finished: false, awaitingApproval: true });
+    }
     const finished = 'finished' in d.value;
     // A finished device expires its shelf life after today's (server local) date (ADR-35).
-    const row = tx.select().from(orders).where(eq(orders.id, order.id)).get()!;
     const expiresOn = finished && row.shelfLifeAmount && row.shelfLifeUnit
       ? addPeriod(localYmd(ctx.now), row.shelfLifeAmount, row.shelfLifeUnit) : null;
     // Every finished device gets its serial, or the order its lot, to trace it back (ADR-36).
@@ -504,6 +514,52 @@ export function completeStep(
       : { status: 'COMPLETED', currentStepId: null, currentOperationId: null, stage: null, labourId: null, machineId: null, expiresOn });
     if (!saved.ok) return saved;
     return ok({ code: order.code, finished });
+  });
+}
+
+/**
+ * ADR-43: the customer approves the step that waits for them (or staff record an approval given by
+ * email or phone, `onBehalf`); the order moves to its next step, waiting. `note` goes on the timeline.
+ */
+export function approveStep(
+  db: Db, input: { orderId: number; version: number; note?: string; onBehalf?: boolean }, ctx: Ctx,
+): Result<{ code: string; step: string }> {
+  return runCommand(db, (tx) => {
+    const l = load(tx, input.orderId, input.version);
+    if (!l.ok) return l;
+    const { order, steps: all, step } = l.value;
+    const note = typeof input.note === 'string' ? input.note.trim() : '';
+    if (tooLong(note)) return err('INVALID_INPUT', REASON_TOO_LONG, 'note');
+    if (input.onBehalf && note === '') return err('INVALID_INPUT', 'Say how the customer approved, e.g. "Email from Dr. Mali, 30 Nov"', 'note');
+    const d = decideApprove(order, all);
+    if (!d.ok) return d;
+    const next = all.find((s) => s.id === d.value.nextStepId)!;
+    record(tx, [event(order, 'APPROVED', step!, ctx, { note, onBehalf: input.onBehalf === true })]);
+    const saved = saveOrder(tx, order, ctx, { ...at(next), stage: 'WAITING' });
+    if (!saved.ok) return saved;
+    return ok({ code: order.code, step: step!.name });
+  });
+}
+
+/**
+ * ADR-43: the customer asks for changes to the step that waits for them; the order goes back to
+ * that step, waiting, and counts as rework. The reason goes on the timeline for the people who redo it.
+ */
+export function requestChanges(
+  db: Db, input: { orderId: number; version: number; reason: string; onBehalf?: boolean }, ctx: Ctx,
+): Result<{ code: string; step: string }> {
+  return runCommand(db, (tx) => {
+    const l = load(tx, input.orderId, input.version);
+    if (!l.ok) return l;
+    const { order, step } = l.value;
+    const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+    if (tooLong(reason)) return err('INVALID_INPUT', REASON_TOO_LONG, 'reason');
+    const d = decideRequestChanges(order, reason);
+    if (!d.ok) return d;
+    record(tx, [event(order, 'CHANGES_REQUESTED', step!, ctx, { reason, onBehalf: input.onBehalf === true })]);
+    const saved = saveOrder(tx, order, ctx, { stage: 'WAITING', reworkCount: order.reworkCount + 1 });
+    if (!saved.ok) return saved;
+    return ok({ code: order.code, step: step!.name });
   });
 }
 

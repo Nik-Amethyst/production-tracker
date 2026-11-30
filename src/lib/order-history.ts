@@ -71,6 +71,23 @@ export function describe(
       };
     }
     case 'REWORK_SENT': return { text: `Sent back to ${str(p.toStepName) || 'an earlier step'}`, merged: false };
+    // ADR-43: the customer's approval of a step's work.
+    case 'APPROVAL_REQUESTED': return { text: `${e.stepName ?? 'Step'} sent to the customer for approval`, merged: false };
+    // Who pressed the button is the row's "recorded by"; the text says whose decision it was.
+    case 'APPROVED': {
+      const note = str(p.note);
+      return {
+        text: `${e.stepName ?? 'Step'} approved by the customer${p.onBehalf === true ? ' (recorded by staff)' : ''}${note ? ` — ${note}` : ''}`,
+        merged: false,
+      };
+    }
+    case 'CHANGES_REQUESTED': {
+      const reason = str(p.reason);
+      return {
+        text: `Customer asked for changes to ${e.stepName ?? 'the step'}${p.onBehalf === true ? ' (recorded by staff)' : ''}${reason ? ` — ${reason}` : ''}`,
+        merged: false,
+      };
+    }
     case 'FINISHED': return { text: 'Finished', merged: false };
     case 'CANCELLED': {
       const reason = str(p.reason);

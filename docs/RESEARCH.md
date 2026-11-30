@@ -133,7 +133,7 @@ about it (ADR-42).
 | Tracking open orders is the most important self-service feature; the key details are status, expected date and the stages so far, on the site itself | Baymard, order tracking and accounts research | On-time status on every order; step bar and "step x of n" on dashboard cards and order pages |
 | Show the status up top | Baymard, user testing | Status badge next to the order code; "where it is" opens the order page |
 | Implant portals track per case through stages, from case creation to shipment, with live updates | Stryker iD Portal, restor3d, MedCAD | Cards titled by case reference; each item's stage |
-| Surgeon approval of the design comes before manufacture | Patent literature on patient-specific implants; Paragon 28 SMART28 | Not built: a process change to agree with the client |
+| Surgeon approval of the design comes before manufacture | Patent literature on patient-specific implants; Paragon 28 SMART28 | Built (ADR-43): Design Review waits for the customer's approval or change request |
 | Easy reordering of a whole order or chosen items | B2B portal guidance (BigCommerce, Shopify, Salesforce) | *Order again* prefills New order |
 | Notifications for actions and delays; requested vs promised vs projected dates | B2B guidance; Oracle order management; Xometry milestones | Not built: no messaging, and no duration model to project a date |
 

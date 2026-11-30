@@ -34,7 +34,7 @@ describe('findShortages', () => {
 
 describe('remainingNeeds', () => {
   const step = (id: number, sequence: number, recipe: [number, number][]): StepDef => ({
-    id, stationId: id, code: `S${id}`, name: `Step ${id}`, sequence, capacity: 1, isInspection: false,
+    id, stationId: id, code: `S${id}`, name: `Step ${id}`, sequence, capacity: 1, isInspection: false, needsApproval: false,
     recipe: recipe.map(([resourceId, quantityPerUnit]) => ({ resourceId, quantityPerUnit })),
   });
   const route = [step(10, 1, [[1, 1]]), step(11, 2, [[1, 0.5], [2, 2]]), step(12, 3, [[2, 1]])];

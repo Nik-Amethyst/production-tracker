@@ -13,6 +13,8 @@ export const stations = sqliteTable('stations', {
   capacityMode: text('capacity_mode', { enum: ['MACHINES', 'LABOUR', 'FIXED', 'UNLIMITED'] }).notNull().default('FIXED'),
   capacity: integer('capacity').notNull(),
   isInspection: integer('is_inspection', { mode: 'boolean' }).notNull().default(false),
+  /** ADR-43: after this step the customer approves before the order moves on (e.g. Design Review). */
+  needsApproval: integer('needs_approval', { mode: 'boolean' }).notNull().default(false),
   description: text('description').notNull().default(''),
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
   /** Optimistic lock for edits (ADR-33): an edit names the version it saw; each write bumps it. */

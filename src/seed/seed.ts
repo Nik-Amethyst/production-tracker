@@ -26,7 +26,7 @@ import { createLabourer, createRole } from '@/modules/workforce';
 import { createCustomer, listCustomers } from '@/modules/customers';
 import { ensureDemoCustomer, ensureDemoUsers, resetCustomerAccounts } from '@/modules/identity';
 import {
-  cancelOrder, completeStep, createOrder, failInspection, getLabourOptions, getMachineOptions, getOrderRoute, startStep, type Ctx,
+  approveStep, cancelOrder, completeStep, createOrder, failInspection, getLabourOptions, getMachineOptions, getOrderRoute, startStep, type Ctx,
 } from '@/modules/production';
 import {
   ACTORS, CONVERSIONS, CUSTOMERS, LABOUR, MACHINES, OPENING_LOTS, ORDERS, PRODUCTS, ROLES, RECEIPTS, RESOURCES, STATIONS, UOMS, actualPerUnit,
@@ -83,7 +83,7 @@ export function insertDefinitions(db: Db): Defs {
     STATIONS.forEach((s, i) => {
       step[s.code] = must(createStation(db, {
         code: s.code, name: s.name, capacityMode: s.capacityMode ?? 'MACHINES', capacity: s.capacity,
-        isInspection: s.isInspection, description: s.description, sortOrder: i + 1,
+        isInspection: s.isInspection, needsApproval: s.needsApproval ?? false, description: s.description, sortOrder: i + 1,
       }, ctx), `station ${s.code}`).id;
     });
     const product: Record<string, number> = {};
@@ -133,7 +133,8 @@ type Action =
   | { type: 'start' }
   | { type: 'complete'; step: StationCode }
   | { type: 'fail'; at: StationCode; to: StationCode; reason: string }
-  | { type: 'cancel'; reason: string };
+  | { type: 'cancel'; reason: string }
+  | { type: 'approve' };
 
 const productOf = (o: SeedOrder): SeedProduct => PRODUCTS.find((p) => p.code === o.product)!;
 const stationOf = (code: StationCode) => STATIONS.find((s) => s.code === code)!;
@@ -151,6 +152,10 @@ function script(o: SeedOrder, orderIndex: number): { delayH: number; action: Act
     const stopHere = o.end.kind !== 'COMPLETED' && o.end.step === s.code && (!o.rework || reworked);
     if (stopHere && o.end.kind === 'AT' && o.end.stage === 'WAITING') return out;
     out.push({ delayH: wait(), action: { type: 'start' } });
+    if (stopHere && o.end.kind === 'AT' && o.end.stage === 'APPROVAL') {
+      out.push({ delayH: s.hours, action: { type: 'complete', step: s.code } });
+      return out;
+    }
     if (stopHere) {
       if (o.end.kind === 'CANCELLED') out.push({ delayH: 3, action: { type: 'cancel', reason: o.end.reason } });
       return out;
@@ -162,6 +167,8 @@ function script(o: SeedOrder, orderIndex: number): { delayH: number; action: Act
       continue;
     }
     out.push({ delayH: s.hours, action: { type: 'complete', step: s.code } });
+    // ADR-43: the surgeon approves the design an hour later.
+    if (s.needsApproval && i < route.length - 1) out.push({ delayH: 1, action: { type: 'approve' } });
   }
   return out;
 }
@@ -310,6 +317,10 @@ function seedInTransaction(db: Db, now: Date): void {
           reworkOperationId: getOrderRoute(db, ids[p.orderIndex]).find((s) => s.stationId === defs.step[a.to])!.id,
           reason: a.reason,
         }, ctx), what);
+        break;
+      case 'approve':
+        must(approveStep(db, { orderId: ids[p.orderIndex], version: version(p.orderIndex) },
+          { ...ctx, actor: CUSTOMERS[p.orderIndex % CUSTOMERS.length].contactName }), what);
         break;
       case 'cancel':
         must(cancelOrder(db, { orderId: ids[p.orderIndex], version: version(p.orderIndex), reason: a.reason }, ctx), what);

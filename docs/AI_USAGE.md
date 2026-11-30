@@ -174,6 +174,10 @@ ADR-19 to ADR-24 record them).
   portal sources, wrote the findings with sources into `docs/RESEARCH.md`, and chose what to build
   (on-time status, order cards, cases over codes, Order again) and what not to (expected date,
   notifications, design approval) itself; those calls are in ADR-42.
+- **Design approval round.** The human asked to see the surgeon's design approval that ADR-42 had
+  left out. The AI chose the model itself (a station flag copied onto routes, a held stage,
+  approve or ask for changes, staff recording answers by email) and changed one seeded order so the
+  demo customer has a design to approve; ADR-43 records the calls.
 - **Concurrency checked by one machine.** The race test runs 4 processes on one laptop; it proves
   the design refuses collisions cleanly, not how the app behaves under real multi-site load
   (`docs/CONCURRENCY.md`).

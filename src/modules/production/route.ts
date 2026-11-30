@@ -41,7 +41,7 @@ export function loadRoutes(db: Db | Tx, orderIds?: number[]): Map<number, RouteS
     const s = stations.get(o.stationId);
     const step: RouteStep = {
       id: o.id, stationId: o.stationId, code: s?.code ?? '', name: o.stationName, sequence: o.sequence,
-      capacity: cap(o.stationId), isInspection: o.isInspection, recipe: byOp.get(o.id) ?? [],
+      capacity: cap(o.stationId), isInspection: o.isInspection, needsApproval: o.needsApproval, recipe: byOp.get(o.id) ?? [],
       instructions: o.instructions,
     };
     const list = out.get(o.orderId) ?? [];

@@ -50,6 +50,7 @@ function fields(machines: MachineView[], people: number, s?: Station): FormField
       value: String(s?.capacity ?? 1), showWhen: { field: 'capacityMode', value: 'FIXED' },
     },
     { name: 'isInspection', label: 'Inspection station', type: 'checkbox', value: s?.isInspection ?? false, hint: '(orders can fail here)' },
+    { name: 'needsApproval', label: 'Customer approves after this step', type: 'checkbox', value: s?.needsApproval ?? false, hint: '(the order waits for their approval)' },
     ...shown.map((m, i): FormField => ({
       name: `machine:${m.id}`, label: `Use ${m.code} at this station`, type: 'checkbox', value: here(m),
       hint: `(${m.name}${here(m) ? '' : m.stationName ? `, now at ${m.stationName}` : ', no station'}${m.active ? '' : ', archived'})`,
@@ -84,6 +85,7 @@ export default function StationsPage() {
         <span key="n">
           {s.name}
           {s.isInspection && <Badge variant="outline" className="ml-2">Inspection</Badge>}
+          {s.needsApproval && <Badge variant="outline" className="ml-2">Customer approves</Badge>}
           <span className="block font-mono text-[0.8125rem] text-muted-foreground">{s.code}</span>
         </span>,
         capacityText(s.capacityMode, capacityOf(db, s)),

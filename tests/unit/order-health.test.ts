@@ -28,6 +28,11 @@ describe('orderHealth', () => {
     expect(orderHealth([cancelled, cancelled])).toBe('CANCELLED');
     expect(orderHealth([])).toBe('CANCELLED');
   });
+  it('puts the customer approval first (ADR-43)', () => {
+    expect(itemHealth({ ...a(true), stage: 'APPROVAL' })).toBe('APPROVAL');
+    expect(orderHealth([a(true), { ...a(), stage: 'APPROVAL' }])).toBe('APPROVAL');
+    expect(itemHealth({ ...done, stage: 'APPROVAL' })).toBe('FINISHED');
+  });
   it('ranks late first', () => {
     expect(['ON_TRACK', 'LATE', 'FINISHED', 'AT_RISK'].sort((x, y) => healthRank(x as never) - healthRank(y as never)))
       .toEqual(['LATE', 'AT_RISK', 'ON_TRACK', 'FINISHED']);

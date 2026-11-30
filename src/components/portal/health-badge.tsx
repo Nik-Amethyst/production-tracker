@@ -1,4 +1,4 @@
-import { Check, CircleAlert, Clock, X } from 'lucide-react';
+import { Check, CircleAlert, Clock, PenLine, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { HEALTH_LABEL, type Health } from '@/lib/order-health';
 import { cn } from '@/lib/utils';
@@ -10,6 +10,7 @@ export function HealthBadge({ health, className }: { health: Health; className?:
       variant="outline"
       data-testid="order-health"
       className={cn(
+        health === 'APPROVAL' && 'border-primary bg-primary text-primary-foreground',
         health === 'LATE' && 'border-late/50 text-late',
         health === 'AT_RISK' && 'border-risk/50 text-risk',
         health === 'FINISHED' && 'border-done/40 text-done',
@@ -17,6 +18,7 @@ export function HealthBadge({ health, className }: { health: Health; className?:
         className,
       )}
     >
+      {health === 'APPROVAL' && <PenLine aria-hidden />}
       {health === 'LATE' && <CircleAlert aria-hidden />}
       {health === 'AT_RISK' && <Clock aria-hidden />}
       {health === 'FINISHED' && <Check aria-hidden />}

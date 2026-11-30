@@ -5,11 +5,11 @@ import { resetDemoAsAdmin, signedOut, signInAs } from './helpers';
 const axePath = path.join(process.cwd(), 'node_modules/axe-core/axe.min.js');
 
 const PAGES = [
-  '/', '/board', '/orders', '/orders/ORD-0007', '/resources', '/resources/ARGON', '/lots', '/lots?lot=AR-2611-A', '/orders/ORD-0008/record',
+  '/', '/board', '/orders', '/orders/ORD-0007', '/orders/ORD-0014', '/resources', '/resources/ARGON', '/lots', '/lots?lot=AR-2611-A', '/orders/ORD-0008/record',
   '/receipts', '/receipts/new', '/receipts/PR-0003', '/receipts/PR-0001',
   '/setup/units', '/setup/materials', '/setup/machines', '/setup/labour', '/setup/stations', '/setup/customers', '/trace',
   '/setup/products', '/setup/products/CRANIAL', '/setup/products/CRANIAL/edit', '/users',
-  '/work', '/work/steps', '/work/orders', '/work/orders/ORD-0007', '/work/orders/ORD-0001',
+  '/work', '/work/steps', '/work/orders', '/work/orders/ORD-0007', '/work/orders/ORD-0001', '/work/orders/ORD-0014',
 ];
 
 /** Serious and critical axe violations on the current page, one line each. */
@@ -100,7 +100,7 @@ test.describe('signed out and customer pages', () => {
         expect(await violations(page), path).toEqual([]);
       }
       await signInAs(page, 'Customer');
-      for (const path of ['/portal', '/portal/board', '/portal/orders', '/portal/orders/new', '/portal/orders/new?again=ORD-0008', '/portal/orders/ORD-0008']) {
+      for (const path of ['/portal', '/portal/board', '/portal/orders', '/portal/orders/new', '/portal/orders/new?again=ORD-0008', '/portal/orders/ORD-0008', '/portal/orders/ORD-0014']) {
         await page.goto(path, { waitUntil: 'networkidle' });
         expect(await violations(page), path).toEqual([]);
       }

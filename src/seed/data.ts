@@ -128,6 +128,8 @@ export type StepCode = 'DESIGN' | 'PRINT' | 'POST' | 'CNC' | 'QC' | 'CLEAN' | 'P
 
 export type SeedStep = {
   code: StepCode; name: string; capacity: number; isInspection: boolean; description: string;
+  /** ADR-43: the customer approves this step's work before the order moves on. */
+  needsApproval?: boolean;
   /**
    * How the station's limit is set (ADR-34). Default MACHINES: the machines below, whose count
    * per station equals `capacity`. Design Review counts its engineers; Packaging has a typed number.
@@ -140,7 +142,7 @@ export type SeedStep = {
 
 export const STEPS: readonly SeedStep[] = [
   {
-    code: 'DESIGN', name: 'Design Review', capacity: 3, capacityMode: 'LABOUR', isInspection: false, hours: 4,
+    code: 'DESIGN', name: 'Design Review', capacity: 3, capacityMode: 'LABOUR', isInspection: false, hours: 4, needsApproval: true,
     description: 'Engineer reviews the patient-specific design against the CT data.',
     recipe: [],
   },
@@ -257,7 +259,8 @@ export const ACTORS = ['Ploy', 'Arthit', 'Nok', 'Somchai'] as const;
 /** Where an order's seeded history stops. */
 export type SeedEnd =
   | { kind: 'COMPLETED' }
-  | { kind: 'AT'; step: StationCode; stage: 'WAITING' | 'IN_PROGRESS' }
+  /** APPROVAL: the step is done and waits for the customer's approval (ADR-43). */
+  | { kind: 'AT'; step: StationCode; stage: 'WAITING' | 'IN_PROGRESS' | 'APPROVAL' }
   | { kind: 'CANCELLED'; step: StationCode; reason: string };
 
 /** Fictional customers (ADR-36); seed orders go to them in turn. */
@@ -308,7 +311,7 @@ export const ORDERS: readonly SeedOrder[] = [
   { product: 'SPINE', caseRef: 'CASE-2611-11', quantity: 2, priority: 'URGENT', dueInDays: 1, createdAtHour: 200, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },
   { product: 'ACETAB', caseRef: 'CASE-2611-12', quantity: 1, priority: 'NORMAL', dueInDays: 8, createdAtHour: 220, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },
   { product: 'HEMIPELVIS', caseRef: 'CASE-2611-13', quantity: 1, priority: 'NORMAL', dueInDays: 10, createdAtHour: 240, end: { kind: 'AT', step: 'PRINT', stage: 'WAITING' } },
-  { product: 'MANDIBLE', caseRef: 'CASE-2611-14', quantity: 1, priority: 'URGENT', dueInDays: 6, createdAtHour: 262, end: { kind: 'AT', step: 'DESIGN', stage: 'IN_PROGRESS' } },
+  { product: 'MANDIBLE', caseRef: 'CASE-2611-14', quantity: 1, priority: 'URGENT', dueInDays: 6, createdAtHour: 262, end: { kind: 'AT', step: 'DESIGN', stage: 'APPROVAL' } },
   { product: 'TALUS', caseRef: 'CASE-2611-15', quantity: 1, priority: 'NORMAL', dueInDays: 12, createdAtHour: 276, end: { kind: 'AT', step: 'DESIGN', stage: 'WAITING' } },
 ];
 

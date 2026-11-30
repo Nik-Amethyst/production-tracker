@@ -39,6 +39,8 @@ const stationFields = {
   /** Required for FIXED; for the other modes it is kept but not used. */
   capacity: capacityNumber.optional(),
   isInspection: z.boolean('Inspection must be yes or no'),
+  /** ADR-43: the customer approves the work of this step before the order moves on. */
+  needsApproval: z.boolean('Customer approval must be yes or no').default(false),
   description: description.default(''),
   /** The machines the dialog showed, ticked or not (ADR-34); omitted leaves machines as they are. */
   machines: z.array(z.object({ id: z.number().int(), here: z.boolean() })).optional(),
@@ -78,7 +80,7 @@ export function createStation(db: Db, input: unknown, _ctx?: Ctx, opts: StationO
 export function updateStation(
   db: Db,
   input: {
-    id: number; name: string; capacityMode?: CapacityMode; capacity?: number; isInspection: boolean; description: string;
+    id: number; name: string; capacityMode?: CapacityMode; capacity?: number; isInspection: boolean; needsApproval?: boolean; description: string;
     sortOrder: number; machines?: { id: number; here: boolean }[]; version?: number;
   },
   _ctx?: Ctx,

@@ -63,7 +63,7 @@ export default function WorkOverviewPage() {
                   </span>
                   <span className="text-right text-[0.8125rem] tabular-nums text-muted-foreground">
                     <span className={cn('font-semibold', c.atCapacity ? 'text-foreground' : '')}>{busy}{cap === null ? '' : `/${cap}`}</span> working
-                    <br />{c.waiting.length} waiting
+                    <br />{c.waiting.length} waiting{c.approval.length > 0 && ` · ${c.approval.length} awaiting approval`}
                   </span>
                   <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
                 </Link>

@@ -32,6 +32,7 @@ export default async function PortalDashboardPage() {
   const mine = listOrders(db, {}, now).filter((o) => o.customer?.id === user.customerId);
   const active = mine.filter((o) => o.status === 'ACTIVE');
   const byCode = new Map(mine.map((o) => [o.code, o]));
+  const toApprove = active.filter((o) => o.stage === 'APPROVAL').sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const open = portalOrders(db, user.customerId, now, { status: 'ACTIVE' })
     .sort((a, b) => healthRank(a.health) - healthRank(b.health) || a.dueDate.localeCompare(b.dueDate));
 
@@ -39,7 +40,7 @@ export default async function PortalDashboardPage() {
   // Every step, empty ones too, is on the Production board.
   const wip: WipRow[] = getBoard(db, now).map((c) => ({
     stepId: c.step.id, stepName: c.step.name, capacity: null, isBottleneck: false,
-    waiting: active.filter((o) => o.stepId === c.step.id && o.stage === 'WAITING').length,
+    waiting: active.filter((o) => o.stepId === c.step.id && o.stage !== 'IN_PROGRESS').length,
     inProgress: active.filter((o) => o.stepId === c.step.id && o.stage === 'IN_PROGRESS').length,
   })).filter((r) => r.waiting + r.inProgress > 0);
 
@@ -63,6 +64,30 @@ export default async function PortalDashboardPage() {
   return (
     <>
       <PageHeader title="Dashboard" description="Where your orders stand right now." />
+
+      {/* ADR-43: the one thing only the customer can do comes before everything else. */}
+      {toApprove.length > 0 && (
+        <section aria-labelledby="approve-title" className="mb-6 grid gap-2 rounded-lg border-2 border-primary/50 bg-card p-4">
+          <h2 id="approve-title" className="text-base font-semibold">
+            Needs your approval <span className="tabular-nums text-muted-foreground">({toApprove.length})</span>
+          </h2>
+          <p className="text-[0.8125rem] text-muted-foreground">Manufacturing waits until you approve, or ask for changes.</p>
+          <ul aria-label="Needs your approval" className="-mx-1 grid">
+            {toApprove.map((o) => (
+              <li key={o.id}>
+                <Link href={`/portal/orders/${encodeURIComponent(o.code)}`}
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-md px-1 py-1.5 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30">
+                  <span>
+                    <span className="font-medium">{o.stepName} for {o.product} × {o.quantity}</span>
+                    <span className="text-muted-foreground"> · {o.caseRef.trim() ? caseLabel(o.caseRef) : o.code}</span>
+                  </span>
+                  <span className="text-[0.8125rem] font-medium text-primary">Review and approve</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <ul aria-label="Key figures" className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <li><KpiTile label="Active" value={active.length} hint="In production" href="/portal/orders?status=ACTIVE" /></li>

@@ -136,7 +136,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     </span>
                   </td>
                   <td className="px-3 py-2.5 text-muted-foreground">
-                    {o.stage === 'IN_PROGRESS' ? 'In progress' : o.stage === 'WAITING' ? 'Waiting' : '—'}
+                    {o.stage === 'IN_PROGRESS' ? 'In progress' : o.stage === 'WAITING' ? 'Waiting' : o.stage === 'APPROVAL' ? 'Customer approval' : '—'}
                   </td>
                   <td className="px-3 py-2.5">
                     {o.priority === 'URGENT'

@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { CompleteDialog } from '@/components/complete-dialog';
 import { CancelOrderButton } from '@/components/cancel-order-button';
+import { ApprovalPanel } from '@/components/approval-panel';
 import { StartButton } from '@/components/order-card';
 import { MaterialShortBadge } from '@/components/material-short-badge';
 import { getDb } from '@/shared/db/client';
@@ -62,6 +63,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ co
         )}
       />
       <div className="grid gap-8">
+        {order.status === 'ACTIVE' && order.stage === 'APPROVAL' && order.operation && (
+          <ApprovalPanel order={order} stepName={order.operation.name} mode="staff" />
+        )}
         {order.shortages.length > 0 && (
           <section aria-labelledby="short-h" className="grid gap-2 rounded-lg border border-risk/40 bg-card px-4 py-3">
             <h2 id="short-h" className="font-semibold text-risk">Material out of stock</h2>
@@ -211,6 +215,8 @@ function Actions({ order }: { order: OrderCard }) {
     .map(({ id, name, unit, kind }) => ({ id, name, unit, kind, lots: freeLots.get(id) }));
   const column = getBoard(db, new Date()).find((c) => c.step.id === step.stationId);
   const inProgressCount = column?.inProgress.length ?? 0;
+  // ADR-43: held for the customer's approval; the panel on the page records their answer.
+  if (order.stage === 'APPROVAL') return <CancelOrderButton order={order} />;
   return (
     <>
       {order.stage === 'WAITING' ? (
