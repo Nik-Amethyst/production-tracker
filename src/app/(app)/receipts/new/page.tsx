@@ -19,7 +19,7 @@ export default async function NewReceiptPage({ searchParams }: { searchParams: P
   }
   const sp = await searchParams;
   const material = Array.isArray(sp.material) ? sp.material[0] : sp.material;
-  const materials = listResources(getDb(), { kind: 'MATERIAL' });
+  const materials = listResources(getDb()).filter((m) => m.kind === 'MATERIAL' || m.kind === 'PRODUCT');
   const preselected = materials.find((m) => m.code === material)?.id;
   return (
     <>

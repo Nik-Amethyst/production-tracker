@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { orders, resources, uoms } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
-import { receive } from '@/modules/inventory';
+import { productItemId, receive } from '@/modules/inventory';
 import { createMachine, createProduct, createStation, saveDefinition } from '@/modules/catalog';
 import { getLabourOptions, getMachineOptions, getOrderRoute, type StepDef } from '@/modules/production';
 import { createLabourer, createRole } from '@/modules/workforce';
@@ -66,6 +66,7 @@ export function seedWorkflow(db: Db): Workflow {
   for (const p of PRODUCTS) {
     prod[p.code] = must(createProduct(db, { code: p.code, name: p.name, description: p.description }, ctx)).id;
     must(saveDefinition(db, { id: prod[p.code], revision: 0, definition: productDefinition(p, res, st) }, ctx));
+    res[p.code] = productItemId(db, prod[p.code])!;
   }
   const steps: StepDef[] = STEPS.map((s, i) => ({
     id: st[s.code], stationId: st[s.code], code: s.code, name: s.name, sequence: i + 1, capacity: s.capacity,

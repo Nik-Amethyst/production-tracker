@@ -33,7 +33,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
   if (r.status === 'DRAFT' && can((await requireStaff()).role, 'receipts.manage')) {
     // Active materials, plus any archived one the draft already uses (so it shows; saving says why it is refused).
     const used = new Set(r.lines.map((l) => l.resourceId));
-    const materials: MaterialOption[] = listResources(db, { kind: 'MATERIAL', includeArchived: true })
+    const materials: MaterialOption[] = listResources(db, { includeArchived: true }).filter((m) => m.kind === 'MATERIAL' || m.kind === 'PRODUCT')
       .filter((m) => m.active || used.has(m.id))
       .map((m) => ({
         id: m.id, label: m.active ? m.name : `${m.name} (archived)`, unit: m.unit, uomId: m.uomId,

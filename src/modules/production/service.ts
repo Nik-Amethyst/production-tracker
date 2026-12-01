@@ -416,14 +416,53 @@ export const customerOrderSchema = z.object({
     .refine(isCalendarDate, { error: 'Due date must be a valid date (YYYY-MM-DD)' }),
   items: z.array(z.object({ productId: z.unknown(), quantity: z.unknown() }), { error: ITEMS_MSG })
     .min(1, { error: ITEMS_MSG }).max(MAX_ITEMS, { error: ITEMS_MSG }),
+  /** Staff choose it for every item (ADR-47); a customer's order is Normal. */
+  priority: z.enum(['NORMAL', 'URGENT'], { error: 'Priority must be Normal or Urgent' }).default('NORMAL'),
+  /**
+   * A customer's order is taken even when material is short (ADR-38); staff are asked first, as for
+   * one product (ADR-25, ADR-47): false refuses with MATERIAL_SHORT.
+   */
+  acceptShortage: z.boolean().default(true),
 });
 
+/** Each item as one validated order input; an error names its row as `items.<i>.<field>`. */
+function itemInputs(v: z.infer<typeof customerOrderSchema>): Result<OrderInput[]> {
+  const seen = new Set<unknown>();
+  const out: OrderInput[] = [];
+  for (const [i, it] of v.items.entries()) {
+    const id = wholeNumber(it.productId);
+    if (typeof id === 'number' && seen.has(id)) return err('INVALID_INPUT', 'This product is already in the order — change its quantity instead', `items.${i}.productId`);
+    seen.add(id);
+    const one = createOrderSchema.safeParse({
+      productId: it.productId, customerId: v.customerId, caseRef: v.caseRef, quantity: it.quantity,
+      priority: v.priority, dueDate: v.dueDate, acceptShortage: true,
+    });
+    if (!one.success) {
+      const issue = one.error.issues[0];
+      return err('INVALID_INPUT', issue.message, `items.${i}.${String(issue.path[0] ?? 'productId')}`);
+    }
+    out.push(one.data);
+  }
+  return ok(out);
+}
+
+/** What these items, with their sub-orders, would be short of now (ADR-47); empty when unknown. */
+export function itemsShortages(db: Db | Tx, items: { productId: number; quantity: number }[]): Shortage[] {
+  const taken = new Map<number, number>();
+  const plans: Plan[] = [];
+  for (const it of items) {
+    const p = explode(db, it.productId, it.quantity, taken);
+    if (!p.ok) return [];
+    plans.push(p.value);
+  }
+  return planShortages(db, plans);
+}
+
 /**
- * A customer's order of one or more items (ADR-41): a CO-#### record and one production order per
+ * An order of one or more items (ADR-41, ADR-47): a CO-#### record and one production order per
  * item, all in one transaction, so a bad item leaves nothing behind. Items share the customer,
- * case reference and needed-by date; each follows its own product's route. A product appears once
- * (change its quantity instead). Material shortages are accepted, as for any customer order
- * (ADR-38). Errors on an item name its field as `items.<i>.<field>`.
+ * case reference, needed-by date and priority; each follows its own product's route. A product
+ * appears once (change its quantity instead). Errors on an item name its field as `items.<i>.<field>`.
  */
 export function createCustomerOrder(
   db: Db, input: unknown, ctx: Ctx,
@@ -434,13 +473,13 @@ export function createCustomerOrder(
     return err('INVALID_INPUT', issue.message, issue.path.length ? issue.path.map(String).join('.') : undefined);
   }
   const v = parsed.data;
-  const seen = new Set<unknown>();
-  for (const [i, it] of v.items.entries()) {
-    const id = wholeNumber(it.productId);
-    if (typeof id === 'number' && seen.has(id)) return err('INVALID_INPUT', 'This product is already in the order — change its quantity instead', `items.${i}.productId`);
-    seen.add(id);
-  }
+  const inputs = itemInputs(v);
+  if (!inputs.ok) return inputs;
   return runCommand(db, (tx) => {
+    if (!v.acceptShortage) {
+      const short = itemsShortages(tx, inputs.value);
+      if (short.length > 0) return err('MATERIAL_SHORT', `Not enough material for this order: ${formatShortages(short)}.`);
+    }
     const { max } = tx.select({ max: sql<number | null>`max(cast(substr(${customerOrders.code}, 4) as integer))` })
       .from(customerOrders).get()!;
     const code = `CO-${String((max ?? 0) + 1).padStart(4, '0')}`;
@@ -449,16 +488,8 @@ export function createCustomerOrder(
       createdAt: ctx.now.toISOString(), createdBy: normaliseActor(ctx.actor) ?? 'Unknown',
     }).returning({ id: customerOrders.id }).get();
     const made: { id: number; code: string }[] = [];
-    for (const [i, it] of v.items.entries()) {
-      const one = createOrderSchema.safeParse({
-        productId: it.productId, customerId: v.customerId, caseRef: v.caseRef, quantity: it.quantity,
-        priority: 'NORMAL', dueDate: v.dueDate, acceptShortage: true,
-      });
-      if (!one.success) {
-        const issue = one.error.issues[0];
-        return err('INVALID_INPUT', issue.message, `items.${i}.${String(issue.path[0] ?? 'productId')}`);
-      }
-      const r = insertOrder(tx, one.data, ctx, { customerOrderId: co.id, customerOrderCode: code, itemNo: i + 1 });
+    for (const [i, one] of inputs.value.entries()) {
+      const r = insertOrder(tx, one, ctx, { customerOrderId: co.id, customerOrderCode: code, itemNo: i + 1 });
       if (!r.ok) {
         const f = r.error.field;
         return err(r.error.code, r.error.message, f === 'productId' || f === 'quantity' ? `items.${i}.${f}` : f);

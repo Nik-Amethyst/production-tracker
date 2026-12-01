@@ -205,11 +205,12 @@ describe('delete', () => {
 });
 
 describe('seed', () => {
-  it('creates 8 orderable products with the §6 routes', () => {
+  it('creates 11 orderable products with the §6 routes, a kit made of rods and screws among them', () => {
     const seeded = createTestDb();
     seedDemo(seeded, new Date('2026-11-25T08:00:00.000Z'));
     const all = listProducts(seeded);
-    expect(all).toHaveLength(8);
+    expect(all).toHaveLength(11);
+    expect(getProductByCode(seeded, 'KIT')!.bom.map((b) => [b.code, b.kind, b.quantityPerUnit])).toEqual([['PACK', 'MATERIAL', 1], ['ROD', 'PRODUCT', 2], ['SCREW', 'PRODUCT', 4]]);
     expect(all.every((p) => p.orderable)).toBe(true);
     const codes = (c: string) => getProductByCode(seeded, c)!.operations.map((o) => o.stationCode);
     expect(codes('KNEE-GUIDE')).toEqual(['DESIGN', 'SLS', 'QC', 'CLEAN', 'PACK']);

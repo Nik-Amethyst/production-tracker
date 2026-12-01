@@ -31,11 +31,14 @@ describe('seedDemo end state', () => {
     seedDemo(db, now);
   });
 
-  it('creates 15 orders: 2 completed, 1 cancelled, 12 active', () => {
+  it('creates 15 orders: 2 completed, 1 cancelled, 12 active, and the kit\'s 2 sub-orders', () => {
+    const kit = listOrders(db, {}, now).find((o) => o.code === 'ORD-0015')!;
+    // 2 kits: 8 screws, 6 of them in stock; 4 rods, none.
+    expect(kit.subOrders.map((s) => [s.code, s.product, s.quantity])).toEqual([['SUB-0001', 'Spinal rod', 4], ['SUB-0002', 'Pedicle screw', 2]]);
     const all = listOrders(db, {}, now);
     expect(all).toHaveLength(15);
     expect(all.every((o) => o.productRevision === 1)).toBe(true);
-    expect(new Set(all.map((o) => o.product)).size).toBe(8);
+    expect(new Set(all.map((o) => o.product)).size).toBe(9);
     expect(getKpis(db, now)).toMatchObject({ active: 12, completed: 2, cancelled: 1 });
   });
 

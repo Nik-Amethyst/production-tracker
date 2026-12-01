@@ -82,7 +82,8 @@ function checkLines(tx: Tx, lines: ReceiptLineInput[], checkUnits = false, recei
   for (const [i, l] of lines.entries()) {
     const v = views.find((x) => x.id === l.resourceId);
     if (!v) return err('NOT_FOUND', `Material ${l.resourceId} not found`, 'resourceId');
-    if (v.kind !== 'MATERIAL') return err('INVALID_INPUT', `${v.name} is not a stock material`, 'resourceId');
+    // Materials, and components counted or bought in (ADR-47).
+    if (v.kind !== 'MATERIAL' && v.kind !== 'PRODUCT') return err('INVALID_INPUT', `${v.name} is not a stock material`, 'resourceId');
     if (!v.active) return err('NOT_ACTIVE', `${v.name} is archived`, 'resourceId');
     // On save (not post): the unit must exist, be active (the material's own stock unit may be
     // archived: it stays receivable) and convert to the material's stock unit.

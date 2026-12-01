@@ -9,8 +9,11 @@ import { ConsumptionChart } from '@/components/consumption-chart';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
 import {
-  getConsumptionByDay, getConsumptionTotals, getResourceByCode, getResourceLedger, listLots, type Movement, type ResourceView,
+  STOCK, getConsumptionByDay, getConsumptionTotals, getResourceByCode, getResourceLedger, isStocked, listLots, listSerials,
+  type Movement, type ResourceView,
 } from '@/modules/inventory';
+import { listOrders } from '@/modules/production';
+import { roundQty } from '@/shared/qty';
 import { LotLink } from '@/components/lot-link';
 import { consumptionSeries } from '@/lib/consumption-series';
 import { safeDecode } from '@/lib/order-history';
@@ -51,7 +54,15 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
   const now = new Date();
   const series = consumptionSeries(getConsumptionByDay(db, 14, now), resource.id, now, 14);
   const t = getConsumptionTotals(db, now).find((x) => x.resourceId === resource.id);
-  const isMaterial = resource.kind === 'MATERIAL';
+  const isMaterial = isStocked(resource.kind);
+  // ADR-47: where it is. A step in progress has taken its quantity to where it runs; the rest is in Stock.
+  const atSteps = isMaterial ? listOrders(db, { status: 'ACTIVE', subOrders: true }, now)
+    .filter((o) => o.stage === 'IN_PROGRESS' && o.operation)
+    .flatMap((o) => o.operation!.recipe.filter((r) => r.resourceId === resource.id)
+      .map((r) => ({ location: o.location, order: o.code, quantity: roundQty(r.quantityPerUnit * o.quantity) })))
+    : [];
+  const inStock = roundQty(Math.max(0, resource.onHand - atSteps.reduce((a, b) => a + b.quantity, 0)));
+  const serials = resource.hasSerial ? listSerials(db, resource.id) : [];
   // In the order steps take them (ADR-35): earliest expiry first, then oldest; held and expired lots last.
   const blocked = (l: { onHold: boolean; expired: boolean }) => (l.onHold || l.expired ? 1 : 0);
   const lots = (isMaterial ? listLots(db).filter((l) => l.resourceId === resource.id && l.remaining > 0) : [])
@@ -89,6 +100,45 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
           <h2 id="summary-h" className="text-base font-semibold">Summary</h2>
           <Summary resource={resource} total={t?.total ?? 0} last14={t?.last14Days ?? 0} />
         </section>
+        {isMaterial && (
+          <section aria-labelledby="where-h" className="grid gap-3">
+            <h2 id="where-h" className="text-base font-semibold">Where it is</h2>
+            <ul aria-label="Locations" className="grid gap-1 tabular-nums">
+              <li data-testid="location-row"><span className="font-medium">{STOCK}</span>: {formatQty(inStock, resource.unit)}</li>
+              {atSteps.map((a) => (
+                <li key={`${a.order}-${a.location}`} data-testid="location-row">
+                  <span className="font-medium">{a.location}</span>: {formatQty(a.quantity, resource.unit)}{' '}
+                  <span className="text-muted-foreground">for <Link href={`/orders/${a.order}`} className="underline underline-offset-3">{a.order}</Link></span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {serials.length > 0 && (
+          <section aria-labelledby="serials-h" className="grid gap-3">
+            <h2 id="serials-h" className="text-base font-semibold">Serial numbers</h2>
+            <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
+              <table aria-label="Serial numbers" className="w-full min-w-[28rem] text-sm">
+                <thead className="border-b border-border text-xs text-muted-foreground">
+                  <tr>
+                    <th scope="col" className={cn(th, 'text-left')}>Serial</th>
+                    <th scope="col" className={cn(th, 'text-left')}>Lot</th>
+                    <th scope="col" className={cn(th, 'text-left')}>Location</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {serials.map((u) => (
+                    <tr key={u.id} className="border-b border-border last:border-0">
+                      <td className="px-3 py-2 font-mono text-[0.8125rem]">{u.serial}</td>
+                      <td className="px-3 py-2">{u.lot ?? '–'}</td>
+                      <td className="px-3 py-2">{u.location}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
         {isMaterial && (
           <section aria-labelledby="lots-h" className="grid gap-3">
             <h2 id="lots-h" className="text-base font-semibold">Lots on hand</h2>
@@ -187,7 +237,7 @@ export default async function ResourceDetailPage({ params }: { params: Promise<{
 
 function Summary({ resource, total, last14 }: { resource: ResourceView; total: number; last14: number }) {
   const u = resource.unit;
-  const items: [string, string][] = resource.kind === 'MATERIAL'
+  const items: [string, string][] = isStocked(resource.kind)
     ? [
         ['On hand', formatQty(resource.onHand, u)],
         ['Reserved', formatQty(resource.reserved, u)],

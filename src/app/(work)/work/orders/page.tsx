@@ -40,7 +40,8 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const q = one(sp.q)?.trim() || undefined;
   const view = viewOf(sp);
-  const orders = listOrders(getDb(), { ...view.filter, q }, new Date());
+  // A search also finds sub-orders (ADR-47), so an operator can look one up by its code.
+  const orders = listOrders(getDb(), { ...view.filter, q, subOrders: q ? true : undefined }, new Date());
   const hidden = view.key === 'late' ? { late: '1' } : view.key === 'atRisk' ? { atRisk: '1' } : { status: view.key };
 
   return (

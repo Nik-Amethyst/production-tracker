@@ -47,7 +47,7 @@ export function ResourceTable({ kind, label, one }: { kind: ResourceView['kind']
       list.push({ name: 'lowStockThreshold', label: 'Low-stock threshold', type: 'number', min: 0, step: 'any', hint: '(optional)', value: r?.lowStockThreshold === null || r === undefined ? '' : String(r.lowStockThreshold) });
       list.push({ name: 'hasExpiry', label: 'Has expiry date', type: 'checkbox', value: r?.hasExpiry ?? false, hint: '(each lot received gets one; earliest is used first)' });
       list.push({ name: 'hasLot', label: 'Has lot number', type: 'checkbox', value: r?.hasLot ?? true, hint: '(every receipt line needs one; on with an expiry date)' });
-      list.push({ name: 'hasSerial', label: 'Has serial number', type: 'checkbox', value: r?.hasSerial ?? false, hint: '(one per unit received; a unit you count)' });
+      list.push({ name: 'hasSerial', label: 'Has serial number', type: 'checkbox', value: r?.hasSerial ?? false, hint: '(one per piece received; counted items only)' });
     }
     list.push({ name: 'description', label: 'Description', type: 'textarea', value: r?.description, hint: '(optional)', maxLength: 500 });
     return list;

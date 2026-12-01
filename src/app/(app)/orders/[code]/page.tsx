@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { deviceText } from '@/lib/device-ids';
 import { ExpiryText } from '@/components/expiry-text';
 import { periodText } from '@/shared/dates';
 import { notFound } from 'next/navigation';
@@ -46,8 +45,7 @@ function Parts({ order }: { order: OrderCard }) {
             <li key={s.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <Link href={`/orders/${encodeURIComponent(s.code)}`} className="font-medium underline-offset-3 hover:underline">{s.code}</Link>
               <span>{s.product} × {s.quantity}</span>
-              <StatusBadge status={s.status} />
-              <span className="text-muted-foreground">for {step?.name ?? 'a step'} · {s.location}</span>
+              <span className="text-muted-foreground">{s.status === 'ACTIVE' ? 'Active' : s.status === 'COMPLETED' ? 'Completed' : 'Cancelled'} · for {step?.name ?? 'a step'} · {s.location}</span>
             </li>
           );
         })}
@@ -210,7 +208,11 @@ function OrderMeta({ order }: { order: OrderCard }) {
       {order.deviceIds.length > 0 && (
         <>
           <span aria-hidden>·</span>
-          <span data-testid="device-ids">{deviceText(order)}</span>
+          <span data-testid="device-ids">
+            {order.lot && <>Lot <span className="font-mono text-[0.8125rem]">{order.lot}</span></>}
+            {order.lot && order.serials.length > 0 && ' · '}
+            {order.serials.length > 0 && <>{order.serials.length === 1 ? 'Serial ' : 'Serials '}<span className="font-mono text-[0.8125rem]">{order.serials.join(', ')}</span></>}
+          </span>
         </>
       )}
       {order.expiresOn ? (

@@ -31,6 +31,23 @@ More screens: [production board](docs/screenshots/board.png) ·
 - **Material check on every order.** Every product needs BOM materials. Creating an order checks
   them against stock; if anything is short you see what and can still **Create anyway**. The
   order then shows **Material out of stock** until a receipt covers it.
+- **Products made of products, with sub-orders.** A product's BOM can list other products as
+  components (whole units), for example a spinal fixation kit = 2 rods + 4 screws. Ordering 2 kits
+  takes what is in stock first and reserves it (6 screws), and makes **sub-orders** (`SUB-0001`,
+  `SUB-0002`) for the rest (4 rods, 2 screws), down as many levels as the BOMs go. Each sub-order
+  names its order; the order list hides sub-orders unless **Show sub-orders** is ticked. The step
+  that uses the components waits until its sub-orders finish; their output goes into stock,
+  reserved for it. Cancelling the order cancels its unfinished sub-orders.
+- **Where things are.** Every order shows its **location**: `Stock`, `<Station> - <Machine>` while
+  a step runs (kept until the next step starts), `Finished Good Stock` when finished, or `Used in
+  ORD-…` for a sub-order whose parts went into its order. Starting a step moves what it uses from
+  Stock to that station; a material's page shows how much is where, and serial-numbered units move
+  one by one.
+- **Lot and serial numbers on every item.** Materials and products each have **has lot number**
+  and **has serial number**. A receipt needs a lot, and one serial per unit, when they are on; a
+  finished order gets a lot number and/or a serial per unit.
+- **Several products in one order.** Staff **New order** takes more than one product (**Add
+  another product**): it becomes a customer order `CO-…` with an order per product.
 - **Purchase receipts.** Draft, then post. Lots and unit conversion (for example 3 argon
   cylinders become 30 m³). This is the only way stock comes in.
 - **Labour: people, roles and stations.** Each person has a name and one role; each role lists the
@@ -47,7 +64,7 @@ More screens: [production board](docs/screenshots/board.png) ·
   shelf life (days, months or years) in its definition; when an order finishes it gets an expiry
   date, for example finished 29 Nov 2026 with 6 months expires 29 May 2027.
 - **Customers and device numbers.** Every order names a customer (Setup → Customers). Each product
-  is tracked by serial number (one per unit) or lot number (one per order), assigned when the order
+  has serial numbers (one per unit), a lot number (one per order), or both, assigned when the order
   finishes, for example `SN-CRANIAL-261129-01`. **Trace** turns a serial, lot or order code into
   the customer, who made it on which machine, and the material lots that went in.
 - **Master data CRUD** for units and conversions, materials, machines, labour, stations and

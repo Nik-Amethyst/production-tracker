@@ -57,7 +57,7 @@ test('a finished order gets its serials or lot, and Trace leads back to it', asy
 
   const ids = page.getByTestId('device-ids');
   await expect(ids).toHaveText(/^(Serials? SN-|Lot LOT-)[A-Z0-9-]+-\d{6}-\d{2}/);
-  const first = (await ids.locator('span').innerText()).split(', ')[0];
+  const first = (await ids.locator('span').last().innerText()).split(', ')[0];
   const customer = (await page.getByTestId('order-customer').innerText()).trim();
 
   await page.goto('/trace');
@@ -81,5 +81,6 @@ test('the product definition says how devices are tracked', async ({ page }) => 
   await page.goto('/setup/products/KNEE-GUIDE');
   await expect(page.getByTestId('tracking')).toHaveText('Tracked by lot number');
   await page.goto('/setup/products/KNEE-GUIDE/edit');
-  await expect(page.getByLabel('Tracked by')).toHaveValue('LOT');
+  await expect(page.getByLabel('Has lot number')).toBeChecked();
+  await expect(page.getByLabel('Has serial number')).not.toBeChecked();
 });

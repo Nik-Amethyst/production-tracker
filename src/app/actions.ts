@@ -11,7 +11,7 @@ import { getDb } from '@/shared/db/client';
 import type { Result, RuleViolation } from '@/shared/result';
 import type { Line } from '@/modules/inventory';
 import {
-  approveStep, cancelOrder, checkOrderMaterials, requestChanges, completeStep, createOrder, createOrderSchema, failInspection, isAtInspection, startStep,
+  approveStep, cancelOrder, checkOrderMaterials, createCustomerOrder, itemsShortages, requestChanges, completeStep, createOrder, createOrderSchema, failInspection, isAtInspection, startStep,
   type Ctx, type Shortage,
 } from '@/modules/production';
 import { seedDemo } from '@/seed/seed';
@@ -75,6 +75,22 @@ function badIds(...ids: unknown[]): ActionResult | null {
 }
 
 export async function createOrderAction(input: unknown): Promise<ActionResult> {
+  // Several products (ADR-47): one customer order CO-… with an order per product, as the portal makes.
+  if (typeof input === 'object' && input !== null && Array.isArray((input as { items?: unknown }).items)
+    && (input as { items: unknown[] }).items.length > 1) {
+    const many = input as Record<string, unknown>;
+    return as('orders.manage', (user) => run('createCustomerOrder', () => createCustomerOrder(getDb(), {
+      ...many, acceptShortage: many.acceptShortage === true,
+    }, ctx(user)),
+    ({ code, orders }) => ({ message: `${code} created — ${orders.map((o) => o.code).join(', ')}`, code }),
+    (v) => {
+      if (v.code !== 'MATERIAL_SHORT') return {};
+      const items = (many.items as { productId: unknown; quantity: unknown }[])
+        .map((it) => ({ productId: Number(it.productId), quantity: Number(it.quantity) }))
+        .filter((it) => Number.isSafeInteger(it.productId) && Number.isSafeInteger(it.quantity) && it.quantity > 0);
+      return { shortages: itemsShortages(getDb(), items) };
+    }));
+  }
   return as('orders.manage', (user) => run('createOrder', () => createOrder(getDb(), input, ctx(user)),
     ({ code }) => ({ message: `${code} created`, code }),
     // MATERIAL_SHORT: list each material so the form can ask whether to create it anyway.

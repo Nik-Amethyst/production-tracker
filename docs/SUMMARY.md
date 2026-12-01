@@ -13,7 +13,7 @@ all orders. The process must be traceable, and the app runnable locally or hoste
 | Create and advance orders | FS-1 create order from a product (warns if material is short) · FS-2 start · FS-3 complete → next (optional customer approval) · FS-4 inspection fail → rework · FS-5 cancel |
 | Orders at each step | FS-6 production board: one column per station, Waiting / In progress, capacity (e.g. 2/3) |
 | Resource consumption | FS-7 per-order recipe (SOP + BOM); start reserves, complete records actual · FS-8 stock ledger with receipt and lot · FS-9 planned vs actual |
-| Manage the setup | FS-10 CRUD, archive/delete for units, materials, machines, labour, stations · FS-11 products with revisioned SOP route and BOM |
+| Manage the setup | FS-10 CRUD, archive/delete for units, materials, machines, labour, stations · FS-11 products with revisioned SOP route and BOM; products made of products → sub-orders for what stock lacks |
 | Stock comes in | FS-12 purchase receipts: draft → post, lots, unit conversion (only inflow) |
 | Overview of all orders | FS-13 dashboard: KPIs, WIP, late / at risk, low stock · FS-14 orders list |
 | Traceable, runnable | FS-15 event log, ledger · FS-16 lot and serial trace, customers, hold, device record · FS-17 sign-in, roles, customer sign-up and portal · FS-18 Docker, reset |

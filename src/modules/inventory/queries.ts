@@ -128,7 +128,7 @@ type MoveRow = typeof stockMovements.$inferSelect;
 
 function materialMoves(db: Db): { rows: MoveRow[]; names: Map<number, { code: string; name: string; unit: string }> } {
   const mats = db.select({ id: resources.id, code: resources.code, name: resources.name, unit: uoms.code })
-    .from(resources).innerJoin(uoms, eq(resources.uomId, uoms.id)).where(eq(resources.kind, 'MATERIAL')).all();
+    .from(resources).innerJoin(uoms, eq(resources.uomId, uoms.id)).where(inArray(resources.kind, ['MATERIAL', 'PRODUCT'])).all();
   const names = new Map(mats.map((m) => [m.id, m]));
   const rows = mats.length === 0 ? [] : db.select().from(stockMovements)
     .where(inArray(stockMovements.resourceId, mats.map((m) => m.id))).all()

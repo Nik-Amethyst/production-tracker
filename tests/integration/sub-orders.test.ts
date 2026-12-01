@@ -45,11 +45,11 @@ beforeEach(() => {
     operations: [{ sequence: 1, stationId: st.DESIGN, instructions: '', resources: [] }],
     bom: resources.map((r) => ({ ...r, operationSeq: 1 })),
   });
-  const rod = product('ROD', 'Spinal rod', { ...design([{ resourceId: res.TI64, quantityPerUnit: 0.3 }, { resourceId: res.ARGON, quantityPerUnit: 1 }]), hasLot: true, hasSerial: false });
-  const screw = product('SCREW', 'Pedicle screw', { ...design([{ resourceId: res.TI64, quantityPerUnit: 0.1 }]), hasLot: true, hasSerial: true });
+  const rod = product('XROD', 'Spinal rod', { ...design([{ resourceId: res.TI64, quantityPerUnit: 0.3 }, { resourceId: res.ARGON, quantityPerUnit: 1 }]), hasLot: true, hasSerial: false });
+  const screw = product('XSCREW', 'Pedicle screw', { ...design([{ resourceId: res.TI64, quantityPerUnit: 0.1 }]), hasLot: true, hasSerial: true });
   const rodItem = productItemId(db, rod)!;
   const screwItem = productItemId(db, screw)!;
-  const kit = product('KIT', 'Spinal fixation kit', {
+  const kit = product('XKIT', 'Spinal fixation kit', {
     operations: [
       { sequence: 1, stationId: st.DESIGN, instructions: '', resources: [] },
       { sequence: 2, stationId: st.PACK, instructions: '', resources: [] },
@@ -135,7 +135,7 @@ describe('running a kit', () => {
 
     // The rods sub-order finishes: its 6 go into stock, reserved for the kit, with a lot number.
     runStep('SUB-0001');
-    expect(card('SUB-0001')).toMatchObject({ status: 'COMPLETED', location: 'Stock', lot: expect.stringMatching(/^LOT-ROD-/) });
+    expect(card('SUB-0001')).toMatchObject({ status: 'COMPLETED', location: 'Stock', lot: expect.stringMatching(/^LOT-XROD-/) });
     expect(stock(ids.rodItem)).toMatchObject({ onHand: 10, reserved: 10 });
     // The screws: 25 serial-numbered units in stock, each made by the sub-order.
     runStep('SUB-0002');

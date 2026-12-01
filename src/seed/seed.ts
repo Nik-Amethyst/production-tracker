@@ -22,6 +22,7 @@ import {
 import type { Result } from '@/shared/result';
 import { createReceipt, postReceipt } from '@/modules/purchasing';
 import { createMachine, createProduct, createStation, saveDefinition } from '@/modules/catalog';
+import { productItemId } from '@/modules/inventory';
 import { createLabourer, createRole } from '@/modules/workforce';
 import { createCustomer, listCustomers } from '@/modules/customers';
 import { ensureDemoCustomer, ensureDemoUsers, resetCustomerAccounts } from '@/modules/identity';
@@ -91,6 +92,8 @@ export function insertDefinitions(db: Db): Defs {
       const id = must(createProduct(db, { code: p.code, name: p.name, description: p.description }, ctx), `product ${p.code}`).id;
       must(saveDefinition(db, { id, revision: 0, definition: productDefinition(p, res, step) }, ctx), `definition ${p.code}`);
       product[p.code] = id;
+      // Its stock item, so later products can use it as a component (ADR-47).
+      res[p.code] = productItemId(db, id)!;
     }
     // Labour roles, the stations they work at, and the people (ADR-32), through the workforce commands.
     const role: Record<string, number> = {};
@@ -242,7 +245,8 @@ function seedInTransaction(db: Db, now: Date): void {
   const openingId = must(createReceipt(db, {
     supplier: 'Initial stock count', supplierRef: '', receivedDate: localYmd(opening, 0), note: 'Opening stock',
     lines: OPENING_LOTS.map((l) => {
-      const r = RESOURCES.find((x) => x.code === l.resource)!;
+      // A component (ADR-47) is counted in pieces.
+      const r = RESOURCES.find((x) => x.code === l.resource) ?? { code: l.resource, unit: 'pcs' };
       return {
         resourceId: defs.res[r.code], quantity: l.quantity, uomId: defs.uom[r.unit], lot: l.lot,
         expiresOn: l.expiresInDays === undefined ? null : localYmd(now, l.expiresInDays),

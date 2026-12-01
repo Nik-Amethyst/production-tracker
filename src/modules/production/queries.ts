@@ -238,7 +238,8 @@ export function listOrders(db: Db, filter: OrderFilter, now: Date): OrderCard[] 
 }
 
 export function getKpis(db: Db, now: Date) {
-  const cards = loadCards(db, now);
+  // Orders people made; sub-orders are their parts (ADR-47) and show on the board instead.
+  const cards = loadCards(db, now).filter((o) => o.parent === null);
   const n = (s: OrderStatus) => cards.filter((o) => o.status === s).length;
   return {
     active: n('ACTIVE'), completed: n('COMPLETED'), cancelled: n('CANCELLED'),

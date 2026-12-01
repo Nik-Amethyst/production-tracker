@@ -1293,3 +1293,61 @@ customer stays in the middle of the staff flow).
 **Consequences.** The tests that relied on the seeded hold turn the setting on first (e2e
 `turnOnApproval`) or hold ORD-0014 themselves (integration). An existing database keeps its flag
 until **Reset demo data**.
+
+## ADR-47 Products made of products: sub-orders, serial/lot items and locations
+
+**Context.** The user asked for products made of other products ("A = 2 B + 5 C, B = 3 D + E"),
+building only what stock does not cover ("5 A with 4 B in stock builds 6 B, not 10"), separate
+child orders that carry the main order's id, a different prefix, hidden from the order list by
+default, staff orders with several products, "has serial" and "has lot" on every item, and a
+current location for each item: `Stock`, `<Station> - <Machine>` or `Finished Good Stock`.
+
+**Decision.**
+- **A product is also a stock item.** Every product gets an inventory resource of kind `PRODUCT`
+  (its code and name, counted in pieces), made and kept in step with the product. A BOM may list
+  products next to materials, in whole units; a product that is, or is made of, the product being
+  defined is refused (a loop). Reusing the resource keeps reservations, lots, FIFO, holds and the
+  ledger for components with no new machinery.
+- **Explosion with netting at creation.** For each component line, the order takes what is
+  available (on hand − reserved − held − expired) and reserves it at once, so a second order cannot
+  count the same stock; a sub-order builds the rest, exploded the same way down the tree. The
+  material-shortage question covers every order the tree would make. One transaction: a refusal
+  anywhere leaves nothing behind.
+- **Sub-orders are real orders.** `SUB-0001` (own sequence), `parent_order_id` and
+  `parent_operation_id` (the step that uses them). Same customer, case, priority and due date; no
+  customer approval (ADR-43); never shown in the customer portal; on the board like any order. The
+  order list hides them unless "Show sub-orders" is ticked; the dashboard's counts leave them out.
+- **The parent waits for its parts.** Starting the step that uses components is refused
+  (`PARTS_NOT_READY`) while a sub-order for it is active; the board's Start says which. A finished
+  sub-order's units go into stock (with its lot and serials) and are reserved for its parent at
+  once. Cancelling a parent cancels its unfinished sub-orders and releases everything reserved for
+  it; a sub-order cannot be cancelled alone while its parent is active. After a rework the step
+  takes its components from stock again.
+- **Has lot / has serial** replace the product's single SERIAL/LOT choice (ADR-36) and apply to
+  materials too. A receipt line needs a lot when the item has lot numbers (always with an expiry
+  date), and one serial per unit, in a counted unit, when it has serials. A finished order gets a
+  lot number and/or one serial per unit.
+- **Locations.** Orders store `location`: `Stock` when made, `<Station> - <Machine>` (the station
+  alone when no machine) when a step starts, kept until the next starts, then `Stock` for a
+  finished sub-order or `Finished Good Stock` for a finished order; a sub-order whose output a step
+  used becomes `Used in <order>`. Serial-numbered units are moved one by one: Start takes them from
+  Stock to the step's location, oldest first (the material transfer), Complete marks them used and
+  books their lots in the ledger, Cancel puts them back. A material's page shows how much is in
+  Stock and how much each step in progress has taken to its station.
+- **Staff orders with several products** make a customer order `CO-…` with one order per product,
+  as the portal does (ADR-41), with one priority and one shortage question for all.
+
+**Alternatives.** Sub-assemblies as extra operations on the parent's route (no separate stock, no
+netting, no reuse across orders). A separate component-stock table (duplicates reservations, lots
+and holds). Reserving components at Start instead of creation (two orders could net the same
+stock). Netting finished goods against new customer orders (patient-specific devices are not
+interchangeable). Booking lot transfers to stations in the ledger (the reservation already says
+what a step has taken; only serial units are moved one by one).
+
+**Consequences.** Migrations 0018 to 0020: the new columns and table, a stock item for every
+existing product, products' and orders' SERIAL/LOT copied into the two flags, every existing
+material marked as having lot numbers, locations filled from each order's last Start, and receipt
+serials. The demo adds a spinal fixation kit (2 rods + 4 screws, packed and sterilised), 6 screws
+counted into stock at opening, and ORD-0015 for 2 kits with SUB-0001 (4 rods) and SUB-0002 (2
+screws). A sub-order's due date is its parent's, so it shows late with it; scheduling it earlier
+is left out.

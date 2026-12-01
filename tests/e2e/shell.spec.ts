@@ -50,7 +50,7 @@ test('New order shows inline errors, then creates an order', async ({ page }) =>
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
 
   // The picker lists the 8 orderable products (plus its placeholder).
-  await expect(dialog.getByLabel('Product').locator('option')).toHaveCount(9);
+  await expect(dialog.getByLabel('Product', { exact: true }).locator('option')).toHaveCount(12);
   await dialog.getByLabel('Product').selectOption({ label: 'Mandible reconstruction plate' });
   await dialog.getByLabel('Customer').selectOption({ index: 1 });
   await dialog.getByLabel('Case reference').fill('CASE-2291');

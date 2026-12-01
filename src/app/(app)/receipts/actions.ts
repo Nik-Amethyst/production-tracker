@@ -76,7 +76,7 @@ export async function createReceiptAction(input: unknown): Promise<ActionResult>
   return run('createReceipt', () => {
     const db = getDb();
     const material = resourceId === undefined ? undefined : inventory.listResources(db).find((r) => r.id === resourceId);
-    if (!material || material.kind !== 'MATERIAL') return err('INVALID_INPUT', 'Choose a material', 'resourceId');
+    if (!material || (material.kind !== 'MATERIAL' && material.kind !== 'PRODUCT')) return err('INVALID_INPUT', 'Choose a material', 'resourceId');
     return purchasing.createReceipt(db, {
       supplier: text(input.supplier), supplierRef: '', receivedDate: text(input.receivedDate), note: '',
       lines: [{ resourceId: material.id, quantity: 1, uomId: material.uomId, lot: '' }],

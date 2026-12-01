@@ -1,7 +1,7 @@
 export type { OrderState, StepDef, OrderStatus, Stage, Priority } from './domain/machine';
 export type { Ctx } from './service';
 export {
-  createOrderSchema, createOrder, createCustomerOrder, MAX_ITEMS, startStep, completeStep, failInspection, cancelOrder,
+  createOrderSchema, createOrder, createCustomerOrder, itemsShortages, MAX_ITEMS, startStep, completeStep, failInspection, cancelOrder,
   approveStep, requestChanges,
 } from './service';
 export { isLate, isAtRisk, compareForColumn } from './domain/status';

@@ -5,7 +5,7 @@ import { customerOrders, orderOperations, orders, products, securityEvents, user
 import { bootstrap } from '@/seed/seed';
 import { DEMO_PASSWORD } from '@/modules/identity';
 import { listCustomers } from '@/modules/customers';
-import { completeStep, getOrderByCode } from '@/modules/production';
+import { completeStep, getLabourOptions, getOrderByCode, startStep } from '@/modules/production';
 import { signUpCustomer } from '@/lib/customer-signup';
 import { portalOrders } from '@/lib/portal-orders';
 import { localYmd } from '@/shared/dates';
@@ -150,9 +150,13 @@ describe('placing an order', () => {
 });
 
 describe('approving a design', () => {
-  // The demo has customer approval off (ADR-43); here Lakeside asked for it on ORD-0014, which is in
-  // Design Review, so finishing that step holds the order for them.
+  // The demo has customer approval off (ADR-46); here Lakeside asked for it on ORD-0014, which waits
+  // at Design Review, so running that step holds the order for them.
   beforeEach(() => {
+    const w = orderRow('ORD-0014');
+    const who = getLabourOptions(db).find((l) => l.busyOn === null && l.stationIds.includes(w.currentStepId!))!;
+    const s = startStep(db, { orderId: w.id, version: w.version, labourId: who.id }, { actor: 'Ploy', now: new Date() });
+    if (!s.ok) throw new Error(s.error.message);
     const o = orderRow('ORD-0014');
     db.update(orderOperations).set({ needsApproval: true }).where(eq(orderOperations.id, o.currentOperationId!)).run();
     const r = completeStep(db, { orderId: o.id, version: o.version, actuals: [] }, { actor: 'Ploy', now: new Date() });

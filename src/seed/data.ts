@@ -104,6 +104,8 @@ export const OPENING_LOTS: readonly { resource: string; lot: string; quantity: n
   { resource: 'PACK', lot: 'PK-2611-A', quantity: 30, expiresInDays: 200 },
   { resource: 'PACK', lot: 'PK-2610-X', quantity: 10, expiresInDays: -3 },
   { resource: 'PA12', lot: 'PA12-2611-A', quantity: 10, expiresInDays: 20 },
+  // ADR-47: pedicle screws made before and counted on the shelf, kept as kit components.
+  { resource: 'SCREW', lot: 'LOT-SCREW-2610-01', quantity: 6 },
 ];
 
 /** Receipts after the opening stock. `daysAgo` null = created now and left as a draft. */
@@ -222,6 +224,20 @@ export const PRODUCTS: readonly SeedProduct[] = [
     // A polymer guide is used soon after it is made.
     shelfLife: { amount: 6, unit: 'MONTH' },
   },
+  // ADR-47: a product made of products. A kit is 2 rods and 4 screws, sterilised and packed together;
+  // rods and screws are made here, and an order of kits makes sub-orders for what stock does not cover.
+  {
+    code: 'ROD', name: 'Spinal rod', description: 'Titanium rod for posterior spinal fixation; a kit component.',
+    route: ['PRINT', 'POST', 'CNC', 'QC'], recipe: metal(0.2), shelfLife: { amount: 5, unit: 'YEAR' },
+  },
+  {
+    code: 'SCREW', name: 'Pedicle screw', description: 'Titanium pedicle screw; a kit component.',
+    route: ['PRINT', 'POST', 'CNC', 'QC'], recipe: metal(0.05), shelfLife: { amount: 5, unit: 'YEAR' },
+  },
+  {
+    code: 'KIT', name: 'Spinal fixation kit', description: '2 spinal rods and 4 pedicle screws, sterilised and packed as one kit.',
+    route: ['CLEAN', 'PACK'], recipe: { PACK: [['PACK', 1], ['ROD', 2], ['SCREW', 4]] }, shelfLife: { amount: 5, unit: 'YEAR' },
+  },
 ];
 
 /** All 8 stations in board order (SLS right after PRINT). */
@@ -246,7 +262,8 @@ export function productDefinition(
   shelfLife: { amount: number; unit: 'DAY' | 'MONTH' | 'YEAR' } | null;
   hasLot: boolean; hasSerial: boolean;
 } {
-  const kind = (c: string) => RESOURCES.find((r) => r.code === c)!.kind;
+  // A code that is not a resource is another product: a component, kept in stock like a material (ADR-47).
+  const kind = (c: string) => RESOURCES.find((r) => r.code === c)?.kind ?? 'MATERIAL';
   const operations = p.route.map((code, i) => ({
     sequence: i + 1, stationId: station[code], instructions: STATIONS.find((s) => s.code === code)!.description,
     resources: productLines(p, code).filter(([c]) => kind(c) !== 'MATERIAL')
@@ -315,8 +332,10 @@ export const ORDERS: readonly SeedOrder[] = [
   { product: 'SPINE', caseRef: 'CASE-2611-11', quantity: 2, priority: 'URGENT', dueInDays: 1, createdAtHour: 200, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },
   { product: 'ACETAB', caseRef: 'CASE-2611-12', quantity: 1, priority: 'NORMAL', dueInDays: 8, createdAtHour: 220, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },
   { product: 'HEMIPELVIS', caseRef: 'CASE-2611-13', quantity: 1, priority: 'NORMAL', dueInDays: 10, createdAtHour: 240, end: { kind: 'AT', step: 'PRINT', stage: 'WAITING' } },
-  { product: 'MANDIBLE', caseRef: 'CASE-2611-14', quantity: 1, priority: 'URGENT', dueInDays: 6, createdAtHour: 262, end: { kind: 'AT', step: 'DESIGN', stage: 'IN_PROGRESS' } },
-  { product: 'TALUS', caseRef: 'CASE-2611-15', quantity: 1, priority: 'NORMAL', dueInDays: 12, createdAtHour: 276, end: { kind: 'AT', step: 'DESIGN', stage: 'WAITING' } },
+  { product: 'MANDIBLE', caseRef: 'CASE-2611-14', quantity: 1, priority: 'URGENT', dueInDays: 6, createdAtHour: 262, end: { kind: 'AT', step: 'DESIGN', stage: 'WAITING' } },
+  // ADR-47: 2 kits need 4 rods and 8 screws. 6 screws are in stock (counted at opening), so the
+  // order reserves them and makes sub-orders for 4 rods (SUB-0001) and 2 screws (SUB-0002).
+  { product: 'KIT', caseRef: 'CASE-2611-15', quantity: 2, priority: 'NORMAL', dueInDays: 12, createdAtHour: 276, end: { kind: 'AT', step: 'CLEAN', stage: 'WAITING' } },
 ];
 
 /**
