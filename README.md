@@ -91,6 +91,10 @@ More screens: [production board](docs/screenshots/board.png) ·
   Users page, change your own password, and a test that every server action checks the role.
 - **Production board, orders list, dashboard and stock pages** as before: capacity per station,
   rework loops, planned vs actual consumption, late and at-risk orders.
+- **Two demo data sets (ADR-51).** **Reset demo data** asks which to load: the classic
+  orthopaedic and cranio-maxillofacial implants, or a dental implant and restoration lab
+  (fixtures, abutments, zirconia crowns and bridges, surgical guides, implant kits; with shipped,
+  ready-to-ship and part-finished customer orders). `SEED_DATASET=dental` seeds it on start.
 
 ## Pages
 
@@ -264,9 +268,9 @@ npm run dev
 ```
 
 Then open http://localhost:3000. The database (`./data/app.db`) is created and migrated on startup
-and seeded on the first start (it keeps your data after that; a database from an older schema is reseeded, see ADR-24). No environment variables are required. Optional: `DB_PATH`, `SEED_MODE`, `PORT`.
+and seeded on the first start (it keeps your data after that; a database from an older schema is reseeded, see ADR-24). No environment variables are required. Optional: `DB_PATH`, `SEED_MODE`, `SEED_DATASET` (`classic` or `dental`, ADR-51), `PORT`.
 
-Use **Reset demo data** in the sidebar (admin) any time to start over. It keeps users and
+Use **Reset demo data** in the sidebar (admin) any time to start over, with the classic or the dental data set. It keeps users and
 sessions; starting with `SEED_MODE=always` (as Docker does) also restores the demo accounts.
 **Google sign-in for customers (optional, ADR-44).** In the Google Cloud console, create an
 OAuth client ID (type *Web application*) with the authorised redirect URI

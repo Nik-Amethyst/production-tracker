@@ -15,6 +15,8 @@ import {
   type Ctx, type Shortage,
 } from '@/modules/production';
 import { seedDemo } from '@/seed/seed';
+import { DATASETS } from '@/seed/datasets';
+import { DEFAULT_DATASET, isDatasetKey } from '@/seed/dataset-options';
 import { authorize } from '@/lib/session';
 import type { Permission, SessionUser } from '@/modules/identity';
 
@@ -159,13 +161,15 @@ export async function recordApprovalAction(
       ({ code, step }) => ({ message: `${code} back to ${step}`, code })));
 }
 
-export async function resetDemoAction(): Promise<ActionResult> {
+/** Replace all demo data with a fresh copy of the chosen data set (ADR-51); none given = classic. */
+export async function resetDemoAction(dataset: unknown = DEFAULT_DATASET): Promise<ActionResult> {
   const a = await authorize('demo.reset');
   if (!a.ok) return { ok: false, error: a.error };
+  if (!isDatasetKey(dataset)) return { ok: false, error: 'Unknown demo data set. Reload the page.' };
   try {
-    seedDemo(getDb(), new Date());
+    seedDemo(getDb(), new Date(), dataset);
     revalidatePath('/', 'layout');
-    return { ok: true, message: 'Demo data reset' };
+    return { ok: true, message: `Demo data reset: ${DATASETS[dataset].label}` };
   } catch (e) {
     console.error('[action] resetDemo failed', e);
     return { ok: false, error: UNEXPECTED };

@@ -1419,3 +1419,33 @@ orders without one have no customer to ship to in this demo).
 
 **Consequences.** Migration 0021 adds `shipped_at`, `shipped_by` and `ship_ref` to
 `customer_orders`. Shipping cannot be undone in the app.
+
+## ADR-51 A choice of demo data sets
+
+**Context.** There was one demo data set: titanium cranio-maxillofacial and orthopaedic implants.
+Showing the tracker to someone from another device line meant explaining products they do not
+make, and the seed had no customer order that was shipped or ready to ship (ADR-49, ADR-50).
+
+**Decision.** Reset demo data asks which data set to load. A registry (`src/seed/datasets.ts`,
+names and descriptions in `src/seed/dataset-options.ts`) holds **classic** (the original data,
+unchanged and still the default) and **dental**: a dental implant and restoration lab with its own
+units, materials, stations, machines, people, customers and 18 orders. Its fixtures are
+Swiss-turned and lot-tracked; abutments, zirconia crowns and bridges are serial-tracked; a guide
+order was cancelled while printing; a crown failed QC and was milled again; a bridge is late, two
+orders are at risk and one is short of zirconia (a draft receipt waits to be posted); a kit order
+made sub-orders for cover screws and healing abutments; and of its three customer orders one has
+shipped, one is ready to ship and one has one item finished. Both data sets are replayed by the
+same seed through the module commands, so the ledger, events and device history are consistent.
+`resetDemoAction(dataset)` still needs `demo.reset`, then refuses a key that is not in the
+registry. `SEED_DATASET` picks the data set for seeding on start (default classic; an unknown
+value logs a warning and uses classic). The demo customer account belongs to each data set's own
+demo customer (Lakeside Medical Centre in classic, Bangna Dental Clinic in dental).
+
+**Rejected.** Editing the classic data into the new line (tests and the walkthrough depend on its
+exact codes). Uploading a data set as JSON (a seed has to replay commands in a valid order; a
+bad file would fail halfway, and validating it is a feature of its own). Keeping both data sets
+in the database at once (codes such as `ORD-0001` would clash; one factory at a time).
+
+**Consequences.** Both data sets share the one seed engine, so a change to a command's rules is
+checked against both by the seed tests. Reset replaces everything, whichever data set was loaded
+before; there is no record of which data set is in the database beyond its contents.
