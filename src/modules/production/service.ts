@@ -712,9 +712,12 @@ export function completeStep(
     // now (ADR-47), even when they were switched on after the sub-order was made.
     const item = finished && row.parentOrderId !== null ? productItemId(tx, row.productId) : null;
     const flags = item === null ? null : getResourcesByIds(tx, [item])[0];
-    const ids = finished
-      ? assignDeviceIds(tx, flags ? { ...row, hasLot: row.hasLot || flags.hasLot, hasSerial: row.hasSerial || flags.hasSerial } : row, ctx.now)
-      : null;
+    const numbered = flags ? { ...row, hasLot: row.hasLot || flags.hasLot, hasSerial: row.hasSerial || flags.hasSerial } : row;
+    // Keep the flags it was numbered with, so its pages head the numbers it got.
+    if (flags && (numbered.hasLot !== row.hasLot || numbered.hasSerial !== row.hasSerial)) {
+      tx.update(orders).set({ hasLot: numbered.hasLot, hasSerial: numbered.hasSerial }).where(eq(orders.id, row.id)).run();
+    }
+    const ids = finished ? assignDeviceIds(tx, numbered, ctx.now) : null;
     const events = [event(order, 'COMPLETED_STEP', step!, ctx, { lines: lines.value })];
     if (finished) {
       events.push(event(order, 'FINISHED', step!, ctx, {

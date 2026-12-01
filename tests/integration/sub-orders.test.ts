@@ -207,6 +207,7 @@ describe('running a kit', () => {
     expect(stock(ids.rodItem)).toMatchObject({ onHand: 2, reserved: 2 });
     expect(db.select().from(serialUnits).where(eq(serialUnits.resourceId, ids.rodItem)).all()).toHaveLength(2);
     expect(card(rods.code)).toMatchObject({ lot: expect.stringMatching(/^LOT-XROD-/), serials: [expect.any(String), expect.any(String)] });
+    expect(card(rods.code)).toMatchObject({ hasLot: true, hasSerial: true }); // its pages head the numbers it got
   });
 
   it('a step in progress shows its station and machine as the location', () => {
