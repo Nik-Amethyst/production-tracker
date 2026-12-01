@@ -185,6 +185,20 @@ describe('cancelling', () => {
     expect(stock(ids.rodItem)).toMatchObject({ onHand: 10, reserved: 0, available: 10 });
   });
 
+  it('cancelling the kit while its packing step has taken the parts puts them, and the sub-orders, back in Stock', () => {
+    const kit = order(ids.kit, 1);
+    runStep('SUB-0001');
+    runStep('SUB-0002');
+    runStep(kit.code);
+    must(startStep(db, { orderId: kit.id, version: row(kit.code).version, labourId: freeLabourFor(db, kit.id) }, ctx));
+    expect(row('SUB-0001').location).toBe('Packaging & Release');
+    must(cancelOrder(db, { orderId: kit.id, version: row(kit.code).version }, ctx));
+    expect(new Set(db.select().from(serialUnits).where(eq(serialUnits.resourceId, ids.screwItem)).all().map((u) => u.location))).toEqual(new Set(['Stock']));
+    expect(row('SUB-0001').location).toBe('Stock');
+    expect(row('SUB-0002').location).toBe('Stock');
+    expect(stock(ids.rodItem)).toMatchObject({ onHand: 2, reserved: 0, available: 2 });
+  });
+
   it('a sub-order cannot be cancelled on its own while its order is active', () => {
     order(ids.kit, 1);
     const sub = row('SUB-0001');

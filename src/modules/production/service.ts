@@ -848,6 +848,10 @@ function cancelTree(tx: Tx, order: OrderState, step: StepDef | null, reason: str
     release(tx, released, { orderId: order.id, orderCode: order.code, stepId: step?.stationId ?? 0, actor: normaliseActor(ctx.actor), at: ctx.now.toISOString() });
   }
   returnSerials(tx, order.id, ctx.now.toISOString());
+  // Finished sub-orders whose output a step had taken but not used: their units are back in Stock.
+  tx.update(orders).set({ location: IN_STOCK }).where(and(
+    eq(orders.parentOrderId, order.id), eq(orders.status, 'COMPLETED'), sql`${orders.location} NOT LIKE 'Used in %'`,
+  )).run();
   record(tx, [event(order, 'CANCELLED', step, ctx, { reason, releasedReservation: released })]);
   return saveOrder(tx, order, ctx, { status: 'CANCELLED', stage: null, labourId: null, machineId: null });
 }
