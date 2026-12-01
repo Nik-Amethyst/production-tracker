@@ -10,7 +10,7 @@ all orders. The process must be traceable, and the app runnable locally or hoste
 
 | Requirement | Functional specification |
 |---|---|
-| Create and advance orders | FS-1 create order from a product (warns if material is short) · FS-2 start · FS-3 complete → next (a station can also wait for the customer's approval; off in the demo) · FS-4 inspection fail → rework · FS-5 cancel |
+| Create and advance orders | FS-1 create order from a product (warns if material is short) · FS-2 start · FS-3 complete → next (optional customer approval) · FS-4 inspection fail → rework · FS-5 cancel |
 | Orders at each step | FS-6 production board: one column per station, Waiting / In progress, capacity (e.g. 2/3) |
 | Resource consumption | FS-7 per-order recipe (SOP + BOM); start reserves, complete records actual · FS-8 stock ledger with receipt and lot · FS-9 planned vs actual |
 | Manage the setup | FS-10 CRUD, archive/delete for units, materials, machines, labour, stations · FS-11 products with revisioned SOP route and BOM |
