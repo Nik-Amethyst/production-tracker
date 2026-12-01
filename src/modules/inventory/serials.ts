@@ -155,6 +155,19 @@ export function newSerials(tx: Tx, resourceId: number, count: number, ymd: strin
   return nextNumbers(prefix, [...used, ...also], count, 3);
 }
 
+/**
+ * The lots (in the ledger) or serials (on units) of a stock item that start with `prefix`: numbers
+ * already given out, which a finished order must not give out again (ADR-36, ADR-48).
+ */
+export function stockNumbersLike(db: Db | Tx, resourceId: number, kind: 'LOT' | 'SERIAL', prefix: string): string[] {
+  if (kind === 'LOT') {
+    return db.selectDistinct({ lot: stockMovements.lot }).from(stockMovements)
+      .where(and(eq(stockMovements.resourceId, resourceId), like(stockMovements.lot, `${prefix}%`))).all().map((r) => r.lot ?? '');
+  }
+  return db.select({ serial: serialUnits.serial }).from(serialUnits)
+    .where(and(eq(serialUnits.resourceId, resourceId), like(serialUnits.serial, `${prefix}%`))).all().map((r) => r.serial);
+}
+
 // ---------- a product's own stock item ----------
 
 /**
@@ -185,6 +198,12 @@ export function upsertProductItem(
 export function productItemId(db: Db | Tx | Reader, productId: number): number | null {
   return db.select({ id: resources.id }).from(resources)
     .where(and(eq(resources.kind, 'PRODUCT'), eq(resources.productId, productId))).get()?.id ?? null;
+}
+
+/** Has this stock item ever been booked (ledger rows or serial units)? Then it cannot be deleted. */
+export function hasStockHistory(db: Db | Tx, resourceId: number): boolean {
+  return !!db.select({ id: stockMovements.id }).from(stockMovements).where(eq(stockMovements.resourceId, resourceId)).get()
+    || !!db.select({ id: serialUnits.id }).from(serialUnits).where(eq(serialUnits.resourceId, resourceId)).get();
 }
 
 /** Delete a product's stock item when the product is deleted (only possible while nothing used it). */

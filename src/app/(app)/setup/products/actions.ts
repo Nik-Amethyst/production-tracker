@@ -7,6 +7,8 @@ import { getDb } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import * as catalog from '@/modules/catalog';
 import * as production from '@/modules/production';
+import * as inventory from '@/modules/inventory';
+import * as purchasing from '@/modules/purchasing';
 import type { ActionResult } from '@/app/actions';
 
 const UNEXPECTED = 'Something went wrong on the server. Try again.';
@@ -64,7 +66,12 @@ export async function deleteProductAction(id: number): Promise<ActionResult> {
   if (!isId(id)) return bad();
   return run('deleteProduct', () => {
     const db = getDb();
-    return catalog.deleteProduct(db, { id }, (pid) => production.isProductUsed(db, pid));
+    // Orders made of it, and (ADR-47) its stock item on a receipt or an order's copied recipe.
+    return catalog.deleteProduct(db, { id }, (pid) => {
+      const item = inventory.productItemId(db, pid);
+      return production.isProductUsed(db, pid)
+        || (item !== null && (purchasing.isResourceUsed(db, item) || production.isResourceUsed(db, item)));
+    });
   }, 'Product deleted');
 }
 

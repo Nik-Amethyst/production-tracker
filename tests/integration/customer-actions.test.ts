@@ -5,6 +5,7 @@ import { customerOrders, orderOperations, orders, products, securityEvents, user
 import { bootstrap } from '@/seed/seed';
 import { DEMO_PASSWORD } from '@/modules/identity';
 import { listCustomers } from '@/modules/customers';
+import { productItemId } from '@/modules/inventory';
 import { completeStep, getLabourOptions, getOrderByCode, startStep } from '@/modules/production';
 import { signUpCustomer } from '@/lib/customer-signup';
 import { portalOrders } from '@/lib/portal-orders';
@@ -299,6 +300,18 @@ describe('staff and customer accounts', () => {
     const pim = db.select().from(users).where(eq(users.username, 'pim')).get()!;
     expect((await usersA.deleteUserAction(pim.id)).ok).toBe(true);
     expect(await setup.deleteCustomerAction(customerId)).toMatchObject({ ok: true });
+  });
+});
+
+describe('a product on a draft receipt (ADR-47)', () => {
+  it('is in use: deleting it would leave the receipt line pointing at nothing', async () => {
+    signInAs(db, 'admin', DEMO_PASSWORD);
+    expect((await productsA.saveProductAction({ code: 'LOOSE', name: 'Loose part', description: '' })).ok).toBe(true);
+    const id = productId('LOOSE');
+    const item = productItemId(db, id)!;
+    expect((await receiptsA.createReceiptAction({ resourceId: item, supplier: 'Acme', receivedDate: localYmd(new Date()) })).ok).toBe(true);
+    expect(await productsA.deleteProductAction(id)).toMatchObject({ ok: false });
+    expect(productItemId(db, id)).toBe(item);
   });
 });
 

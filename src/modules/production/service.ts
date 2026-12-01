@@ -8,7 +8,7 @@ import { runCommand } from '@/shared/db/command';
 import type { Db, Tx } from '@/shared/db/client';
 import {
   consume, getResourcesByIds, hasMovementsForStep, isStocked, pickSerials, productItemId, receive, release, reserve, reservedForOrder,
-  returnSerials, takeSerials, type Line, type MovementRef, type ResourceView,
+  returnSerials, stockNumbersLike, takeSerials, type Line, type MovementRef, type ResourceView,
 } from '@/modules/inventory';
 import { hasEventsForLabourer, hasEventsForMachine, hasEventsForStep, record, type EventType, type NewEvent } from '@/modules/traceability';
 import { getMachine, getProductCode, listStations, orderability } from '@/modules/catalog';
@@ -511,10 +511,14 @@ export function createCustomerOrder(
 function assignDeviceIds(tx: Tx, o: OrderRow, now: Date): { lot: string | null; serials: string[] } {
   const productCode = getProductCode(tx, o.productId) ?? `P${o.productId}`;
   const day = localYmd(now).slice(2).replace(/-/g, '');
+  // ADR-47, ADR-48: a receipt of the product's stock item may have numbered lots or serials the same day.
+  const itemId = productItemId(tx, o.productId);
   const numbers = (kind: 'SERIAL' | 'LOT', count: number) => {
     const prefix = `${kind === 'SERIAL' ? 'SN' : 'LOT'}-${productCode}-${day}-`;
-    const taken = tx.select({ code: deviceIds.code }).from(deviceIds).where(like(deviceIds.code, `${prefix}%`)).all()
-      .map((r) => Number(r.code.slice(prefix.length))).filter(Number.isFinite);
+    const taken = [
+      ...tx.select({ code: deviceIds.code }).from(deviceIds).where(like(deviceIds.code, `${prefix}%`)).all().map((r) => r.code),
+      ...(itemId === null ? [] : stockNumbersLike(tx, itemId, kind, prefix)),
+    ].map((c) => Number(c.slice(prefix.length))).filter(Number.isFinite);
     let next = taken.length ? Math.max(...taken) + 1 : 1;
     const codes = Array.from({ length: count }, () => `${prefix}${String(next++).padStart(2, '0')}`);
     if (codes.length) tx.insert(deviceIds).values(codes.map((code) => ({ orderId: o.id, kind, code }))).run();
@@ -632,7 +636,11 @@ export function startStep(
     const location = locationOf(step.name, machine?.name ?? null);
     const picked = pickSerials(tx, stockedLines(tx, step, order.quantity), { orderId: order.id, orderCode: order.code, at: ctx.now.toISOString() }, location);
     if (!picked.ok) return picked;
-    tx.update(orders).set({ location }).where(and(eq(orders.parentOrderId, order.id), eq(orders.parentOperationId, step.id), eq(orders.status, 'COMPLETED'))).run();
+    // Not the parts a step already used before a rework sent the order back here: they stay used.
+    tx.update(orders).set({ location }).where(and(
+      eq(orders.parentOrderId, order.id), eq(orders.parentOperationId, step.id), eq(orders.status, 'COMPLETED'),
+      sql`${orders.location} NOT LIKE 'Used in %'`,
+    )).run();
     record(tx, [event(order, 'STARTED', step, ctx, {
       labourId: who.value.id, labourName: who.value.name, labourRole: who.value.role,
       ...(machine ? { machineId: machine.id, machineCode: machine.code, machineName: machine.name } : {}),
@@ -700,7 +708,13 @@ export function completeStep(
     const expiresOn = finished && row.shelfLifeAmount && row.shelfLifeUnit
       ? addPeriod(localYmd(ctx.now), row.shelfLifeAmount, row.shelfLifeUnit) : null;
     // Every finished device gets its serial, or the order its lot, to trace it back (ADR-36).
-    const ids = finished ? assignDeviceIds(tx, row, ctx.now) : null;
+    // A sub-order's units go into its product's stock item, which needs the numbers the product has
+    // now (ADR-47), even when they were switched on after the sub-order was made.
+    const item = finished && row.parentOrderId !== null ? productItemId(tx, row.productId) : null;
+    const flags = item === null ? null : getResourcesByIds(tx, [item])[0];
+    const ids = finished
+      ? assignDeviceIds(tx, flags ? { ...row, hasLot: row.hasLot || flags.hasLot, hasSerial: row.hasSerial || flags.hasSerial } : row, ctx.now)
+      : null;
     const events = [event(order, 'COMPLETED_STEP', step!, ctx, { lines: lines.value })];
     if (finished) {
       events.push(event(order, 'FINISHED', step!, ctx, {
@@ -844,6 +858,10 @@ function cancelTree(tx: Tx, order: OrderState, step: StepDef | null, reason: str
     release(tx, released, { orderId: order.id, orderCode: order.code, stepId: step?.stationId ?? 0, actor: normaliseActor(ctx.actor), at: ctx.now.toISOString() });
   }
   returnSerials(tx, order.id, ctx.now.toISOString());
+  // Finished sub-orders whose output a step had taken but not used: their units are back in Stock.
+  tx.update(orders).set({ location: IN_STOCK }).where(and(
+    eq(orders.parentOrderId, order.id), eq(orders.status, 'COMPLETED'), sql`${orders.location} NOT LIKE 'Used in %'`,
+  )).run();
   record(tx, [event(order, 'CANCELLED', step, ctx, { reason, releasedReservation: released })]);
   return saveOrder(tx, order, ctx, { status: 'CANCELLED', stage: null, labourId: null, machineId: null });
 }

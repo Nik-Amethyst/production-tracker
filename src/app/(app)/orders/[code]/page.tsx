@@ -260,8 +260,10 @@ function Actions({ order }: { order: OrderCard }) {
     .map(({ id, name, unit, kind }) => ({ id, name, unit, kind, lots: freeLots.get(id) }));
   const column = getBoard(db, new Date()).find((c) => c.step.id === step.stationId);
   const inProgressCount = column?.inProgress.length ?? 0;
+  // ADR-47: a sub-order goes with its order while that is active; the server refuses cancelling it alone.
+  const cancel = order.parent?.status === 'ACTIVE' ? null : <CancelOrderButton order={order} />;
   // ADR-43: held for the customer's approval; the panel on the page records their answer.
-  if (order.stage === 'APPROVAL') return <CancelOrderButton order={order} />;
+  if (order.stage === 'APPROVAL') return cancel;
   return (
     <>
       {order.stage === 'WAITING' ? (
@@ -275,7 +277,7 @@ function Actions({ order }: { order: OrderCard }) {
       ) : (
         <CompleteDialog order={order} step={step} steps={steps} resources={resources} />
       )}
-      <CancelOrderButton order={order} />
+      {cancel}
     </>
   );
 }
