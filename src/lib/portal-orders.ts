@@ -18,7 +18,7 @@ export function portalOrders(db: Db, customerId: number, now: Date, filter: Orde
   const first = (p: PortalOrder) => Math.min(...p.items.map((i) => i.id));
   return [
     ...listCustomerOrders(db, customerId, now).filter((c) => hit.has(c.code)).map((c) => ({
-      code: c.code, caseRef: c.caseRef, dueDate: c.dueDate, status: c.status, health: orderHealth(c.items), items: c.items,
+      code: c.code, caseRef: c.caseRef, dueDate: c.dueDate, status: c.status, health: c.shipped ? 'SHIPPED' as const : orderHealth(c.items), items: c.items,
     })),
     ...matching.filter((o) => !o.customerOrder).map((o) => ({
       code: o.code, caseRef: o.caseRef, dueDate: o.dueDate, status: o.status, health: orderHealth([o]), items: [o],

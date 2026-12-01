@@ -1397,3 +1397,25 @@ traceability record).
 
 **Consequences.** Dashboard counts and KPIs still count item orders, since they measure production.
 There is no Ship action yet: "Ready to ship" is where shipping would start.
+
+## ADR-50 Shipping a customer order
+
+**Context.** ADR-49 shows a customer order as **Ready to ship** once every item is finished, but
+nothing recorded that it left: the items stayed in Finished Good Stock for ever, and the customer
+could not tell finished from on its way.
+
+**Decision.** A **Ship** button on a ready customer order (planners and admins, `orders.manage`)
+asks for an optional shipping reference (courier and tracking number) and records when, by whom
+and that reference on the customer order. Its finished items move from Finished Good Stock to
+**Shipped**, and each item's history gets a SHIPPED event, so the device history record ends with
+the shipment. Items that were cancelled are left out. Shipping is refused before every item is
+finished, when every item was cancelled, and a second time (the update only applies while
+`shipped_at` is empty, so two people pressing Ship together ship it once). The portal shows the
+order as **Shipped** with the date and reference.
+
+**Rejected.** A shipment entity with several parcels and partial shipments (one patient case ships
+together; partial shipping is a later step). Shipping single orders not in a customer order (staff
+orders without one have no customer to ship to in this demo).
+
+**Consequences.** Migration 0021 adds `shipped_at`, `shipped_by` and `ship_ref` to
+`customer_orders`. Shipping cannot be undone in the app.

@@ -50,7 +50,8 @@ More screens: [production board](docs/screenshots/board.png) ·
 - **Several products in one order.** Staff **New order** takes more than one product (**Add
   another product**): it becomes a customer order `CO-…` with an order per product. The customer
   order is listed as one order, **Ready to ship** when every item is finished; its item orders are
-  its sub-orders.
+  its sub-orders. **Ship** records when, by whom and the courier reference, and the portal shows
+  it as shipped.
 - **Purchase receipts.** Draft, then post. Lots, expiry dates and unit conversion: **Adds to
   stock** shows each line in the unit the item is kept in (3 argon cylinders add 30 m³). This is
   the only way stock comes in.

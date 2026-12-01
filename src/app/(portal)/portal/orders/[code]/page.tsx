@@ -190,7 +190,7 @@ function Resources({ resources, note }: { resources: ResourceUse[]; note: string
 
 /** A whole customer order (ADR-41): each item with where it is, and the resources of all items. */
 function CustomerOrderPage({ group }: { group: CustomerOrderView }) {
-  const health = orderHealth(group.items);
+  const health = group.shipped ? 'SHIPPED' : orderHealth(group.items);
   const late = group.status === 'ACTIVE' && group.late;
   return (
     <div className="grid gap-5">
@@ -204,6 +204,12 @@ function CustomerOrderPage({ group }: { group: CustomerOrderView }) {
           {group.items.length} {group.items.length === 1 ? 'item' : 'items'}
           <span className="text-muted-foreground"> · {group.finished} finished</span>
         </p>
+        {group.shipped && (
+          <p data-testid="shipped" className="font-medium">
+            Shipped <time dateTime={group.shipped.at}>{formatDateTime(group.shipped.at)}</time>
+            {group.shipped.reference && <span className="font-normal text-muted-foreground"> · {group.shipped.reference}</span>}
+          </p>
+        )}
         <p className="flex flex-wrap gap-x-2 text-muted-foreground tabular-nums">
           {group.caseRef.trim() !== '' && <span>{caseLabel(group.caseRef)} ·</span>}
           <span className={cn(late && 'text-late')}>

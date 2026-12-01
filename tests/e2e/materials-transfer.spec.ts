@@ -85,6 +85,7 @@ test('staff create one order with two products: a customer order with an order p
 
   await co.getByRole('link', { name: 'CO-0001' }).click();
   await expect(page.getByTestId('ship-status')).toHaveText('0 of 2 items finished. It ships when all of them are.');
+  await expect(page.getByRole('button', { name: 'Ship CO-0001' })).toHaveCount(0); // ADR-50: not until every item is finished
   await expect(page.getByRole('table', { name: 'Items' }).getByRole('row')).toHaveCount(3);
 });
 

@@ -2,7 +2,9 @@ export type EventType =
   | 'CREATED' | 'STARTED' | 'COMPLETED_STEP' | 'INSPECTION_FAILED'
   | 'REWORK_SENT' | 'FINISHED' | 'CANCELLED'
   /** ADR-43: a step's work waits for, gets, or is refused the customer's approval. */
-  | 'APPROVAL_REQUESTED' | 'APPROVED' | 'CHANGES_REQUESTED';
+  | 'APPROVAL_REQUESTED' | 'APPROVED' | 'CHANGES_REQUESTED'
+  /** ADR-50: the customer order it belongs to was shipped. */
+  | 'SHIPPED';
 
 export type NewEvent = {
   orderId: number;

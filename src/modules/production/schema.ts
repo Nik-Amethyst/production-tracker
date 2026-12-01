@@ -14,6 +14,10 @@ export const customerOrders = sqliteTable('customer_orders', {
   dueDate: text('due_date').notNull(),
   createdAt: text('created_at').notNull(),
   createdBy: text('created_by').notNull(),
+  /** ADR-50: when it was shipped (every item finished), by whom, and the courier's reference. */
+  shippedAt: text('shipped_at'),
+  shippedBy: text('shipped_by'),
+  shipRef: text('ship_ref'),
 });
 
 export const orders = sqliteTable(

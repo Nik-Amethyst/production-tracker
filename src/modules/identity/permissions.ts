@@ -15,7 +15,7 @@ export const isStaff = (role: Role): role is StaffRole => role !== 'CUSTOMER';
 const PERMISSIONS = {
   'users.manage': 'manage users',
   'demo.reset': 'reset the demo data',
-  'orders.manage': 'create or cancel orders',
+  'orders.manage': 'create, cancel or ship orders',
   'receipts.manage': 'create or post receipts',
   'setup.manage': 'change setup or products',
   'steps.run': 'start or complete production steps',

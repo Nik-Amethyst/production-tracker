@@ -11,7 +11,7 @@ import { getDb } from '@/shared/db/client';
 import type { Result, RuleViolation } from '@/shared/result';
 import type { Line } from '@/modules/inventory';
 import {
-  approveStep, cancelOrder, checkOrderMaterials, createCustomerOrder, itemsShortages, requestChanges, completeStep, createOrder, createOrderSchema, failInspection, isAtInspection, startStep,
+  approveStep, cancelOrder, shipCustomerOrder, checkOrderMaterials, createCustomerOrder, itemsShortages, requestChanges, completeStep, createOrder, createOrderSchema, failInspection, isAtInspection, startStep,
   type Ctx, type Shortage,
 } from '@/modules/production';
 import { seedDemo } from '@/seed/seed';
@@ -134,6 +134,14 @@ export async function cancelOrderAction(
   return badIds(orderId, version) ?? as('orders.manage', (user) => run('cancelOrder',
     () => cancelOrder(getDb(), { orderId, version, reason }, ctx(user)),
     ({ code }) => ({ message: `${code} cancelled`, code })));
+}
+
+/** ADR-50: ship a customer order once every item is finished. Planners and admins. */
+export async function shipCustomerOrderAction(code: unknown, reference: unknown): Promise<ActionResult> {
+  if (typeof code !== 'string' || !/^CO-\d{1,8}$/i.test(code.trim())) return { ok: false, error: 'Invalid order. Reload the page.' };
+  return as('orders.manage', (user) => run('shipCustomerOrder',
+    () => shipCustomerOrder(getDb(), { code, reference: typeof reference === 'string' ? reference : '' }, ctx(user)),
+    (v) => ({ message: `${v.code} shipped`, code: v.code })));
 }
 
 /**

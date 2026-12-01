@@ -190,7 +190,8 @@ function GroupRow({ g }: { g: CustomerOrderView }) {
       <td className="px-3 py-2.5 text-muted-foreground">{g.status === 'ACTIVE' ? `${g.finished} of ${live.length} items finished` : '—'}</td>
       <td className="px-3 py-2.5 text-muted-foreground">—</td>
       <td className="px-3 py-2.5" data-testid="location">
-        {ready ? <span className="inline-flex items-center gap-1 font-medium"><PackageCheck aria-hidden className="size-3.5" />Ready to ship</span>
+        {g.shipped ? 'Shipped'
+          : ready ? <span className="inline-flex items-center gap-1 font-medium"><PackageCheck aria-hidden className="size-3.5" />Ready to ship</span>
           : g.status === 'CANCELLED' ? '—' : 'In production'}
       </td>
       <td className="px-3 py-2.5"><PriorityText urgent={g.items.some((o) => o.priority === 'URGENT')} /></td>

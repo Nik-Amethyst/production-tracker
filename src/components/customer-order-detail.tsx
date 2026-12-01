@@ -1,10 +1,11 @@
 import Link from 'next/link';
-import { ArrowUp, ChevronLeft, PackageCheck } from 'lucide-react';
+import { ArrowUp, ChevronLeft, PackageCheck, Truck } from 'lucide-react';
+import { ShipButton } from '@/components/ship-button';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 import { MaterialShortBadge } from '@/components/material-short-badge';
 import { readyToShip, type CustomerOrderView } from '@/modules/production';
-import { formatDate } from '@/shared/format';
+import { formatDate, formatDateTime } from '@/shared/format';
 import { cn } from '@/lib/utils';
 
 const th = 'px-3 py-2 text-left font-normal';
@@ -35,12 +36,16 @@ export function CustomerOrderDetail({ group }: { group: CustomerOrderView }) {
             {urgent && <><span aria-hidden>·</span><span className="inline-flex items-center gap-1 font-medium"><ArrowUp aria-hidden className="size-3.5" />Urgent</span></>}
           </span>
         )}
+        actions={ready ? <ShipButton code={group.code} items={live.length} /> : undefined}
       />
       <div className="grid max-w-4xl gap-6">
         <p data-testid="ship-status" className={cn('flex items-center gap-2 rounded-lg border px-4 py-3',
-          ready ? 'border-primary/40 bg-primary/5 font-medium' : 'border-border bg-card')}>
+          ready || group.shipped ? 'border-primary/40 bg-primary/5 font-medium' : 'border-border bg-card')}>
           {ready && <PackageCheck aria-hidden className="size-4" />}
-          {ready ? 'Ready to ship: every item is finished and in Finished Good Stock.'
+          {group.shipped && <Truck aria-hidden className="size-4" />}
+          {group.shipped
+            ? `Shipped ${formatDateTime(group.shipped.at)}${group.shipped.by ? ` by ${group.shipped.by}` : ''}${group.shipped.reference ? ` · ${group.shipped.reference}` : ''}`
+            : ready ? 'Ready to ship: every item is finished and in Finished Good Stock.'
             : group.status === 'CANCELLED' ? 'Cancelled: every item was cancelled.'
             : `${group.finished} of ${live.length} items finished. It ships when all of them are.`}
         </p>

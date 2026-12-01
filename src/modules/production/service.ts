@@ -871,3 +871,38 @@ export function isResourceUsed(db: Db | Tx, resourceId: number): boolean {
 export function isProductUsed(db: Db | Tx, productId: number): boolean {
   return !!db.select({ id: orders.id }).from(orders).where(eq(orders.productId, productId)).get();
 }
+
+export const SHIPPED = 'Shipped';
+
+/**
+ * Ship a customer order (ADR-50): only once every item not cancelled is finished, and only once.
+ * Records when, by whom and the courier's reference (optional), moves its items from Finished Good
+ * Stock to Shipped, and puts a SHIPPED event on each item's history.
+ */
+export function shipCustomerOrder(
+  db: Db, input: { code: string; reference?: string }, ctx: Ctx,
+): Result<{ code: string; items: number }> {
+  return runCommand(db, (tx) => {
+    const reference = typeof input.reference === 'string' ? input.reference.trim() : '';
+    if (reference.length > 80) return err('INVALID_INPUT', 'Shipping reference must be 80 characters or fewer', 'reference');
+    const c = tx.select().from(customerOrders).where(eq(customerOrders.code, String(input.code).trim().toUpperCase())).get();
+    if (!c) return err('NOT_FOUND', 'Customer order not found — it may have been reset.');
+    if (c.shippedAt) return err('WRONG_STATUS', `${c.code} was already shipped`);
+    const items = tx.select().from(orders).where(eq(orders.customerOrderId, c.id)).all();
+    const live = items.filter((o) => o.status !== 'CANCELLED');
+    if (live.length === 0) return err('WRONG_STATUS', `${c.code} has nothing to ship — every item was cancelled`);
+    const open = live.filter((o) => o.status !== 'COMPLETED').map((o) => o.code);
+    if (open.length) return err('WRONG_STATUS', `${c.code} can't ship yet: ${open.join(', ')} ${open.length === 1 ? 'is' : 'are'} not finished`);
+    const at = ctx.now.toISOString();
+    const actor = normaliseActor(ctx.actor);
+    const done = tx.update(customerOrders).set({ shippedAt: at, shippedBy: actor, shipRef: reference || null })
+      .where(and(eq(customerOrders.id, c.id), sql`${customerOrders.shippedAt} IS NULL`)).run();
+    if (done.changes !== 1) return err('STALE_VERSION', `${c.code} was just shipped by someone else — refreshed.`);
+    tx.update(orders).set({ location: SHIPPED }).where(inArray(orders.id, live.map((o) => o.id))).run();
+    record(tx, live.map((o) => ({
+      orderId: o.id, orderCode: o.code, type: 'SHIPPED' as const, stepId: null, stepName: null,
+      payload: { customerOrderCode: c.code, ...(reference ? { reference } : {}) }, actor, at,
+    })));
+    return ok({ code: c.code, items: live.length });
+  });
+}

@@ -230,6 +230,7 @@ describe('a customer session and the staff actions', () => {
     ['failInspectionAction', () => (staff.failInspectionAction as (...a: unknown[]) => Promise<unknown>)(orderRow('ORD-0008').id, orderRow('ORD-0008').version, [], 1, 'x')],
     ['cancelOrderAction', () => (staff.cancelOrderAction as (...a: unknown[]) => Promise<unknown>)(orderRow('ORD-0014').id, orderRow('ORD-0014').version, 'x')],
     ['recordApprovalAction', () => staff.recordApprovalAction(orderRow('ORD-0014').id, orderRow('ORD-0014').version, 'approve', 'Email')],
+    ['shipCustomerOrderAction', () => staff.shipCustomerOrderAction('CO-0001', 'x')],
     ['resetDemoAction', () => staff.resetDemoAction()],
     ['holdLotAction', () => lotsA.holdLotAction(1, 'TI64-2611-A', 'x')],
     ['releaseLotAction', () => lotsA.releaseLotAction(1, 'TI64-2611-A')],

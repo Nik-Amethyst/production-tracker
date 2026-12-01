@@ -6,7 +6,7 @@ import { orders } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import {
-  completeStep, createCustomerOrder, getCustomerOrder, getOrderByCode, getOrderRoute, listCustomerOrders, listOrderRows, listOrders, readyToShip, startStep,
+  completeStep, createCustomerOrder, getCustomerOrder, getOrderByCode, getOrderRoute, listCustomerOrders, listOrderRows, listOrders, readyToShip, shipCustomerOrder, cancelOrder, startStep,
 } from '@/modules/production';
 import { eventsOfType } from '@/modules/traceability';
 
@@ -108,5 +108,42 @@ describe('the staff Orders list (ADR-49)', () => {
     expect(readyToShip(getCustomerOrder(db, 'CO-0001', now)!)).toBe(true);
     expect(codes({ status: 'COMPLETED' })).toContain('CO-0001');
     expect(codes({ status: 'ACTIVE' })).not.toContain('CO-0001');
+  });
+});
+
+describe('shipping a customer order (ADR-50)', () => {
+  const ship = (reference = '') => shipCustomerOrder(db, { code: 'CO-0001', reference }, { actor: 'Somchai', now });
+
+  it('refuses until every item is finished, then ships once, with who, when and the reference', () => {
+    const r = must(place([{ productId: prod.CRANIAL, quantity: 1 }, { productId: prod['KNEE-GUIDE'], quantity: 1 }]));
+    const [a, b] = r.orders;
+    finish(a.id);
+    expect(fail(ship())).toMatchObject({ code: 'WRONG_STATUS', message: `CO-0001 can't ship yet: ${b.code} is not finished` });
+    finish(b.id);
+    expect(must(ship('DHL 123'))).toEqual({ code: 'CO-0001', items: 2 });
+    const g = getCustomerOrder(db, 'CO-0001', now)!;
+    expect(g.shipped).toEqual({ at: now.toISOString(), by: 'Somchai', reference: 'DHL 123' });
+    expect(readyToShip(g)).toBe(false);
+    expect(g.items.map((o) => o.location)).toEqual(['Shipped', 'Shipped']);
+    expect(eventsOfType(db, a.id, 'SHIPPED')[0].payload).toEqual({ customerOrderCode: 'CO-0001', reference: 'DHL 123' });
+    expect(fail(ship())).toMatchObject({ code: 'WRONG_STATUS', message: 'CO-0001 was already shipped' });
+  });
+
+  it('a cancelled item is left behind; an order with every item cancelled has nothing to ship', () => {
+    const r = must(place([{ productId: prod.CRANIAL, quantity: 1 }, { productId: prod['KNEE-GUIDE'], quantity: 1 }]));
+    must(cancelOrder(db, { orderId: r.orders[1].id, version: row(r.orders[1].id).version }, ctx));
+    finish(r.orders[0].id);
+    expect(must(ship()).items).toBe(1);
+    expect(eventsOfType(db, r.orders[1].id, 'SHIPPED')).toHaveLength(0);
+
+    const c = must(place([{ productId: prod.CRANIAL, quantity: 1 }]));
+    must(cancelOrder(db, { orderId: c.orders[0].id, version: row(c.orders[0].id).version }, ctx));
+    expect(fail(shipCustomerOrder(db, { code: c.code }, ctx))).toMatchObject({ message: `${c.code} has nothing to ship — every item was cancelled` });
+  });
+
+  it('an unknown code or a long reference is refused', () => {
+    expect(fail(shipCustomerOrder(db, { code: 'CO-9999' }, ctx)).code).toBe('NOT_FOUND');
+    must(place([{ productId: prod.CRANIAL, quantity: 1 }]));
+    expect(fail(ship('x'.repeat(81))).field).toBe('reference');
   });
 });

@@ -3,12 +3,13 @@
  * order tracking puts "is it on time?" first, so the portal shows this instead of a bare "Active".
  */
 /** APPROVAL (ADR-43): the customer has to act before the order can move on. */
-export type Health = 'APPROVAL' | 'LATE' | 'AT_RISK' | 'ON_TRACK' | 'FINISHED' | 'CANCELLED';
+/** SHIPPED (ADR-50): a customer order that has left the factory. */
+export type Health = 'APPROVAL' | 'LATE' | 'AT_RISK' | 'ON_TRACK' | 'FINISHED' | 'SHIPPED' | 'CANCELLED';
 
 type Item = { status: 'ACTIVE' | 'COMPLETED' | 'CANCELLED'; late: boolean; atRisk: boolean; stage?: string | null };
 
 export const HEALTH_LABEL: Record<Health, string> = {
-  APPROVAL: 'Needs your approval', LATE: 'Late', AT_RISK: 'At risk', ON_TRACK: 'On track', FINISHED: 'Finished', CANCELLED: 'Cancelled',
+  APPROVAL: 'Needs your approval', LATE: 'Late', AT_RISK: 'At risk', ON_TRACK: 'On track', FINISHED: 'Finished', SHIPPED: 'Shipped', CANCELLED: 'Cancelled',
 };
 
 /** One item (production order): late and at risk only while it is still being made. */
@@ -19,7 +20,7 @@ export function itemHealth(o: Item): Health {
   return o.late ? 'LATE' : o.atRisk ? 'AT_RISK' : 'ON_TRACK';
 }
 
-const RANK: Health[] = ['APPROVAL', 'LATE', 'AT_RISK', 'ON_TRACK', 'FINISHED', 'CANCELLED'];
+const RANK: Health[] = ['APPROVAL', 'LATE', 'AT_RISK', 'ON_TRACK', 'FINISHED', 'SHIPPED', 'CANCELLED'];
 
 /**
  * A whole order: its worst unfinished item. Finished once every item is finished or cancelled

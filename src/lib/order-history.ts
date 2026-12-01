@@ -89,6 +89,10 @@ export function describe(
       };
     }
     case 'FINISHED': return { text: 'Finished', merged: false };
+    case 'SHIPPED': {
+      const ref = str(p.reference);
+      return { text: `Shipped with ${str(p.customerOrderCode) || 'its customer order'}${ref ? ` — ${ref}` : ''}`, merged: false };
+    }
     case 'CANCELLED': {
       const reason = str(p.reason);
       return {

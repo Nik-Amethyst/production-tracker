@@ -37,6 +37,6 @@ describe('permissions', () => {
   });
 
   it('words a refusal with the role and the action', () => {
-    expect(refusal('OPERATOR', 'orders.manage')).toBe('Your role (Operator) cannot create or cancel orders.');
+    expect(refusal('OPERATOR', 'orders.manage')).toBe('Your role (Operator) cannot create, cancel or ship orders.');
   });
 });

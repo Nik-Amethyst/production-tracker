@@ -73,6 +73,8 @@ export type OrderCard = {
 export type CustomerOrderView = {
   id: number; code: string; customerId: number; caseRef: string; dueDate: string; createdAt: string;
   items: OrderCard[]; status: OrderStatus; late: boolean; finished: number;
+  /** ADR-50: set once it has been shipped. */
+  shipped: { at: string; by: string | null; reference: string | null } | null;
 };
 /**
  * An active person as the Start dialog sees them: which stations their role works at, and the
@@ -332,6 +334,7 @@ function toCustomerOrder(c: typeof customerOrders.$inferSelect, cards: OrderCard
   return {
     id: c.id, code: c.code, customerId: c.customerId, caseRef: c.caseRef, dueDate: c.dueDate, createdAt: c.createdAt,
     items, status, late: items.some((o) => o.late), finished: items.filter((o) => o.status === 'COMPLETED').length,
+    shipped: c.shippedAt ? { at: c.shippedAt, by: c.shippedBy, reference: c.shipRef } : null,
   };
 }
 
@@ -380,8 +383,9 @@ export function listOrderRows(db: Db, filter: OrderFilter, now: Date): OrderList
   return rows.sort((a, b) => b.key - a.key).map((r) => r.row);
 }
 
-/** A customer order is ready to ship when it has items and every one not cancelled is finished. */
+/** A customer order is ready to ship when it has not shipped, has items, and every one not cancelled is finished. */
 export function readyToShip(group: CustomerOrderView): boolean {
+  if (group.shipped) return false;
   const live = group.items.filter((o) => o.status !== 'CANCELLED');
   return live.length > 0 && live.every((o) => o.status === 'COMPLETED');
 }
