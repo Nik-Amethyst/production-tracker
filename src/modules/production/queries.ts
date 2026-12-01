@@ -49,8 +49,19 @@ export type OrderCard = {
   shelfLife: ShelfLife | null; expiresOn: string | null; expired: boolean;
   /** ADR-36: who the order is for (null for orders made before customers). */
   customer: { id: number; code: string; name: string } | null;
-  /** ADR-36: serial per unit or one lot; `deviceIds` are assigned when the order finishes. */
-  tracking: 'SERIAL' | 'LOT'; deviceIds: string[];
+  /**
+   * ADR-36, ADR-47: one lot number per order and/or a serial per unit, assigned when the order
+   * finishes. `deviceIds` is all of them (lot first), `serials` and `lot` split them.
+   */
+  hasLot: boolean; hasSerial: boolean; deviceIds: string[]; serials: string[]; lot: string | null;
+  /** ADR-47: where the order's work is now (Stock, "<Station> - <Machine>", Finished Good Stock, Used in …). */
+  location: string;
+  /** ADR-47: a sub-order: the order that uses what it makes (null for orders people create). */
+  parent: { id: number; code: string } | null;
+  /** ADR-47: the sub-orders making this order's components, with the operation that uses each. */
+  subOrders: { id: number; code: string; product: string; quantity: number; status: OrderStatus; location: string; operationId: number | null }[];
+  /** ADR-47: unfinished sub-orders the current operation waits for (it cannot start until they are done). */
+  waitingFor: string[];
   /** ADR-41: the customer order this is item `item` of (out of `items`); null for staff-made orders. */
   customerOrder: { code: string; item: number; items: number } | null;
 };
@@ -77,6 +88,8 @@ export type BoardColumn = {
   atCapacity: boolean; archived: boolean;
 };
 export type OrderFilter = {
+  /** ADR-47: sub-orders are left out unless this is true. */
+  subOrders?: boolean;
   q?: string; status?: OrderStatus; stepId?: number; priority?: Priority; late?: boolean; atRisk?: boolean;
   /** Only orders that are (true) or are not (false) short of material. */
   short?: boolean;
@@ -96,10 +109,15 @@ function loadCards(db: Db, now: Date): OrderCard[] {
   const groups = new Map(db.select().from(customerOrders).all().map((c) => [c.id, c.code]));
   const itemCount = new Map<number, number>();
   for (const o of rows) if (o.customerOrderId !== null) itemCount.set(o.customerOrderId, (itemCount.get(o.customerOrderId) ?? 0) + 1);
-  const numbers = new Map<number, string[]>();
+  const numbers = new Map<number, { serials: string[]; lot: string | null }>();
   for (const d of db.select().from(deviceIds).orderBy(asc(deviceIds.id)).all()) {
-    numbers.set(d.orderId, [...(numbers.get(d.orderId) ?? []), d.code]);
+    const n = numbers.get(d.orderId) ?? { serials: [], lot: null };
+    if (d.kind === 'LOT') n.lot = d.code; else n.serials.push(d.code);
+    numbers.set(d.orderId, n);
   }
+  const codeOf = new Map(rows.map((o) => [o.id, o.code]));
+  const children = new Map<number, typeof rows>();
+  for (const o of rows) if (o.parentOrderId !== null) children.set(o.parentOrderId, [...(children.get(o.parentOrderId) ?? []), o]);
   return rows.map((o) => {
     const working = o.stage === 'IN_PROGRESS' && o.status === 'ACTIVE';
     const m = o.machineId === null ? undefined : machines.get(o.machineId);
@@ -121,7 +139,19 @@ function loadCards(db: Db, now: Date): OrderCard[] {
       shelfLife: o.shelfLifeAmount && o.shelfLifeUnit ? { amount: o.shelfLifeAmount, unit: o.shelfLifeUnit } : null,
       expiresOn: o.expiresOn, expired: isExpired(o.expiresOn, now),
       customer: (() => { const c = o.customerId === null ? undefined : clients.get(o.customerId); return c ? { id: c.id, code: c.code, name: c.name } : null; })(),
-      tracking: o.tracking, deviceIds: numbers.get(o.id) ?? [],
+      hasLot: o.hasLot, hasSerial: o.hasSerial,
+      ...(() => {
+        const n = numbers.get(o.id) ?? { serials: [], lot: null };
+        return { serials: n.serials, lot: n.lot, deviceIds: [...(n.lot ? [n.lot] : []), ...n.serials] };
+      })(),
+      location: o.location,
+      parent: o.parentOrderId === null ? null : { id: o.parentOrderId, code: codeOf.get(o.parentOrderId) ?? '?' },
+      subOrders: (children.get(o.id) ?? []).map((c) => ({
+        id: c.id, code: c.code, product: c.product, quantity: c.quantity, status: c.status as OrderStatus, location: c.location, operationId: c.parentOperationId,
+      })),
+      waitingFor: status === 'ACTIVE' && o.currentOperationId !== null
+        ? (children.get(o.id) ?? []).filter((c) => c.parentOperationId === o.currentOperationId && c.status === 'ACTIVE').map((c) => c.code)
+        : [],
       customerOrder: o.customerOrderId === null ? null
         : { code: groups.get(o.customerOrderId) ?? '?', item: o.itemNo ?? 1, items: itemCount.get(o.customerOrderId) ?? 1 },
     };
@@ -194,6 +224,7 @@ export function getOrderProgress(
 export function listOrders(db: Db, filter: OrderFilter, now: Date): OrderCard[] {
   const q = filter.q?.trim().toLowerCase();
   return loadCards(db, now)
+    .filter((o) => filter.subOrders === true || o.parent === null)
     // Search also finds an order by its customer or a device's serial or lot (ADR-36).
     .filter((o) => !q || [o.code, o.product, o.caseRef, o.customer?.name ?? '', o.customerOrder?.code ?? '', ...o.deviceIds].some((f) => f.toLowerCase().includes(q)))
     .filter((o) => !filter.status || o.status === filter.status)
@@ -202,7 +233,7 @@ export function listOrders(db: Db, filter: OrderFilter, now: Date): OrderCard[] 
     .filter((o) => filter.late === undefined || o.late === filter.late)
     .filter((o) => filter.atRisk === undefined || o.atRisk === filter.atRisk)
     .filter((o) => filter.short === undefined || (o.shortages.length > 0) === filter.short)
-    .sort((a, b) => (a.code < b.code ? 1 : a.code > b.code ? -1 : 0));
+    .sort((a, b) => b.id - a.id);
 }
 
 export function getKpis(db: Db, now: Date) {

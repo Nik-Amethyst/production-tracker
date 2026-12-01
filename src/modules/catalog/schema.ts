@@ -57,8 +57,9 @@ export const products = sqliteTable('products', {
    */
   shelfLifeAmount: integer('shelf_life_amount'),
   shelfLifeUnit: text('shelf_life_unit', { enum: ['DAY', 'MONTH', 'YEAR'] }),
-  /** How finished devices are identified (ADR-36): a serial per unit or one lot per order. */
-  tracking: text('tracking', { enum: ['SERIAL', 'LOT'] }).notNull().default('LOT'),
+  /** How finished devices are identified (ADR-36, ADR-47): one lot number per order, a serial per unit, both or neither. */
+  hasLot: integer('has_lot', { mode: 'boolean' }).notNull().default(true),
+  hasSerial: integer('has_serial', { mode: 'boolean' }).notNull().default(false),
   /** Optimistic lock for the header (name, description), separate from the definition's revision (ADR-33). */
   version: integer('version').notNull().default(0),
   updatedAt: text('updated_at').notNull(),

@@ -170,6 +170,9 @@ const resourceFields = {
   lowStockThreshold: threshold,
   /** ADR-35: materials only; omitted keeps the current setting on an edit. */
   hasExpiry: z.boolean('Has expiry date must be yes or no').optional(),
+  /** ADR-47: materials only; omitted keeps the current setting on an edit. */
+  hasLot: z.boolean('Has lot number must be yes or no').optional(),
+  hasSerial: z.boolean('Has serial number must be yes or no').optional(),
 };
 const createResourceSchema = z.object({
   code: codeSchema, kind: z.enum(['MATERIAL', 'MACHINE'], 'Choose a kind'), ...resourceFields,
@@ -183,25 +186,41 @@ function checkUom(tx: Tx, uomId: number, current?: number): Result<void> {
   return ok(undefined);
 }
 
-const thresholdOk = (kind: string, t: number | null, hasExpiry?: boolean): Result<void> => {
+const thresholdOk = (kind: string, t: number | null, hasExpiry?: boolean, flags: { hasLot?: boolean; hasSerial?: boolean } = {}): Result<void> => {
   if (kind !== 'MATERIAL' && t !== null) return err('INVALID_INPUT', 'Only materials have a minimum stock level', 'lowStockThreshold');
   if (kind !== 'MATERIAL' && hasExpiry) return err('INVALID_INPUT', 'Only materials have an expiry date', 'hasExpiry');
+  if (kind !== 'MATERIAL' && (flags.hasLot || flags.hasSerial)) return err('INVALID_INPUT', 'Only materials have lot or serial numbers', 'hasLot');
   return ok(undefined);
 };
+
+/** Serial numbers go one per unit (ADR-47), so the unit must count things, not weigh or measure them. */
+function serialUnitOk(tx: Tx, hasSerial: boolean | undefined, uomId: number): Result<void> {
+  if (!hasSerial) return ok(undefined);
+  const u = tx.select().from(uoms).where(eq(uoms.id, uomId)).get();
+  return u && u.dimension === 'COUNT' ? ok(undefined)
+    : err('INVALID_INPUT', 'Serial numbers go one per unit: choose a unit you count (pieces, kits…)', 'hasSerial');
+}
 
 export function createResource(db: Db, input: unknown, _ctx?: MasterCtx): Result<{ id: number }> {
   const bad = invalid(input, createResourceSchema);
   if (bad) return bad;
   const v = createResourceSchema.parse(input);
   return runCommand(db, (tx) => {
-    const t = thresholdOk(v.kind, v.lowStockThreshold, v.hasExpiry);
+    const t = thresholdOk(v.kind, v.lowStockThreshold, v.hasExpiry, v);
     if (!t.ok) return t;
     if (tx.select().from(resources).where(eq(resources.code, v.code)).get()) {
       return err('INVALID_INPUT', `Code ${v.code} is already used`, 'code');
     }
     const u = checkUom(tx, v.uomId);
     if (!u.ok) return u;
-    return ok({ id: tx.insert(resources).values({ ...v, hasExpiry: v.hasExpiry ?? false }).returning({ id: resources.id }).get().id });
+    const sn = serialUnitOk(tx, v.hasSerial, v.uomId);
+    if (!sn.ok) return sn;
+    // An expiry date belongs to a lot: a material with expiry dates has lot numbers (ADR-35, ADR-47).
+    const hasLot = (v.hasLot ?? false) || (v.hasExpiry ?? false);
+    return ok({
+      id: tx.insert(resources).values({ ...v, hasExpiry: v.hasExpiry ?? false, hasLot, hasSerial: v.hasSerial ?? false })
+        .returning({ id: resources.id }).get().id,
+    });
   });
 }
 
@@ -219,10 +238,13 @@ export function updateResource(
   return runCommand(db, (tx) => {
     const r = tx.select().from(resources).where(eq(resources.id, v.id)).get();
     if (!r) return err('NOT_FOUND', `Resource ${v.id} not found`);
+    if (r.kind === 'PRODUCT') return err('INVALID_INPUT', `${r.name} is a product — edit it on its product`);
     const fresh = checkVersion(r.name, r.version, v.version);
     if (!fresh.ok) return fresh;
-    const t = thresholdOk(r.kind, v.lowStockThreshold, v.hasExpiry);
+    const t = thresholdOk(r.kind, v.lowStockThreshold, v.hasExpiry, v);
     if (!t.ok) return t;
+    const sn = serialUnitOk(tx, v.hasSerial ?? r.hasSerial, v.uomId);
+    if (!sn.ok) return sn;
     if (v.uomId !== r.uomId) {
       if (tx.select({ id: stockMovements.id }).from(stockMovements).where(eq(stockMovements.resourceId, r.id)).get()) {
         return err('INVALID_INPUT', `${r.name} has stock history — its unit cannot change`, 'uomId');
@@ -236,7 +258,9 @@ export function updateResource(
     }
     tx.update(resources).set({
       name: v.name, uomId: v.uomId, description: v.description, lowStockThreshold: v.lowStockThreshold,
-      hasExpiry: v.hasExpiry ?? r.hasExpiry, version: r.version + 1,
+      hasExpiry: v.hasExpiry ?? r.hasExpiry,
+      hasLot: (v.hasLot ?? r.hasLot) || (v.hasExpiry ?? r.hasExpiry), hasSerial: v.hasSerial ?? r.hasSerial,
+      version: r.version + 1,
     }).where(eq(resources.id, v.id)).run();
     return ok(undefined);
   });
@@ -244,9 +268,9 @@ export function updateResource(
 
 export function setResourceActive(db: Db, input: { id: number; active: boolean }): Result<void> {
   return runCommand(db, (tx) => {
-    if (!tx.select().from(resources).where(eq(resources.id, input.id)).get()) {
-      return err('NOT_FOUND', `Resource ${input.id} not found`);
-    }
+    const r = tx.select().from(resources).where(eq(resources.id, input.id)).get();
+    if (!r) return err('NOT_FOUND', `Resource ${input.id} not found`);
+    if (r.kind === 'PRODUCT') return err('INVALID_INPUT', `${r.name} is a product — archive the product instead`);
     tx.update(resources).set({ active: input.active }).where(eq(resources.id, input.id)).run();
     return ok(undefined);
   });
@@ -263,6 +287,7 @@ export function deleteResource(
   return runCommand(db, (tx) => {
     const r = tx.select().from(resources).where(eq(resources.id, input.id)).get();
     if (!r) return err('NOT_FOUND', `Resource ${input.id} not found`);
+    if (r.kind === 'PRODUCT') return err('INVALID_INPUT', `${r.name} is a product — delete the product instead`);
     const own = tx.select({ id: stockMovements.id }).from(stockMovements).where(eq(stockMovements.resourceId, r.id)).get()
       || tx.select({ id: uomConversions.id }).from(uomConversions).where(eq(uomConversions.resourceId, r.id)).get();
     if (own || isReferencedElsewhere(r.id)) return inUse(r.name);

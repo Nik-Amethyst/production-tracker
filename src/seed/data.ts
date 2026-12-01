@@ -196,8 +196,8 @@ export type SeedProduct = {
   recipe?: Partial<Record<StationCode, readonly (readonly [string, number])[]>>;
   /** ADR-35: a finished device expires this long after it finished. */
   shelfLife?: { amount: number; unit: 'DAY' | 'MONTH' | 'YEAR' };
-  /** ADR-36: patient-specific implants carry a serial per unit; default LOT. */
-  tracking?: 'SERIAL' | 'LOT';
+  /** ADR-36, ADR-47: patient-specific implants carry a serial per unit; default a lot per order. */
+  tracking?: 'SERIAL' | 'LOT' | 'BOTH';
 };
 
 const METAL: readonly StationCode[] = ['DESIGN', 'PRINT', 'POST', 'CNC', 'QC', 'CLEAN', 'PACK'];
@@ -244,7 +244,7 @@ export function productDefinition(
   operations: { sequence: number; stationId: number; instructions: string; resources: { resourceId: number; quantityPerUnit: number }[] }[];
   bom: { resourceId: number; quantityPerUnit: number; operationSeq: number }[];
   shelfLife: { amount: number; unit: 'DAY' | 'MONTH' | 'YEAR' } | null;
-  tracking: 'SERIAL' | 'LOT';
+  hasLot: boolean; hasSerial: boolean;
 } {
   const kind = (c: string) => RESOURCES.find((r) => r.code === c)!.kind;
   const operations = p.route.map((code, i) => ({
@@ -254,7 +254,8 @@ export function productDefinition(
   }));
   const bom = p.route.flatMap((code, i) => productLines(p, code).filter(([c]) => kind(c) === 'MATERIAL')
     .map(([c, q]) => ({ resourceId: res[c], quantityPerUnit: q, operationSeq: i + 1 })));
-  return { operations, bom, shelfLife: p.shelfLife ?? null, tracking: p.tracking ?? 'LOT' };
+  const t = p.tracking ?? 'LOT';
+  return { operations, bom, shelfLife: p.shelfLife ?? null, hasLot: t !== 'SERIAL', hasSerial: t !== 'LOT' };
 }
 
 export const ACTORS = ['Ploy', 'Arthit', 'Nok', 'Somchai'] as const;

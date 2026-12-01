@@ -17,8 +17,9 @@ export type EditorDefinition = {
   bom: { resourceId: number; quantityPerUnit: number; operationIndex: number }[];
   /** ADR-35: a finished device expires this long after it finished; null = no expiry date. */
   shelfLife: { amount: number; unit: 'DAY' | 'MONTH' | 'YEAR' } | null;
-  /** ADR-36: how finished devices are numbered. */
-  tracking: 'SERIAL' | 'LOT';
+  /** ADR-36, ADR-47: how finished devices are numbered: a lot per order, a serial per unit, both or neither. */
+  hasLot: boolean;
+  hasSerial: boolean;
 };
 
 type Line = { key: number; resourceId: string; qty: string };
@@ -66,7 +67,8 @@ export function DefinitionEditor({
   const [expires, setExpires] = useState(initial.shelfLife !== null);
   const [shelfAmount, setShelfAmount] = useState(String(initial.shelfLife?.amount ?? 6));
   const [shelfUnit, setShelfUnit] = useState<string>(initial.shelfLife?.unit ?? 'MONTH');
-  const [tracking, setTracking] = useState<string>(initial.tracking);
+  const [hasLot, setHasLot] = useState(initial.hasLot);
+  const [hasSerial, setHasSerial] = useState(initial.hasSerial);
 
   const patchOp = (key: number, f: (o: Op) => Op) => setOps((all) => all.map((o) => (o.key === key ? f(o) : o)));
   const move = (i: number, d: -1 | 1) => setOps((all) => {
@@ -103,7 +105,7 @@ export function DefinitionEditor({
         operationSeq: ops.findIndex((o) => o.key === b.opKey) + 1,
       })),
       shelfLife: expires ? { amount: num(shelfAmount), unit: shelfUnit } : null,
-      tracking,
+      hasLot, hasSerial,
     };
     startTransition(async () => {
       const res = await saveDefinitionAction(productId, revision, definition);
@@ -195,7 +197,7 @@ export function DefinitionEditor({
       <section aria-labelledby={`${uid}-bom`} className="grid gap-3">
         <div>
           <h2 id={`${uid}-bom`} className="text-base font-semibold">Bill of materials</h2>
-          <p className="text-muted-foreground">Materials one unit consumes, and the operation that uses them.</p>
+          <p className="text-muted-foreground">Materials and components (other products, in whole units) one unit consumes, and the operation that uses them. A component not in stock is made by a sub-order.</p>
         </div>
         {bom.map((b, k) => (
           <div key={b.key} className="grid grid-cols-[1fr_auto] gap-2 rounded-lg border border-border bg-card p-3 md:grid-cols-[1fr_auto_1fr_auto] md:items-center md:border-0 md:bg-transparent md:p-0">
@@ -229,14 +231,16 @@ export function DefinitionEditor({
 
       <section aria-labelledby={`${uid}-tracking`} className="grid gap-3">
         <h2 id={`${uid}-tracking`} className="text-base font-semibold">Traceability</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={`${uid}-track`} className="font-medium">Tracked by</label>
-          <select id={`${uid}-track`} className={cn(selectClass, 'w-auto')} value={tracking} onChange={(e) => setTracking(e.currentTarget.value)}>
-            <option value="SERIAL">Serial number (one per unit)</option>
-            <option value="LOT">Lot number (one per order)</option>
-          </select>
-          <span className="text-muted-foreground">assigned when an order finishes</span>
-        </div>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={hasLot} onChange={(e) => setHasLot(e.currentTarget.checked)} className="size-4 accent-primary" />
+          Has lot number
+          <span className="text-muted-foreground">(one per order, given when it finishes)</span>
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={hasSerial} onChange={(e) => setHasSerial(e.currentTarget.checked)} className="size-4 accent-primary" />
+          Has serial number
+          <span className="text-muted-foreground">(one per unit, given when it finishes)</span>
+        </label>
       </section>
 
       <section aria-labelledby={`${uid}-expiry`} className="grid gap-3">

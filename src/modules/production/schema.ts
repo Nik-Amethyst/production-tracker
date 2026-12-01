@@ -54,8 +54,17 @@ export const orders = sqliteTable(
     /** The customer order this is an item of, and its number there (ADR-41); null for staff-made orders. */
     customerOrderId: integer('customer_order_id').references((): AnySQLiteColumn => customerOrders.id),
     itemNo: integer('item_no'),
-    /** Copied from the product at creation (ADR-36): serial per unit or one lot. */
-    tracking: text('tracking', { enum: ['SERIAL', 'LOT'] }).notNull().default('LOT'),
+    /** Copied from the product at creation (ADR-36, ADR-47): one lot, a serial per unit, both or neither. */
+    hasLot: integer('has_lot', { mode: 'boolean' }).notNull().default(true),
+    hasSerial: integer('has_serial', { mode: 'boolean' }).notNull().default(false),
+    /**
+     * A sub-order (ADR-47): the order that uses what this one makes, and the operation of that
+     * order that uses it. Null for orders people create.
+     */
+    parentOrderId: integer('parent_order_id').references((): AnySQLiteColumn => orders.id),
+    parentOperationId: integer('parent_operation_id'),
+    /** Where the order's work is now (ADR-47): Stock, "<Station> - <Machine>", Finished Good Stock, Used in <order>. */
+    location: text('location').notNull().default('Stock'),
     reworkCount: integer('rework_count').notNull().default(0),
     version: integer('version').notNull().default(0),
     createdAt: text('created_at').notNull(),
@@ -64,6 +73,7 @@ export const orders = sqliteTable(
   (t) => [
     index('orders_status_idx').on(t.status),
     index('orders_product_idx').on(t.productId),
+    index('orders_parent_idx').on(t.parentOrderId),
     // One person, one step at a time — enforced by the database too, not only by startStep.
     uniqueIndex('orders_labour_busy_idx').on(t.labourId).where(sql`labour_id is not null`),
     // One machine, one step at a time (ADR-34).

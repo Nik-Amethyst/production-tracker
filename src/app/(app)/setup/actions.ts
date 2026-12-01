@@ -134,6 +134,9 @@ export async function saveResourceAction(input: unknown): Promise<ActionResult> 
     lowStockThreshold: num(input.lowStockThreshold) ?? null,
     // Only the material dialog has the checkbox (ADR-35); a machine type sends nothing.
     ...('hasExpiry' in input ? { hasExpiry: input.hasExpiry === true || input.hasExpiry === 'on' } : {}),
+    // ADR-47: lot and serial numbers, also only on the material dialog.
+    ...('hasLot' in input ? { hasLot: input.hasLot === true || input.hasLot === 'on' } : {}),
+    ...('hasSerial' in input ? { hasSerial: input.hasSerial === true || input.hasSerial === 'on' } : {}),
   };
   const id = idOf(input.id);
   if (id !== undefined) {

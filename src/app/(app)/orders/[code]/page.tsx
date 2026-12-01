@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { deviceText } from '@/lib/device-ids';
 import { ExpiryText } from '@/components/expiry-text';
 import { periodText } from '@/shared/dates';
 import { notFound } from 'next/navigation';
@@ -172,10 +173,7 @@ function OrderMeta({ order }: { order: OrderCard }) {
       {order.deviceIds.length > 0 && (
         <>
           <span aria-hidden>·</span>
-          <span data-testid="device-ids">
-            {order.tracking === 'SERIAL' ? (order.deviceIds.length === 1 ? 'Serial ' : 'Serials ') : 'Lot '}
-            <span className="font-mono text-[0.8125rem]">{order.deviceIds.join(', ')}</span>
-          </span>
+          <span data-testid="device-ids">{deviceText(order)}</span>
         </>
       )}
       {order.expiresOn ? (

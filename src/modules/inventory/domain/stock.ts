@@ -1,7 +1,11 @@
 import { err, ok, type Result } from '@/shared/result';
 import { roundQty } from '@/shared/qty';
 
-export type ResourceKind = 'MATERIAL' | 'MACHINE';
+/** PRODUCT (ADR-47): a product's own stock item, so other products can use it as a component. */
+export type ResourceKind = 'MATERIAL' | 'MACHINE' | 'PRODUCT';
+
+/** Kept in stock with lots and reservations: materials, and products made as components (ADR-47). */
+export const isStocked = (kind: string): boolean => kind === 'MATERIAL' || kind === 'PRODUCT';
 export type Line = { resourceId: number; quantity: number };
 export type MovementRef = {
   orderId: number;
@@ -28,6 +32,12 @@ export type ResourceView = {
   expired: number;
   /** Each received lot carries an expiry date (ADR-35). */
   hasExpiry: boolean;
+  /** ADR-47: every receipt or finished order of it carries a lot number. */
+  hasLot: boolean;
+  /** ADR-47: every unit carries its own serial number. */
+  hasSerial: boolean;
+  /** Kind PRODUCT: the product it is. */
+  productId: number | null;
   /**
    * onHand − reserved − held. Below zero when a lot is held after its stock was reserved: the
    * checks need the real figure, so pages clamp it to 0 for display.
@@ -49,7 +59,7 @@ export function checkCanReserve(resources: ResourceView[], lines: Line[]): Resul
   for (const [id, need] of sumByResource(lines)) {
     const r = resources.find((x) => x.id === id);
     if (!r) return err('NOT_FOUND', `Resource ${id} not found`);
-    if (r.kind !== 'MATERIAL') continue;
+    if (!isStocked(r.kind)) continue;
     if (need > r.available) {
       return err('INSUFFICIENT_STOCK', `${r.name}: need ${need} ${r.unit}, available ${r.available} ${r.unit}`);
     }
@@ -71,7 +81,7 @@ export function checkCanConsume(
   for (const [id, used] of sumByResource(actual)) {
     const r = resources.find((x) => x.id === id);
     if (!r) return err('NOT_FOUND', `Resource ${id} not found`);
-    if (r.kind !== 'MATERIAL') continue;
+    if (!isStocked(r.kind)) continue;
     const allowed = roundQty(r.available + (own.get(id) ?? 0));
     if (used > allowed) {
       return err('OVER_AVAILABLE', `${r.name}: used ${used} ${r.unit}, only ${allowed} ${r.unit} available`);

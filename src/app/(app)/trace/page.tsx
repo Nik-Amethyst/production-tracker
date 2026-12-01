@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { deviceTitle } from '@/lib/device-ids';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 import { ExpiryText } from '@/components/expiry-text';
@@ -65,7 +66,7 @@ function TraceResult({ order, query }: { order: OrderCard; query: string }) {
     ['Customer', order.customer?.name ?? '–'],
     ['Case', order.caseRef.trim() || '–'],
     ['Quantity', String(order.quantity)],
-    [order.tracking === 'SERIAL' ? 'Serial numbers' : 'Lot number', (
+    [deviceTitle(order), (
       <span key="d" className="font-mono text-[0.8125rem]">
         {order.deviceIds.length === 0 ? '–' : order.deviceIds.map((d, i) => (
           <span key={d}>{i > 0 && ', '}{d.toUpperCase() === query.toUpperCase() ? <mark className="rounded-sm bg-primary/15 px-0.5 text-foreground">{d}</mark> : d}</span>

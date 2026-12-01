@@ -1,4 +1,4 @@
-import { and, count, eq, like, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, like, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { err, ok, type Result } from '@/shared/result';
 import { roundQty } from '@/shared/qty';
@@ -7,8 +7,8 @@ import { normaliseActor } from '@/shared/actor';
 import { runCommand } from '@/shared/db/command';
 import type { Db, Tx } from '@/shared/db/client';
 import {
-  consume, getResourcesByIds, hasMovementsForStep, release, reserve,
-  type Line, type MovementRef, type ResourceView,
+  consume, getResourcesByIds, hasMovementsForStep, isStocked, pickSerials, productItemId, receive, release, reserve, reservedForOrder,
+  returnSerials, takeSerials, type Line, type MovementRef, type ResourceView,
 } from '@/modules/inventory';
 import { hasEventsForLabourer, hasEventsForMachine, hasEventsForStep, record, type EventType, type NewEvent } from '@/modules/traceability';
 import { getMachine, getProductCode, listStations, orderability } from '@/modules/catalog';
@@ -101,7 +101,7 @@ const at = (step: StepDef) => ({ currentOperationId: step.id, currentStepId: ste
 /** Optimistic-locked update; 0 rows changed → STALE_VERSION (rolls back the command). */
 function saveOrder(
   tx: Tx, order: OrderState, ctx: Ctx,
-  patch: Partial<Pick<OrderRow, 'status' | 'currentStepId' | 'currentOperationId' | 'stage' | 'reworkCount' | 'labourId' | 'machineId' | 'expiresOn'>>,
+  patch: Partial<Pick<OrderRow, 'status' | 'currentStepId' | 'currentOperationId' | 'stage' | 'reworkCount' | 'labourId' | 'machineId' | 'expiresOn' | 'location'>>,
 ): Result<void> {
   const res = tx.update(orders)
     .set({ ...patch, version: order.version + 1, updatedAt: ctx.now.toISOString() })
@@ -144,6 +144,100 @@ function materialReservation(tx: Tx, step: StepDef, quantity: number): Line[] {
   return lines.filter((l) => views.find((v) => v.id === l.resourceId)?.kind === 'MATERIAL');
 }
 
+/** The step's planned component lines (ADR-47): other products it uses, kept in stock. */
+function componentLines(tx: Tx, step: StepDef, quantity: number): Line[] {
+  const lines = plannedLines(step, quantity);
+  const views = getResourcesByIds(tx, lines.map((l) => l.resourceId));
+  return lines.filter((l) => views.find((v) => v.id === l.resourceId)?.kind === 'PRODUCT');
+}
+
+/** The step's planned lines kept in stock: materials and components (ADR-47). */
+function stockedLines(tx: Tx, step: StepDef, quantity: number): Line[] {
+  const lines = plannedLines(step, quantity);
+  const views = getResourcesByIds(tx, lines.map((l) => l.resourceId));
+  return lines.filter((l) => isStocked(views.find((v) => v.id === l.resourceId)?.kind ?? ''));
+}
+
+/**
+ * Components this step still needs reserved at Start (ADR-47): normally none, as they were
+ * reserved when the order was made or when its sub-orders finished; after a rework sends the order
+ * back to this step, the components it used are gone and come from stock again.
+ */
+function componentTopUp(tx: Tx, order: OrderState, step: StepDef): Line[] {
+  const held = new Map(reservedForOrder(tx, order.id).map((l) => [l.resourceId, l.quantity]));
+  return componentLines(tx, step, order.quantity)
+    .map((l) => ({ resourceId: l.resourceId, quantity: roundQty(l.quantity - (held.get(l.resourceId) ?? 0)) }))
+    .filter((l) => l.quantity > 0);
+}
+
+/** What Complete releases before consuming: the step's materials and its reserved components. */
+function stepReservation(tx: Tx, order: OrderState, step: StepDef): Line[] {
+  const held = new Map(reservedForOrder(tx, order.id).map((l) => [l.resourceId, l.quantity]));
+  return [
+    ...materialReservation(tx, step, order.quantity),
+    ...componentLines(tx, step, order.quantity).map((l) => ({ resourceId: l.resourceId, quantity: Math.min(l.quantity, held.get(l.resourceId) ?? 0) }))
+      .filter((l) => l.quantity > 0),
+  ];
+}
+
+/** Where a step runs (ADR-47): "<Station> - <Machine>", or the station alone when it uses no machine. */
+export const locationOf = (stepName: string, machineName: string | null) => (machineName ? `${stepName} - ${machineName}` : stepName);
+export const FINISHED_GOODS = 'Finished Good Stock';
+export const IN_STOCK = 'Stock';
+
+// ---------- explosion (ADR-47) ----------
+
+/**
+ * What one order needs made, worked out before anything is written: each component its BOM uses
+ * is taken from available stock first (reserved for the order), and a sub-order builds the rest,
+ * exploded the same way. `taken` keeps one explosion from counting the same stock twice.
+ */
+export type Plan = {
+  product: Extract<ReturnType<typeof orderability>, { ok: true }>['value'];
+  quantity: number;
+  /** Component stock reserved for this order, per BOM line. */
+  fromStock: { resourceId: number; quantity: number; operationSeq: number }[];
+  /** Sub-orders, with the operation (by sequence) of this order that uses what they make. */
+  subs: { plan: Plan; operationSeq: number; resourceId: number }[];
+};
+
+const MAX_DEPTH = 8;
+
+export function explode(tx: Db | Tx, productId: number, quantity: number, taken = new Map<number, number>(), depth = 0): Result<Plan> {
+  if (depth > MAX_DEPTH) return err('INVALID_INPUT', 'Products are nested too deep — check the BOMs for a loop', 'productId');
+  const product = orderability(tx, productId);
+  if (!product.ok) return product;
+  const views = new Map(getResourcesByIds(tx, product.value.bom.map((b) => b.resourceId)).map((r) => [r.id, r]));
+  const plan: Plan = { product: product.value, quantity, fromStock: [], subs: [] };
+  for (const b of product.value.bom) {
+    const r = views.get(b.resourceId);
+    if (!r || r.kind !== 'PRODUCT' || r.productId === null) continue;
+    const need = Math.ceil(roundQty(b.quantityPerUnit * quantity));
+    const free = Math.max(0, Math.floor(roundQty(r.available - (taken.get(r.id) ?? 0))));
+    const stock = Math.min(need, free);
+    taken.set(r.id, (taken.get(r.id) ?? 0) + stock);
+    if (stock > 0) plan.fromStock.push({ resourceId: r.id, quantity: stock, operationSeq: b.operationSeq });
+    if (need > stock) {
+      const sub = explode(tx, r.productId, need - stock, taken, depth + 1);
+      if (!sub.ok) return sub.error.code === 'NOT_ORDERABLE' ? err('NOT_ORDERABLE', `Component ${sub.error.message}`, 'productId') : sub;
+      plan.subs.push({ plan: sub.value, operationSeq: b.operationSeq, resourceId: r.id });
+    }
+  }
+  return ok(plan);
+}
+
+/** Every material a plan's orders need, summed (the shortage check covers sub-orders too). */
+function planMaterials(plan: Plan): { resourceId: number; quantityPerUnit: number }[] {
+  const own = plan.product.bom.map((b) => ({ resourceId: b.resourceId, quantityPerUnit: roundQty(b.quantityPerUnit * plan.quantity) }));
+  return [...own, ...plan.subs.flatMap((s) => planMaterials(s.plan))];
+}
+
+/** Materials the orders of these plans would be short of, against today's stock (ADR-25, ADR-47). */
+export function planShortages(tx: Db | Tx, plans: Plan[]): Shortage[] {
+  // Quantities are already totals: pass them as one unit each.
+  return orderShortages(tx, plans.flatMap(planMaterials), 1);
+}
+
 /** actuals must cover exactly the step's recipe resources, once each, finite, 0..MAX_QTY. */
 function validateActuals(step: StepDef, actuals: unknown): Result<Line[]> {
   const bad = err('INVALID_INPUT', `Enter an actual quantity of 0 or more for each resource of ${step.name}`, 'actuals');
@@ -179,9 +273,17 @@ function lineReport(tx: Tx, step: StepDef, quantity: number, actuals: Line[]) {
 function consumeStep(tx: Tx, order: OrderState, step: StepDef, actuals: unknown, ctx: Ctx) {
   const lines = validateActuals(step, actuals);
   if (!lines.ok) return lines;
-  const used = consume(tx, materialReservation(tx, step, order.quantity), lines.value, refOf(order, step, ctx));
+  // Serial-numbered units the step used, and the lots they came from (ADR-47).
+  const sn = takeSerials(tx, lines.value, { orderId: order.id, orderCode: order.code, at: ctx.now.toISOString() });
+  if (!sn.ok) return sn;
+  const used = consume(tx, stepReservation(tx, order, step), lines.value, refOf(order, step, ctx), sn.value.lots);
   if (!used.ok) return used;
-  return ok(lineReport(tx, step, order.quantity, lines.value));
+  // Sub-orders whose output this step used are now part of this order (ADR-47).
+  tx.update(orders).set({ location: `Used in ${order.code}` }).where(and(eq(orders.parentOrderId, order.id), eq(orders.parentOperationId, step.id), eq(orders.status, 'COMPLETED'))).run();
+  return ok(lineReport(tx, step, order.quantity, lines.value).map((l) => {
+    const serials = sn.value.serials.get(l.resourceId);
+    return serials?.length ? { ...l, serials } : l;
+  }));
 }
 
 // ---------- commands ----------
@@ -221,52 +323,85 @@ export function createOrder(db: Db, input: unknown, ctx: Ctx): Result<{ id: numb
 
 type OrderInput = z.infer<typeof createOrderSchema>;
 
+/** Next code with this prefix: ORD-0001 for orders people create, SUB-0001 for sub-orders (ADR-47). */
+function nextCode(tx: Tx, prefix: 'ORD' | 'SUB'): string {
+  const { max } = tx.select({ max: sql<number | null>`max(cast(substr(${orders.code}, 5) as integer))` })
+    .from(orders).where(like(orders.code, `${prefix}-%`)).get()!;
+  return `${prefix}-${String((max ?? 0) + 1).padStart(4, '0')}`;
+}
+
+type Parent = { id: number; code: string; operationId: number };
+
 /** One production order inside the caller's transaction; `item` links it to a customer order (ADR-41). */
 function insertOrder(
   tx: Tx, v: OrderInput, ctx: Ctx, item?: { customerOrderId: number; customerOrderCode: string; itemNo: number },
 ): Result<{ id: number; code: string }> {
-  {
-    const product = orderability(tx, v.productId);
-    if (!product.ok) {
-      return product.error.code === 'NOT_FOUND'
-        ? err('INVALID_INPUT', PRODUCT_MSG, 'productId')
-        : err(product.error.code, product.error.message, 'productId');
-    }
-    const p = product.value;
-    // An active customer (ADR-36): archived ones keep their orders but take no new ones.
-    const customer = getCustomer(tx, v.customerId);
-    if (!customer) return err('INVALID_INPUT', CUSTOMER_MSG, 'customerId');
-    if (!customer.active) return err('INVALID_INPUT', `${customer.name} is archived — choose another customer`, 'customerId');
-    // Every material the whole route needs, against what is available now (ADR-25).
-    const shortages = orderShortages(tx, p.bom, v.quantity);
-    if (shortages.length > 0 && v.acceptShortage !== true) {
-      return err('MATERIAL_SHORT', `Not enough material for this order: ${formatShortages(shortages)}.`);
-    }
-    const { max } = tx.select({ max: sql<number | null>`max(cast(substr(${orders.code}, 5) as integer))` })
-      .from(orders).get()!;
-    const code = `ORD-${String((max ?? 0) + 1).padStart(4, '0')}`;
-    const ts = ctx.now.toISOString();
-    const row = tx.insert(orders).values({
-      code, productId: p.product.id, productRevision: p.product.revision, product: p.product.name,
-      caseRef: v.caseRef, quantity: v.quantity, priority: v.priority, dueDate: v.dueDate,
-      shelfLifeAmount: p.product.shelfLife?.amount ?? null, shelfLifeUnit: p.product.shelfLife?.unit ?? null,
-      customerId: customer.id, tracking: p.product.tracking,
-      customerOrderId: item?.customerOrderId ?? null, itemNo: item?.itemNo ?? null,
-      status: 'ACTIVE', currentStepId: null, currentOperationId: null, stage: 'WAITING', reworkCount: 0, version: 0,
-      createdAt: ts, updatedAt: ts,
-    }).returning().get();
-    // orderability guarantees at least one operation.
-    const first = copyRoute(tx, row.id, p)[0];
-    tx.update(orders).set(at(first)).where(eq(orders.id, row.id)).run();
-    record(tx, [event(toState(row), 'CREATED', first, ctx, {
-      productId: p.product.id, productCode: p.product.code, product: p.product.name, productRevision: p.product.revision,
-      caseRef: v.caseRef, quantity: v.quantity, priority: v.priority, dueDate: v.dueDate,
-      customerId: customer.id, customerCode: customer.code, customer: customer.name,
-      ...(item ? { customerOrderCode: item.customerOrderCode, itemNo: item.itemNo } : {}),
-      ...(shortages.length > 0 ? { materialShort: true } : {}),
-    })]);
-    return ok({ id: row.id, code });
+  // An active customer (ADR-36): archived ones keep their orders but take no new ones.
+  const customer = getCustomer(tx, v.customerId);
+  if (!customer) return err('INVALID_INPUT', CUSTOMER_MSG, 'customerId');
+  if (!customer.active) return err('INVALID_INPUT', `${customer.name} is archived — choose another customer`, 'customerId');
+  const plan = explode(tx, v.productId, v.quantity);
+  if (!plan.ok) {
+    return plan.error.code === 'NOT_FOUND'
+      ? err('INVALID_INPUT', PRODUCT_MSG, 'productId')
+      : err(plan.error.code, plan.error.message, 'productId');
   }
+  // Every material the whole tree needs, against what is available now (ADR-25, ADR-47).
+  const shortages = planShortages(tx, [plan.value]);
+  if (shortages.length > 0 && v.acceptShortage !== true) {
+    return err('MATERIAL_SHORT', `Not enough material for this order: ${formatShortages(shortages)}.`);
+  }
+  return insertPlan(tx, plan.value, v, customer, ctx, { item, short: shortages.length > 0 });
+}
+
+/** Write a plan: the order, its route, its component reservations, then its sub-orders (ADR-47). */
+function insertPlan(
+  tx: Tx, plan: Plan, v: OrderInput, customer: NonNullable<ReturnType<typeof getCustomer>>, ctx: Ctx,
+  opts: { item?: { customerOrderId: number; customerOrderCode: string; itemNo: number }; parent?: Parent; short: boolean },
+): Result<{ id: number; code: string }> {
+  const p = plan.product;
+  const { item, parent } = opts;
+  const code = nextCode(tx, parent ? 'SUB' : 'ORD');
+  const ts = ctx.now.toISOString();
+  const row = tx.insert(orders).values({
+    code, productId: p.product.id, productRevision: p.product.revision, product: p.product.name,
+    caseRef: v.caseRef, quantity: plan.quantity, priority: v.priority, dueDate: v.dueDate,
+    shelfLifeAmount: p.product.shelfLife?.amount ?? null, shelfLifeUnit: p.product.shelfLife?.unit ?? null,
+    customerId: customer.id, hasLot: p.product.hasLot, hasSerial: p.product.hasSerial,
+    customerOrderId: item?.customerOrderId ?? null, itemNo: item?.itemNo ?? null,
+    parentOrderId: parent?.id ?? null, parentOperationId: parent?.operationId ?? null, location: IN_STOCK,
+    status: 'ACTIVE', currentStepId: null, currentOperationId: null, stage: 'WAITING', reworkCount: 0, version: 0,
+    createdAt: ts, updatedAt: ts,
+  }).returning().get();
+  // orderability guarantees at least one operation.
+  const route = copyRoute(tx, row.id, p);
+  const first = route[0];
+  tx.update(orders).set(at(first)).where(eq(orders.id, row.id)).run();
+  const opOf = (seq: number) => route.find((s) => s.sequence === seq)!;
+  // Component stock reserved for this order now, so no other order counts it (ADR-47).
+  for (const f of plan.fromStock) {
+    const r = reserve(tx, [{ resourceId: f.resourceId, quantity: f.quantity }], refOf(toState(row), opOf(f.operationSeq), ctx));
+    if (!r.ok) return r;
+  }
+  const made: { code: string; product: string; quantity: number }[] = [];
+  for (const sub of plan.subs) {
+    const child = insertPlan(tx, sub.plan, { ...v, productId: sub.plan.product.product.id, quantity: sub.plan.quantity }, customer, ctx, {
+      parent: { id: row.id, code, operationId: opOf(sub.operationSeq).id }, short: false,
+    });
+    if (!child.ok) return child;
+    made.push({ code: child.value.code, product: sub.plan.product.product.name, quantity: sub.plan.quantity });
+  }
+  record(tx, [event(toState(row), 'CREATED', first, ctx, {
+    productId: p.product.id, productCode: p.product.code, product: p.product.name, productRevision: p.product.revision,
+    caseRef: v.caseRef, quantity: plan.quantity, priority: v.priority, dueDate: v.dueDate,
+    customerId: customer.id, customerCode: customer.code, customer: customer.name,
+    ...(item ? { customerOrderCode: item.customerOrderCode, itemNo: item.itemNo } : {}),
+    ...(parent ? { parentOrderCode: parent.code } : {}),
+    ...(plan.fromStock.length ? { fromStock: plan.fromStock.map((f) => ({ resourceId: f.resourceId, quantity: f.quantity })) } : {}),
+    ...(made.length ? { subOrders: made } : {}),
+    ...(opts.short ? { materialShort: true } : {}),
+  })]);
+  return ok({ id: row.id, code });
 }
 
 export const MAX_ITEMS = 20;
@@ -335,21 +470,24 @@ export function createCustomerOrder(
 }
 
 /**
- * Number a finished order's devices (ADR-36): `SN-<product>-<YYMMDD>-<NN>` per unit, or one
- * `LOT-<product>-<YYMMDD>-<NN>` for the order. NN counts that product's numbers of that kind that
- * day; the unique index on the code is the backstop.
+ * Number a finished order's devices (ADR-36, ADR-47): one `LOT-<product>-<YYMMDD>-<NN>` for the
+ * order when it has lot numbers, and `SN-<product>-<YYMMDD>-<NN>` per unit when it has serials.
+ * NN counts that product's numbers of that kind that day; the unique index on the code is the backstop.
  */
-function assignDeviceIds(tx: Tx, o: OrderRow, now: Date): { kind: 'SERIAL' | 'LOT'; codes: string[] } {
+function assignDeviceIds(tx: Tx, o: OrderRow, now: Date): { lot: string | null; serials: string[] } {
   const productCode = getProductCode(tx, o.productId) ?? `P${o.productId}`;
   const day = localYmd(now).slice(2).replace(/-/g, '');
-  const prefix = `${o.tracking === 'SERIAL' ? 'SN' : 'LOT'}-${productCode}-${day}-`;
-  const taken = tx.select({ code: deviceIds.code }).from(deviceIds).where(like(deviceIds.code, `${prefix}%`)).all()
-    .map((r) => Number(r.code.slice(prefix.length))).filter(Number.isFinite);
-  let next = taken.length ? Math.max(...taken) + 1 : 1;
-  const count = o.tracking === 'SERIAL' ? o.quantity : 1;
-  const codes = Array.from({ length: count }, () => `${prefix}${String(next++).padStart(2, '0')}`);
-  tx.insert(deviceIds).values(codes.map((code) => ({ orderId: o.id, kind: o.tracking, code }))).run();
-  return { kind: o.tracking, codes };
+  const numbers = (kind: 'SERIAL' | 'LOT', count: number) => {
+    const prefix = `${kind === 'SERIAL' ? 'SN' : 'LOT'}-${productCode}-${day}-`;
+    const taken = tx.select({ code: deviceIds.code }).from(deviceIds).where(like(deviceIds.code, `${prefix}%`)).all()
+      .map((r) => Number(r.code.slice(prefix.length))).filter(Number.isFinite);
+    let next = taken.length ? Math.max(...taken) + 1 : 1;
+    const codes = Array.from({ length: count }, () => `${prefix}${String(next++).padStart(2, '0')}`);
+    if (codes.length) tx.insert(deviceIds).values(codes.map((code) => ({ orderId: o.id, kind, code }))).run();
+    return codes;
+  };
+  const lot = o.hasLot ? numbers('LOT', 1)[0] : null;
+  return { lot, serials: o.hasSerial ? numbers('SERIAL', o.quantity) : [] };
 }
 
 /** The order a person is working on now (ACTIVE, IN_PROGRESS), or null when they are free. */
@@ -444,20 +582,30 @@ export function startStep(
     )).all();
     const d = decideStart(order, step, n);
     if (!d.ok) return d;
+    // ADR-47: a step that uses components waits until the sub-orders making them are finished.
+    const parts = tx.select({ code: orders.code }).from(orders).where(and(
+      eq(orders.parentOrderId, order.id), eq(orders.parentOperationId, step.id), eq(orders.status, 'ACTIVE'),
+    )).all().map((r) => r.code);
+    if (parts.length) return err('PARTS_NOT_READY', `${order.code} waits for ${parts.join(', ')} — they make the parts ${step.name} uses`);
     const who = checkLabour(tx, input.labourId, step);
     if (!who.ok) return who;
     const mc = checkMachine(tx, input.machineId, step);
     if (!mc.ok) return mc;
     const machine = mc.value;
-    const reserved = reserve(tx, materialReservation(tx, step, order.quantity), refOf(order, step, ctx));
+    const reserved = reserve(tx, [...materialReservation(tx, step, order.quantity), ...componentTopUp(tx, order, step)], refOf(order, step, ctx));
     if (!reserved.ok) return reserved;
+    // The material transfer (ADR-47): what the step uses moves from Stock to where it runs.
+    const location = locationOf(step.name, machine?.name ?? null);
+    const picked = pickSerials(tx, stockedLines(tx, step, order.quantity), { orderId: order.id, orderCode: order.code, at: ctx.now.toISOString() }, location);
+    if (!picked.ok) return picked;
+    tx.update(orders).set({ location }).where(and(eq(orders.parentOrderId, order.id), eq(orders.parentOperationId, step.id), eq(orders.status, 'COMPLETED'))).run();
     record(tx, [event(order, 'STARTED', step, ctx, {
       labourId: who.value.id, labourName: who.value.name, labourRole: who.value.role,
       ...(machine ? { machineId: machine.id, machineCode: machine.code, machineName: machine.name } : {}),
     })]);
     let saved: Result<void>;
     try {
-      saved = saveOrder(tx, order, ctx, { stage: 'IN_PROGRESS', labourId: who.value.id, machineId: machine?.id ?? null });
+      saved = saveOrder(tx, order, ctx, { stage: 'IN_PROGRESS', labourId: who.value.id, machineId: machine?.id ?? null, location });
     } catch (e) {
       // The partial unique indexes (one person / one machine, one step) caught what the checks could not see.
       if (isUniqueViolation(e)) {
@@ -472,6 +620,24 @@ export function startStep(
   });
 }
 
+/** A finished sub-order's output: received into its product's stock item and reserved for the parent (ADR-47). */
+function toStock(tx: Tx, row: OrderRow, ids: { lot: string | null; serials: string[] }, step: StepDef, ctx: Ctx): Result<void> {
+  const itemId = productItemId(tx, row.productId);
+  const parent = tx.select().from(orders).where(eq(orders.id, row.parentOrderId!)).get();
+  if (itemId === null || !parent) return ok(undefined);
+  const at = ctx.now.toISOString();
+  const got = receive(tx, [{ resourceId: itemId, quantity: row.quantity, lot: ids.lot, serials: ids.serials }], {
+    receiptId: null, receiptCode: null, actor: normaliseActor(ctx.actor), at,
+    madeBy: { orderId: row.id, orderCode: row.code, stepId: step.stationId },
+  });
+  if (!got.ok) return got;
+  if (parent.status !== 'ACTIVE') return ok(undefined);
+  const op = loadRoute(tx, parent.id).find((s) => s.id === row.parentOperationId);
+  return reserve(tx, [{ resourceId: itemId, quantity: row.quantity }], {
+    orderId: parent.id, orderCode: parent.code, stepId: op?.stationId ?? step.stationId, actor: normaliseActor(ctx.actor), at,
+  });
+}
+
 export function completeStep(
   db: Db, input: { orderId: number; version: number; actuals: Line[] }, ctx: Ctx,
 ): Result<{ code: string; finished: boolean; awaitingApproval?: true }> {
@@ -480,7 +646,8 @@ export function completeStep(
     if (!l.ok) return l;
     const { order, steps: all, step } = l.value;
     const row = tx.select().from(orders).where(eq(orders.id, order.id)).get()!;
-    const d = decideComplete(order, all, row.customerId !== null);
+    // Sub-orders are internal: the customer approves only what they ordered (ADR-43, ADR-47).
+    const d = decideComplete(order, all, row.customerId !== null && row.parentOrderId === null);
     if (!d.ok) return d;
     const lines = consumeStep(tx, order, step!, input.actuals, ctx);
     if (!lines.ok) return lines;
@@ -504,14 +671,23 @@ export function completeStep(
     if (finished) {
       events.push(event(order, 'FINISHED', step!, ctx, {
         ...(expiresOn ? { expiresOn } : {}),
-        ...(ids!.kind === 'SERIAL' ? { serials: ids!.codes } : { lot: ids!.codes[0] }),
+        ...(ids!.serials.length ? { serials: ids!.serials } : {}),
+        ...(ids!.lot ? { lot: ids!.lot } : {}),
       }));
     }
     record(tx, events);
+    // ADR-47: a finished sub-order's units go into stock, reserved for the order that uses them.
+    if (finished && row.parentOrderId !== null) {
+      const stocked = toStock(tx, row, ids!, step!, ctx);
+      if (!stocked.ok) return stocked;
+    }
     const next = 'nextStepId' in d.value ? all.find((s) => s.id === (d.value as { nextStepId: number }).nextStepId)! : null;
     const saved = saveOrder(tx, order, ctx, next
       ? { ...at(next), stage: 'WAITING', labourId: null, machineId: null }
-      : { status: 'COMPLETED', currentStepId: null, currentOperationId: null, stage: null, labourId: null, machineId: null, expiresOn });
+      : {
+        status: 'COMPLETED', currentStepId: null, currentOperationId: null, stage: null, labourId: null, machineId: null, expiresOn,
+        location: row.parentOrderId !== null ? IN_STOCK : FINISHED_GOODS,
+      });
     if (!saved.ok) return saved;
     return ok({ code: order.code, finished });
   });
@@ -604,16 +780,38 @@ export function cancelOrder(
     if (!d.ok) return d;
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (tooLong(reason)) return err('INVALID_INPUT', REASON_TOO_LONG, 'reason');
-    let released: Line[] = [];
-    if (d.value.wasInProgress && step) {
-      released = materialReservation(tx, step, order.quantity);
-      release(tx, released, refOf(order, step, ctx));
+    // ADR-47: a sub-order goes with its order; cancel that one instead.
+    const row = tx.select().from(orders).where(eq(orders.id, order.id)).get()!;
+    if (row.parentOrderId !== null) {
+      const parent = tx.select({ code: orders.code, status: orders.status }).from(orders).where(eq(orders.id, row.parentOrderId)).get();
+      if (parent?.status === 'ACTIVE') return err('INVALID_INPUT', `${order.code} makes parts for ${parent.code} — cancel ${parent.code} instead`, 'reason');
     }
-    record(tx, [event(order, 'CANCELLED', step ?? null, ctx, { reason, releasedReservation: released })]);
-    const saved = saveOrder(tx, order, ctx, { status: 'CANCELLED', stage: null, labourId: null, machineId: null });
-    if (!saved.ok) return saved;
+    const cancelled = cancelTree(tx, order, step ?? null, reason, ctx);
+    if (!cancelled.ok) return cancelled;
     return ok({ code: order.code });
   });
+}
+
+/**
+ * Cancel an order and, first, its unfinished sub-orders (ADR-47): everything still reserved for it
+ * is released (materials of a step in progress, components reserved for it) and serial-numbered
+ * units it picked go back to Stock.
+ */
+function cancelTree(tx: Tx, order: OrderState, step: StepDef | null, reason: string, ctx: Ctx): Result<void> {
+  const kids = tx.select().from(orders).where(and(eq(orders.parentOrderId, order.id), eq(orders.status, 'ACTIVE'))).all();
+  for (const k of kids) {
+    const kState = toState(k);
+    const kStep = loadRoute(tx, k.id).find((s) => s.id === k.currentOperationId) ?? null;
+    const r = cancelTree(tx, kState, kStep, `${order.code} was cancelled${reason ? ` — ${reason}` : ''}`, ctx);
+    if (!r.ok) return r;
+  }
+  const released = reservedForOrder(tx, order.id);
+  if (released.length) {
+    release(tx, released, { orderId: order.id, orderCode: order.code, stepId: step?.stationId ?? 0, actor: normaliseActor(ctx.actor), at: ctx.now.toISOString() });
+  }
+  returnSerials(tx, order.id, ctx.now.toISOString());
+  record(tx, [event(order, 'CANCELLED', step, ctx, { reason, releasedReservation: released })]);
+  return saveOrder(tx, order, ctx, { status: 'CANCELLED', stage: null, labourId: null, machineId: null });
 }
 
 // ---------- references (for deleting master data) ----------

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { deviceTitle } from '@/lib/device-ids';
 import { notFound } from 'next/navigation';
 import { ChevronLeft, RotateCw } from 'lucide-react';
 import { getDb, type Db } from '@/shared/db/client';
@@ -102,7 +103,7 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ co
       </div>
 
       {(order.deviceIds.length > 0 || order.expiresOn || order.shelfLife) && (
-        <Section id="device" title={order.tracking === 'SERIAL' ? 'Serial numbers' : 'Lot number'}>
+        <Section id="device" title={deviceTitle(order)}>
           {order.deviceIds.length > 0 ? (
             <p data-testid="device-ids" className="font-mono">{order.deviceIds.join(', ')}</p>
           ) : (

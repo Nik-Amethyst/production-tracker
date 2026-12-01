@@ -13,6 +13,7 @@ import { SetupTable, type SetupColumn, type SetupRow } from './setup-table';
 const COPY = {
   MATERIAL: { title: 'Materials', noun: 'material', one: 'material', description: 'What the steps consume from stock. Each has a unit and an optional minimum level.' },
   MACHINE: { title: 'Machines', noun: 'machine', one: 'machine', description: 'Equipment the steps book time on.' },
+  PRODUCT: { title: 'Products in stock', noun: 'product', one: 'product', description: 'Products kept in stock as components of other products.' },
 } as const;
 
 /** The Materials setup page; the Machines page shows the same table as its machine types (ADR-34). */
@@ -45,6 +46,8 @@ export function ResourceTable({ kind, label, one }: { kind: ResourceView['kind']
     if (isMaterial) {
       list.push({ name: 'lowStockThreshold', label: 'Low-stock threshold', type: 'number', min: 0, step: 'any', hint: '(optional)', value: r?.lowStockThreshold === null || r === undefined ? '' : String(r.lowStockThreshold) });
       list.push({ name: 'hasExpiry', label: 'Has expiry date', type: 'checkbox', value: r?.hasExpiry ?? false, hint: '(each lot received gets one; earliest is used first)' });
+      list.push({ name: 'hasLot', label: 'Has lot number', type: 'checkbox', value: r?.hasLot ?? true, hint: '(every receipt line needs one; on with an expiry date)' });
+      list.push({ name: 'hasSerial', label: 'Has serial number', type: 'checkbox', value: r?.hasSerial ?? false, hint: '(one per unit received; a unit you count)' });
     }
     list.push({ name: 'description', label: 'Description', type: 'textarea', value: r?.description, hint: '(optional)', maxLength: 500 });
     return list;
@@ -52,7 +55,7 @@ export function ResourceTable({ kind, label, one }: { kind: ResourceView['kind']
 
   const columns: SetupColumn[] = [
     { header: 'Name' }, { header: 'Code' }, { header: 'Unit' },
-    ...(isMaterial ? [{ header: 'Low-stock threshold', align: 'right' as const }, { header: 'Expiry' }] : []),
+    ...(isMaterial ? [{ header: 'Low-stock threshold', align: 'right' as const }, { header: 'Expiry' }, { header: 'Numbers' }] : []),
     { header: 'Status' },
   ];
   const rows: SetupRow[] = items.map((r) => ({
@@ -66,6 +69,7 @@ export function ResourceTable({ kind, label, one }: { kind: ResourceView['kind']
       ...(isMaterial ? [
         r.lowStockThreshold === null ? '–' : formatQty(r.lowStockThreshold, r.unit),
         r.hasExpiry ? 'Has expiry date' : <span key="e" className="text-muted-foreground">–</span>,
+        [r.hasLot && 'Lot', r.hasSerial && 'Serial'].filter(Boolean).join(' + ') || <span key="n" className="text-muted-foreground">–</span>,
       ] : []),
       r.active ? 'Active' : <Badge key="s" variant="outline" className="text-muted-foreground">Archived</Badge>,
     ],

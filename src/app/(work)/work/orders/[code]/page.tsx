@@ -1,4 +1,5 @@
 import { ApprovalPanel } from '@/components/approval-panel';
+import { deviceText } from '@/lib/device-ids';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowUp, ChevronLeft, PanelsTopLeft } from 'lucide-react';
@@ -91,7 +92,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ code
         </p>
         {order.deviceIds.length > 0 && (
           <p data-testid="device-ids" className="text-[0.8125rem]">
-            {order.tracking === 'SERIAL' ? 'Serials' : 'Lot'} <span className="font-mono">{order.deviceIds.join(', ')}</span>
+            {deviceText(order)}
           </p>
         )}
       </header>

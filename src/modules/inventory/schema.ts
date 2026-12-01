@@ -33,10 +33,35 @@ export const resources = sqliteTable('resources', {
   lowStockThreshold: real('low_stock_threshold'),
   /** Materials only (ADR-35): each received lot carries an expiry date, and steps use the earliest first. */
   hasExpiry: integer('has_expiry', { mode: 'boolean' }).notNull().default(false),
+  /** Stock items (ADR-47): every receipt line needs a lot. */
+  hasLot: integer('has_lot', { mode: 'boolean' }).notNull().default(false),
+  /** Stock items (ADR-47): every unit received or made needs its own serial number. */
+  hasSerial: integer('has_serial', { mode: 'boolean' }).notNull().default(false),
+  /** Kind PRODUCT (ADR-47): the product this stock item is. No FK: catalog's products.id. */
+  productId: integer('product_id'),
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
   /** Optimistic lock for edits (ADR-33): an edit names the version it saw; each write bumps it. */
   version: integer('version').notNull().default(0),
 });
+
+/**
+ * One serial-numbered unit of a stock item (ADR-47): received with a serial, or made by a
+ * sub-order. `location` is where it is now: `Stock`, `<Station> - <Machine>` once a step that
+ * uses it starts, `Used in <order>` once that step completes.
+ */
+export const serialUnits = sqliteTable('serial_units', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  resourceId: integer('resource_id').notNull().references(() => resources.id),
+  serial: text('serial').notNull(),
+  lot: text('lot'),
+  location: text('location').notNull(),
+  /** The order whose step has it now (picked at Start) or used it. No FK: production's orders.id. */
+  orderId: integer('order_id'),
+  orderCode: text('order_code'),
+  /** The order that made it, for a product's unit. No FK. */
+  madeByOrderId: integer('made_by_order_id'),
+  at: text('at').notNull(),
+}, (t) => [uniqueIndex('serial_units_serial_idx').on(t.resourceId, t.serial)]);
 
 export const stockMovements = sqliteTable('stock_movements', {
   id: integer('id').primaryKey({ autoIncrement: true }),

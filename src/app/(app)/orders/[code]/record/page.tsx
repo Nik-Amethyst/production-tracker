@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { deviceTitle } from '@/lib/device-ids';
 import { periodText } from '@/shared/dates';
 import { notFound } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
@@ -53,7 +54,7 @@ export default async function DeviceHistoryRecordPage({ params }: { params: Prom
     ['Order', order.code],
     ['Product', `${order.product} · revision ${order.productRevision}`],
     ['Customer', order.customer?.name ?? '–'],
-    [order.tracking === 'SERIAL' ? 'Serial numbers' : 'Lot number', order.deviceIds.join(', ') || 'Assigned when finished'],
+    [deviceTitle(order), order.deviceIds.join(', ') || 'Assigned when finished'],
     ['Case', order.caseRef.trim() || '–'],
     ['Quantity', String(order.quantity)],
     ['Status', STATUS[order.status]],

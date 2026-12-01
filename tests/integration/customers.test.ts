@@ -102,7 +102,7 @@ describe('serial or lot on every finished device', () => {
   function trackCranial(tracking: 'SERIAL' | 'LOT') {
     const p = getProductByCode(db, 'CRANIAL')!;
     const def = productDefinition(PRODUCTS.find((x) => x.code === 'CRANIAL')!, res, st);
-    must(saveDefinition(db, { id: p.id, revision: p.revision, definition: { ...def, tracking } }, ctx));
+    must(saveDefinition(db, { id: p.id, revision: p.revision, definition: { ...def, hasSerial: tracking === 'SERIAL', hasLot: tracking === 'LOT' } }, ctx));
   }
 
   it('a serial-tracked product gets one serial per unit; numbering continues through the day', () => {
@@ -116,12 +116,12 @@ describe('serial or lot on every finished device', () => {
 
   it('a lot-tracked product gets one lot for the order', () => {
     const o = finish(must(newOrder('KNEE-GUIDE', 3)).id);
-    expect(getOrderByCode(db, o.code, now)).toMatchObject({ tracking: 'LOT', deviceIds: ['LOT-KNEE-GUIDE-261129-01'] });
+    expect(getOrderByCode(db, o.code, now)).toMatchObject({ hasLot: true, hasSerial: false, deviceIds: ['LOT-KNEE-GUIDE-261129-01'] });
     expect(eventsOfType(db, o.id, 'FINISHED')[0].payload).toMatchObject({ lot: 'LOT-KNEE-GUIDE-261129-01' });
   });
 
   it('the order keeps the tracking it was created with', () => {
-    expect(getProductByCode(db, 'CRANIAL')!.tracking).toBe('SERIAL');
+    expect(getProductByCode(db, 'CRANIAL')!).toMatchObject({ hasSerial: true, hasLot: false });
     const { id } = must(newOrder('CRANIAL', 2));
     trackCranial('LOT');
     expect(getOrderByCode(db, finish(id).code, now)!.deviceIds).toEqual(['SN-CRANIAL-261129-01', 'SN-CRANIAL-261129-02']);

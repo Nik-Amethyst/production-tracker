@@ -3,11 +3,11 @@ import { checkCanConsume, checkCanReserve, type ResourceView } from '@/modules/i
 
 const powder: ResourceView = {
   id: 1, code: 'TI64', name: 'Ti-6Al-4V powder', kind: 'MATERIAL', unit: 'kg', uomId: 1, description: '', active: true,
-  onHand: 5, reserved: 3.9, held: 0, expired: 0, hasExpiry: false, available: 1.1, lowStockThreshold: null, isLow: false,
+  onHand: 5, reserved: 3.9, held: 0, expired: 0, hasExpiry: false, hasLot: false, hasSerial: false, productId: null, available: 1.1, lowStockThreshold: null, isLow: false,
 };
 const cnc: ResourceView = {
   id: 2, code: 'CNC', name: 'CNC machine', kind: 'MACHINE', unit: 'h', uomId: 2, description: '', active: true,
-  onHand: 0, reserved: 0, held: 0, expired: 0, hasExpiry: false, available: 0, lowStockThreshold: null, isLow: false,
+  onHand: 0, reserved: 0, held: 0, expired: 0, hasExpiry: false, hasLot: false, hasSerial: false, productId: null, available: 0, lowStockThreshold: null, isLow: false,
 };
 const res = [powder, cnc];
 

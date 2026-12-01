@@ -14,7 +14,7 @@ import { eq } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
   appMeta, orderEvents, orderOperationLines, orderOperations, orders, purchaseReceipts, receiptLines, resources,
-  stockMovements, uomConversions, uoms, lotHolds, labourers, labourRoles, labourRoleStations, machines, lotExpiries, deviceIds, customers, customerOrders,
+  stockMovements, uomConversions, uoms, lotHolds, labourers, labourRoles, labourRoleStations, machines, lotExpiries, deviceIds, customers, customerOrders, serialUnits,
 } from '@/shared/db/schema';
 import {
   bomLines, products, sopOperationResources, sopOperations, stations as stationsTable,
@@ -68,7 +68,7 @@ export function insertDefinitions(db: Db): Defs {
     for (const r of RESOURCES) {
       res[r.code] = db.insert(resources).values({
         code: r.code, name: r.name, kind: r.kind, uomId: uom[r.unit], lowStockThreshold: r.lowStockThreshold,
-        hasExpiry: r.hasExpiry ?? false,
+        hasExpiry: r.hasExpiry ?? false, hasLot: r.kind === 'MATERIAL',
       }).returning({ id: resources.id }).get().id;
     }
     for (const c of CONVERSIONS) {
@@ -191,6 +191,7 @@ function plan(start: number, now: Date): Planned[] {
 function wipe(db: Db): void {
   db.delete(orderEvents).run();
   db.delete(stockMovements).run();
+  db.delete(serialUnits).run();
   db.delete(lotHolds).run();
   db.delete(lotExpiries).run();
   db.delete(receiptLines).run();

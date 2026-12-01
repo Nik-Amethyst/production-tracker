@@ -7,7 +7,7 @@ import { checkVersion, versionField } from '@/shared/versioned';
 import { codeSchema, nameSchema } from '@/shared/codes';
 import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT } from '@/shared/limits';
 import type { Db, Tx } from '@/shared/db/client';
-import { getResourcesByIds } from '@/modules/inventory';
+import { deleteProductItem, getResourcesByIds, productItemId, upsertProductItem } from '@/modules/inventory';
 import { assignMachines, type BusyOn } from './machines';
 import type { PeriodUnit } from '@/shared/dates';
 
@@ -157,10 +157,11 @@ export function createProduct(
     if (tx.select().from(products).where(eq(products.code, v.code)).get()) {
       return err('INVALID_INPUT', `Code ${v.code} is already used`, 'code');
     }
-    return ok({
-      id: tx.insert(products).values({ ...v, revision: 0, updatedAt: ctx.now.toISOString() })
-        .returning({ id: products.id }).get().id,
-    });
+    const p = tx.insert(products).values({ ...v, revision: 0, updatedAt: ctx.now.toISOString() }).returning().get();
+    // Its stock item (ADR-47), so other products can use it as a component.
+    const item = upsertProductItem(tx, { productId: p.id, code: p.code, name: p.name, hasLot: p.hasLot, hasSerial: p.hasSerial, active: p.active });
+    if (!item.ok) return item;
+    return ok({ id: p.id });
   });
 }
 
@@ -176,15 +177,20 @@ export function updateProduct(
     const fresh = checkVersion(p.name, p.version, version);
     if (!fresh.ok) return fresh;
     tx.update(products).set({ ...v, version: p.version + 1, updatedAt: (ctx?.now ?? new Date()).toISOString() }).where(eq(products.id, id)).run();
+    const item = upsertProductItem(tx, { productId: p.id, code: p.code, name: v.name, hasLot: p.hasLot, hasSerial: p.hasSerial, active: p.active });
+    if (!item.ok) return item;
     return ok(undefined);
   });
 }
 
 export function setProductActive(db: Db, input: { id: number; active: boolean }, ctx?: Ctx): Result<void> {
   return runCommand(db, (tx) => {
-    if (!tx.select().from(products).where(eq(products.id, input.id)).get()) return err('NOT_FOUND', `Product ${input.id} not found`);
+    const p = tx.select().from(products).where(eq(products.id, input.id)).get();
+    if (!p) return err('NOT_FOUND', `Product ${input.id} not found`);
     tx.update(products).set({ active: input.active, updatedAt: (ctx?.now ?? new Date()).toISOString() })
       .where(eq(products.id, input.id)).run();
+    const item = upsertProductItem(tx, { productId: p.id, code: p.code, name: p.name, hasLot: p.hasLot, hasSerial: p.hasSerial, active: input.active });
+    if (!item.ok) return item;
     return ok(undefined);
   });
 }
@@ -197,11 +203,15 @@ export function deleteProduct(
     const p = tx.select().from(products).where(eq(products.id, input.id)).get();
     if (!p) return err('NOT_FOUND', `Product ${input.id} not found`);
     if (isReferencedElsewhere(p.id)) return inUse(p.name);
+    // Another product's BOM uses it as a component (ADR-47).
+    const item = productItemId(tx, p.id);
+    if (item !== null && tx.select({ id: bomLines.id }).from(bomLines).where(eq(bomLines.resourceId, item)).get()) return inUse(p.name);
     const opIds = tx.select({ id: sopOperations.id }).from(sopOperations).where(eq(sopOperations.productId, p.id)).all().map((o) => o.id);
     if (opIds.length) tx.delete(sopOperationResources).where(inArray(sopOperationResources.operationId, opIds)).run();
     tx.delete(sopOperations).where(eq(sopOperations.productId, p.id)).run();
     tx.delete(bomLines).where(eq(bomLines.productId, p.id)).run();
     tx.delete(products).where(eq(products.id, p.id)).run();
+    deleteProductItem(tx, p.id);
     return ok(undefined);
   });
 }
@@ -216,10 +226,11 @@ export type ProductDefinition = {
   bom: { resourceId: number; quantityPerUnit: number; operationSeq: number }[];
   /** ADR-35: how long a finished device lasts; null or omitted = no expiry date. */
   shelfLife?: ShelfLife | null;
-  /** ADR-36: a serial number per unit or one lot number per order; omitted = LOT. */
-  tracking?: Tracking;
+  /** ADR-36, ADR-47: one lot number per finished order; omitted = yes. */
+  hasLot?: boolean;
+  /** ADR-36, ADR-47: a serial number per finished unit; omitted = no. */
+  hasSerial?: boolean;
 };
-export type Tracking = 'SERIAL' | 'LOT';
 export type ShelfLife = { amount: number; unit: PeriodUnit };
 
 const qty = z.number('Quantity must be a number').positive('Quantity must be greater than 0')
@@ -240,14 +251,15 @@ const definitionSchema = z.object({
       .min(1, 'Shelf life must be from 1 to 1000').max(1000, 'Shelf life must be from 1 to 1000'),
     unit: z.enum(['DAY', 'MONTH', 'YEAR'], 'Choose days, months or years'),
   }).nullish(),
-  tracking: z.enum(['SERIAL', 'LOT'], 'Choose serial number or lot number').default('LOT'),
+  hasLot: z.boolean('Has lot must be yes or no').default(true),
+  hasSerial: z.boolean('Has serial must be yes or no').default(false),
 });
 const saveSchema = z.object({ id: z.number().int(), revision: z.number().int(), definition: definitionSchema });
 
 const bad = (message: string, field: string) => err('INVALID_INPUT', message, field);
 
 /** The §4.2 rules, against the current stations and resources. */
-function checkDefinition(tx: Tx, def: ProductDefinition): Result<void> {
+function checkDefinition(tx: Tx, def: ProductDefinition, productId: number): Result<void> {
   const ops = def.operations;
   if (ops.length === 0) return bad('Add at least one operation', 'operations');
   const seqs = ops.map((o) => o.sequence).sort((a, b) => a - b);
@@ -274,20 +286,36 @@ function checkDefinition(tx: Tx, def: ProductDefinition): Result<void> {
       seen.add(l.resourceId);
     }
   }
-  // Every product consumes material: a route with no BOM would never touch stock.
+  // Every product consumes material or components: a route with no BOM would never touch stock.
   if (def.bom.length === 0) return bad('Add at least one material to the BOM', 'bom');
   const seenBom = new Set<string>();
   for (const b of def.bom) {
     const r = views.get(b.resourceId);
     if (!r) return bad('Choose a material for every BOM line', 'bom');
-    if (r.kind !== 'MATERIAL') return bad(`${r.name} is not a material — only materials go in the BOM`, 'bom');
+    if (r.kind !== 'MATERIAL' && r.kind !== 'PRODUCT') return bad(`${r.name} is not a material — only materials and products go in the BOM`, 'bom');
     if (!r.active) return bad(`${r.name} is archived`, 'bom');
+    // Components and serial-numbered materials are counted in whole units (ADR-47).
+    if ((r.kind === 'PRODUCT' || r.hasSerial) && !Number.isInteger(b.quantityPerUnit)) {
+      return bad(`${r.name} is counted in whole units — use a whole number`, 'bom');
+    }
+    if (r.kind === 'PRODUCT' && r.productId !== null && madeOf(tx, r.productId).has(productId)) {
+      return bad(r.productId === productId ? 'A product cannot be a component of itself' : `${r.name} is made with this product — that would be a loop`, 'bom');
+    }
     if (!seqs.includes(b.operationSeq)) return bad(`Choose an operation for ${r.name}`, 'bom');
     const key = `${b.resourceId}:${b.operationSeq}`;
     if (seenBom.has(key)) return bad(`${r.name} appears twice for operation ${b.operationSeq}`, 'bom');
     seenBom.add(key);
   }
   return ok(undefined);
+}
+
+/** The product and every product it is made of, all the way down (ADR-47). */
+function madeOf(tx: Tx, productId: number, seen = new Set<number>()): Set<number> {
+  if (seen.has(productId)) return seen;
+  seen.add(productId);
+  const ids = tx.select({ id: bomLines.resourceId }).from(bomLines).where(eq(bomLines.productId, productId)).all().map((b) => b.id);
+  for (const r of getResourcesByIds(tx, ids)) if (r.kind === 'PRODUCT' && r.productId !== null) madeOf(tx, r.productId, seen);
+  return seen;
 }
 
 /** Replace the SOP and BOM in one transaction, guarded by the product's revision. */
@@ -301,7 +329,7 @@ export function saveDefinition(
     const p = tx.select().from(products).where(eq(products.id, id)).get();
     if (!p) return err('NOT_FOUND', `Product ${id} not found`);
     if (p.revision !== revision) return err('STALE_VERSION', STALE_PRODUCT);
-    const valid = checkDefinition(tx, definition);
+    const valid = checkDefinition(tx, definition, id);
     if (!valid.ok) return valid;
 
     const oldOps = tx.select({ id: sopOperations.id }).from(sopOperations).where(eq(sopOperations.productId, id)).all().map((o) => o.id);
@@ -323,10 +351,12 @@ export function saveDefinition(
     const res = tx.update(products).set({
       revision: next, updatedAt: ctx.now.toISOString(),
       shelfLifeAmount: definition.shelfLife?.amount ?? null, shelfLifeUnit: definition.shelfLife?.unit ?? null,
-      tracking: definition.tracking,
+      hasLot: definition.hasLot, hasSerial: definition.hasSerial,
     })
       .where(and(eq(products.id, id), eq(products.revision, revision))).run();
     if (res.changes === 0) return err('STALE_VERSION', STALE_PRODUCT);
+    const item = upsertProductItem(tx, { productId: p.id, code: p.code, name: p.name, hasLot: definition.hasLot, hasSerial: definition.hasSerial, active: p.active });
+    if (!item.ok) return item;
     return ok({ revision: next });
   });
 }

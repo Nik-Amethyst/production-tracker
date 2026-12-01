@@ -127,6 +127,20 @@
       "when": 1796064860499,
       "tag": "0017_known_devices",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796138095005,
+      "tag": "0018_material_transfer",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796138112226,
+      "tag": "0019_drop_tracking",
+      "breakpoints": true
     }
   ]
 }

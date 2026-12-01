@@ -1,4 +1,4 @@
-export type { Ctx, ProductDefinition, CapacityMode, StationOpts, ShelfLife, Tracking } from './service';
+export type { Ctx, ProductDefinition, CapacityMode, StationOpts, ShelfLife } from './service';
 export { CAPACITY_MODES } from './service';
 export type { MachineView, BusyOn } from './machines';
 export { listMachines, getMachine, countMachinesAt, createMachine, updateMachine, setMachineActive, deleteMachine } from './machines';
