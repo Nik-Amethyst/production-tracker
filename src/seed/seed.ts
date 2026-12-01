@@ -27,12 +27,12 @@ import { createLabourer, createRole } from '@/modules/workforce';
 import { createCustomer, listCustomers } from '@/modules/customers';
 import { ensureDemoCustomer, ensureDemoUsers, resetCustomerAccounts } from '@/modules/identity';
 import {
-  approveStep, cancelOrder, completeStep, createOrder, failInspection, getLabourOptions, getMachineOptions, getOrderRoute, startStep, type Ctx,
+  approveStep, cancelOrder, completeStep, createCustomerOrder, createOrder, failInspection, getLabourOptions, getMachineOptions, getOrderRoute,
+  shipCustomerOrder, startStep, type Ctx,
 } from '@/modules/production';
-import {
-  ACTORS, CONVERSIONS, CUSTOMERS, LABOUR, MACHINES, OPENING_LOTS, ORDERS, PRODUCTS, ROLES, RECEIPTS, RESOURCES, STATIONS, UOMS, actualPerUnit,
-  productDefinition, productLines, type SeedOrder, type SeedProduct, type SeedReceipt, type StationCode,
-} from './data';
+import { productDefinition, productLines, type SeedOrder, type SeedProduct, type SeedReceipt } from './data';
+import { CLASSIC, DATASETS, type SeedDataset } from './datasets';
+import { DEFAULT_DATASET, isDatasetKey, type DatasetKey } from './dataset-options';
 
 const HOUR = 3_600_000;
 const HISTORY_DAYS = 12;
@@ -52,7 +52,7 @@ function localYmd(now: Date, plusDays: number): string {
 // ---------- definitions ----------
 
 type Defs = {
-  res: Record<string, number>; uom: Record<string, number>; step: Record<StationCode, number>;
+  res: Record<string, number>; uom: Record<string, number>; step: Record<string, number>;
   product: Record<string, number>; customer: Record<string, number>;
 };
 
@@ -61,51 +61,51 @@ type Defs = {
  * catalog commands. No stock — that goes through receipts. Runs as one transaction on `db`; inside
  * seedDemo it nests in the outer seed transaction as a savepoint.
  */
-export function insertDefinitions(db: Db): Defs {
+export function insertDefinitions(db: Db, d: SeedDataset = CLASSIC): Defs {
   return db.transaction(() => {
     const uom: Record<string, number> = {};
-    for (const u of UOMS) uom[u.code] = db.insert(uoms).values(u).returning({ id: uoms.id }).get().id;
+    for (const u of d.uoms) uom[u.code] = db.insert(uoms).values(u).returning({ id: uoms.id }).get().id;
     const res: Record<string, number> = {};
-    for (const r of RESOURCES) {
+    for (const r of d.resources) {
       res[r.code] = db.insert(resources).values({
         code: r.code, name: r.name, kind: r.kind, uomId: uom[r.unit], lowStockThreshold: r.lowStockThreshold,
         hasExpiry: r.hasExpiry ?? false, hasLot: r.kind === 'MATERIAL',
       }).returning({ id: resources.id }).get().id;
     }
-    for (const c of CONVERSIONS) {
+    for (const c of d.conversions) {
       db.insert(uomConversions).values({
         fromUomId: uom[c.from], toUomId: uom[c.to], factor: c.factor,
         resourceId: c.resource ? res[c.resource] : null,
       }).run();
     }
-    const step = {} as Record<StationCode, number>;
+    const step: Record<string, number> = {};
     const ctx = { actor: null, now: new Date() };
-    // Stations in board order: SLS sits right after PRINT.
-    STATIONS.forEach((s, i) => {
+    // Stations in board order (classic: SLS sits right after PRINT).
+    d.stations.forEach((s, i) => {
       step[s.code] = must(createStation(db, {
         code: s.code, name: s.name, capacityMode: s.capacityMode ?? 'MACHINES', capacity: s.capacity,
         isInspection: s.isInspection, needsApproval: s.needsApproval ?? false, description: s.description, sortOrder: i + 1,
       }, ctx), `station ${s.code}`).id;
     });
     const product: Record<string, number> = {};
-    for (const p of PRODUCTS) {
+    for (const p of d.products) {
       const id = must(createProduct(db, { code: p.code, name: p.name, description: p.description }, ctx), `product ${p.code}`).id;
-      must(saveDefinition(db, { id, revision: 0, definition: productDefinition(p, res, step) }, ctx), `definition ${p.code}`);
+      must(saveDefinition(db, { id, revision: 0, definition: productDefinition(p, res, step, d) }, ctx), `definition ${p.code}`);
       product[p.code] = id;
       // Its stock item, so later products can use it as a component (ADR-47).
       res[p.code] = productItemId(db, id)!;
     }
     // Labour roles, the stations they work at, and the people (ADR-32), through the workforce commands.
     const role: Record<string, number> = {};
-    for (const r of ROLES) {
+    for (const r of d.roles) {
       role[r.code] = must(createRole(db, {
         code: r.code, name: r.name, description: r.description, stationIds: r.stations.map((c) => step[c]),
       }), `role ${r.code}`).id;
     }
-    for (const p of LABOUR) must(createLabourer(db, { name: p.name, roleId: role[p.role] }), `labour ${p.name}`);
+    for (const p of d.labour) must(createLabourer(db, { name: p.name, roleId: role[p.role] }), `labour ${p.name}`);
     const customer: Record<string, number> = {};
-    for (const c of CUSTOMERS) customer[c.code] = must(createCustomer(db, c), `customer ${c.code}`).id;
-    for (const m of MACHINES) {
+    for (const c of d.customers) customer[c.code] = must(createCustomer(db, c), `customer ${c.code}`).id;
+    for (const m of d.machines) {
       must(createMachine(db, {
         code: m.code, name: m.name, typeId: res[m.type], stationId: m.station ? step[m.station] : null,
       }), `machine ${m.code}`);
@@ -134,21 +134,22 @@ function postById(db: Db, id: number, ctx: Ctx, what: string): void {
 type Action =
   | { type: 'create' }
   | { type: 'start' }
-  | { type: 'complete'; step: StationCode }
-  | { type: 'fail'; at: StationCode; to: StationCode; reason: string }
+  | { type: 'complete'; step: string }
+  | { type: 'fail'; at: string; to: string; reason: string }
   | { type: 'cancel'; reason: string }
-  | { type: 'approve' };
+  | { type: 'approve' }
+  /** Ship the order's customer order (ADR-50). */
+  | { type: 'ship'; reference: string };
 
-const productOf = (o: SeedOrder): SeedProduct => PRODUCTS.find((p) => p.code === o.product)!;
-const stationOf = (code: StationCode) => STATIONS.find((s) => s.code === code)!;
+const productOf = (d: SeedDataset, o: SeedOrder<string>): SeedProduct<string> => d.products.find((p) => p.code === o.product)!;
 
 type Planned = { at: number; orderIndex: number; seq: number; action: Action };
 
 /** The ordered list of commands for one order along its product's route, each with a delay (h). */
-function script(o: SeedOrder, orderIndex: number): { delayH: number; action: Action }[] {
+function script(d: SeedDataset, o: SeedOrder<string>, orderIndex: number): { delayH: number; action: Action }[] {
   const out: { delayH: number; action: Action }[] = [{ delayH: 0, action: { type: 'create' } }];
   const wait = () => 2 + ((orderIndex + out.length) % 3);
-  const route = productOf(o).route.map(stationOf);
+  const route = productOf(d, o).route.map((code) => d.stations.find((s) => s.code === code)!);
   let reworked = false;
   for (let i = 0; i < route.length; i++) {
     const s = route[i];
@@ -176,16 +177,26 @@ function script(o: SeedOrder, orderIndex: number): { delayH: number; action: Act
   return out;
 }
 
-function plan(start: number, now: Date): Planned[] {
+function plan(d: SeedDataset, start: number, now: Date): Planned[] {
   const all: Planned[] = [];
-  ORDERS.forEach((o, orderIndex) => {
+  const lastAt: number[] = [];
+  d.orders.forEach((o, orderIndex) => {
     let at = start + o.createdAtHour * HOUR;
-    script(o, orderIndex).forEach(({ delayH, action }, seq) => {
+    script(d, o, orderIndex).forEach(({ delayH, action }, seq) => {
       at += delayH * HOUR;
       if (at > now.getTime()) throw new Error(`Seed plan for order ${orderIndex + 1} runs past now`);
       all.push({ at, orderIndex, seq, action });
     });
+    lastAt[orderIndex] = at;
   });
+  // A customer order ships some hours after its last item finished (ADR-50).
+  for (const s of d.shipments) {
+    const items = d.orders.flatMap((o, i) => (o.customerOrder === s.customerOrder ? [i] : []));
+    if (items.length === 0) throw new Error(`Seed shipment for unknown customer order ${s.customerOrder}`);
+    const at = Math.max(...items.map((i) => lastAt[i])) + s.afterHours * HOUR;
+    if (at > now.getTime()) throw new Error(`Seed shipment of ${s.customerOrder} runs past now`);
+    all.push({ at, orderIndex: items[0], seq: Number.MAX_SAFE_INTEGER, action: { type: 'ship', reference: s.reference } });
+  }
   return all.sort((a, b) => a.at - b.at || a.orderIndex - b.orderIndex || a.seq - b.seq);
 }
 
@@ -223,30 +234,31 @@ function wipe(db: Db): void {
 }
 
 /**
- * Wipe all module tables + app_meta, then seed definitions, stock and 12 days of order history —
- * all in one transaction, so a failure anywhere leaves the previous data (and seeded_at) intact.
- * The commands' own transactions nest inside it as savepoints (better-sqlite3), so a refused
- * command still rolls back only itself.
+ * Wipe all module tables + app_meta, then seed definitions, stock and 12 days of order history from
+ * the chosen data set (ADR-51; default classic) — all in one transaction, so a failure anywhere
+ * leaves the previous data (and seeded_at) intact. The commands' own transactions nest inside it as
+ * savepoints (better-sqlite3), so a refused command still rolls back only itself.
  */
-export function seedDemo(db: Db, now: Date): void {
-  db.transaction(() => seedInTransaction(db, now), { behavior: 'immediate' });
+export function seedDemo(db: Db, now: Date, dataset: DatasetKey = DEFAULT_DATASET): void {
+  if (!isDatasetKey(dataset)) throw new Error(`Unknown demo data set: ${String(dataset)}`);
+  db.transaction(() => seedInTransaction(db, now, DATASETS[dataset].data), { behavior: 'immediate' });
 }
 
-function seedInTransaction(db: Db, now: Date): void {
+function seedInTransaction(db: Db, now: Date, d: SeedDataset): void {
   wipe(db);
-  const defs = insertDefinitions(db);
+  const defs = insertDefinitions(db, d);
   // Every customer was just replaced, so customer accounts are too: only the demo one comes back (ADR-38).
-  resetCustomerAccounts(db, defs.customer[DEMO_CUSTOMER_OF], now);
-  const MACHINE_TYPES = new Set(RESOURCES.filter((r) => r.kind === 'MACHINE').map((r) => defs.res[r.code]));
+  resetCustomerAccounts(db, defs.customer[d.demoCustomer], now);
+  const MACHINE_TYPES = new Set(d.resources.filter((r) => r.kind === 'MACHINE').map((r) => defs.res[r.code]));
   const start = now.getTime() - HISTORY_DAYS * HOUR * 24;
 
   // PR-0001: the opening stock, one posted receipt with a lot per material.
   const opening = new Date(start);
   const openingId = must(createReceipt(db, {
     supplier: 'Initial stock count', supplierRef: '', receivedDate: localYmd(opening, 0), note: 'Opening stock',
-    lines: OPENING_LOTS.map((l) => {
+    lines: d.openingLots.map((l) => {
       // A component (ADR-47) is counted in pieces.
-      const r = RESOURCES.find((x) => x.code === l.resource) ?? { code: l.resource, unit: 'pcs' };
+      const r = d.resources.find((x) => x.code === l.resource) ?? { code: l.resource, unit: 'pcs' };
       return {
         resourceId: defs.res[r.code], quantity: l.quantity, uomId: defs.uom[r.unit], lot: l.lot,
         expiresOn: l.expiresInDays === undefined ? null : localYmd(now, l.expiresInDays),
@@ -256,7 +268,7 @@ function seedInTransaction(db: Db, now: Date): void {
   postById(db, openingId, { actor: 'Somchai', now: opening }, 'post PR-0001');
 
   // Later posted receipts are applied in time order, between the order commands.
-  const later = RECEIPTS.filter((r) => r.daysAgo !== null)
+  const later = d.receipts.filter((r) => r.daysAgo !== null)
     .map((r) => ({ r, at: new Date(now.getTime() - r.daysAgo! * 24 * HOUR) }))
     .sort((x, y) => x.at.getTime() - y.at.getTime());
   const receiveDue = (until: number) => {
@@ -272,25 +284,40 @@ function seedInTransaction(db: Db, now: Date): void {
   const version = (orderIndex: number) =>
     db.select({ v: orders.version }).from(orders).where(eq(orders.id, ids[orderIndex])).get()!.v;
 
-  for (const p of plan(start, now)) {
+  // An order's customer: its own, else the customers in turn.
+  const customerOf = (i: number) => d.orders[i].customer ?? d.customers[i % d.customers.length].code;
+  for (const p of plan(d, start, now)) {
     receiveDue(p.at);
-    const o = ORDERS[p.orderIndex];
-    const ctx: Ctx = { actor: ACTORS[(p.orderIndex + p.seq) % ACTORS.length], now: new Date(p.at) };
+    const o = d.orders[p.orderIndex];
+    const ctx: Ctx = { actor: d.actors[(p.orderIndex + p.seq) % d.actors.length], now: new Date(p.at) };
     const what = `order ${p.orderIndex + 1} ${p.action.type}`;
     const a = p.action;
     // The plan comes from the product's definition, which is exactly what the order copied.
-    const actuals = (code: StationCode) => productLines(productOf(o), code).map(([res, qpu]) => ({
-      resourceId: defs.res[res], quantity: actualPerUnit(p.orderIndex, code, res, qpu) * o.quantity,
+    const actuals = (code: string) => productLines(productOf(d, o), code, d.stations).map(([res, qpu]) => ({
+      resourceId: defs.res[res], quantity: d.actualPerUnit(p.orderIndex, code, res, qpu) * o.quantity,
     }));
     switch (a.type) {
-      case 'create':
+      case 'create': {
+        if (o.customerOrder !== undefined) {
+          // One customer order (ADR-49) for all its items, created with the first; the others skip.
+          if (ids[p.orderIndex] !== undefined) break;
+          const group = d.orders.flatMap((x, i) => (x.customerOrder === o.customerOrder ? [i] : []));
+          const made = must(createCustomerOrder(db, {
+            customerId: defs.customer[customerOf(p.orderIndex)], caseRef: o.caseRef, dueDate: localYmd(now, o.dueInDays),
+            priority: o.priority, acceptShortage: true,
+            items: group.map((i) => ({ productId: defs.product[d.orders[i].product], quantity: d.orders[i].quantity })),
+          }, ctx), what);
+          group.forEach((i, k) => { ids[i] = made.orders[k].id; });
+          break;
+        }
         ids[p.orderIndex] = must(createOrder(db, {
-          productId: defs.product[o.product], customerId: defs.customer[CUSTOMERS[p.orderIndex % CUSTOMERS.length].code], caseRef: o.caseRef, quantity: o.quantity, priority: o.priority,
+          productId: defs.product[o.product], customerId: defs.customer[customerOf(p.orderIndex)], caseRef: o.caseRef, quantity: o.quantity, priority: o.priority,
           dueDate: localYmd(now, o.dueInDays),
           // History replays what people did: an order created while short was accepted then.
           acceptShortage: true,
         }, ctx), what).id;
         break;
+      }
       case 'start': {
         // The first free person who may work at the order's current station, like the dialog's default.
         const cur = db.select({ s: orders.currentStepId, op: orders.currentOperationId }).from(orders)
@@ -325,8 +352,14 @@ function seedInTransaction(db: Db, now: Date): void {
         break;
       case 'approve':
         must(approveStep(db, { orderId: ids[p.orderIndex], version: version(p.orderIndex) },
-          { ...ctx, actor: CUSTOMERS[p.orderIndex % CUSTOMERS.length].contactName }), what);
+          { ...ctx, actor: d.customers.find((c) => c.code === customerOf(p.orderIndex))!.contactName }), what);
         break;
+      case 'ship': {
+        const co = db.select({ code: customerOrders.code }).from(customerOrders)
+          .innerJoin(orders, eq(orders.customerOrderId, customerOrders.id)).where(eq(orders.id, ids[p.orderIndex])).get()!;
+        must(shipCustomerOrder(db, { code: co.code, reference: a.reference }, ctx), what);
+        break;
+      }
       case 'cancel':
         must(cancelOrder(db, { orderId: ids[p.orderIndex], version: version(p.orderIndex), reason: a.reason }, ctx), what);
         break;
@@ -335,7 +368,7 @@ function seedInTransaction(db: Db, now: Date): void {
 
   receiveDue(now.getTime());
   // Drafts are created last, left for the user to post.
-  for (const r of RECEIPTS.filter((x) => x.daysAgo === null)) {
+  for (const r of d.receipts.filter((x) => x.daysAgo === null)) {
     must(createReceipt(db, receiptInput(r, defs, now, now), { actor: null, now }), 'draft receipt');
   }
 
@@ -351,17 +384,19 @@ export function getSeededAt(db: Db): string | null {
   return db.select().from(appMeta).where(eq(appMeta.key, SEEDED_AT)).get()?.value ?? null;
 }
 
-/** Run migrations, then seed when mode is 'always' or the database was never (fully) seeded. */
-export function bootstrap(db: Db, mode: 'if-empty' | 'always', now: Date): void {
+/**
+ * Run migrations, then seed `dataset` (ADR-51) when mode is 'always' or the database was never
+ * (fully) seeded.
+ */
+export function bootstrap(db: Db, mode: 'if-empty' | 'always', now: Date, dataset: DatasetKey = DEFAULT_DATASET): void {
   runMigrations(db);
-  if (mode === 'always' || isEmpty(db)) seedDemo(db, now);
+  if (mode === 'always' || isEmpty(db)) seedDemo(db, now, dataset);
   // Users are not demo data: Reset demo keeps them, so it signs nobody out (ADR-30). A start with
   // SEED_MODE=always is a full reset, so it puts the demo accounts back too.
   ensureDemoUsers(db, now, mode === 'always');
-  // The demo customer account (ADR-38), linked to its seeded customer when that exists.
-  const lsmc = listCustomers(db, { includeArchived: true }).find((c) => c.code === DEMO_CUSTOMER_OF);
-  if (lsmc) ensureDemoCustomer(db, lsmc.id, now);
+  // The demo customer account (ADR-38), linked to its seeded customer when that exists: the demo
+  // customer of whichever data set is in the database.
+  const all = listCustomers(db, { includeArchived: true });
+  const demo = Object.values(DATASETS).map((x) => all.find((c) => c.code === x.data.demoCustomer)).find((c) => c !== undefined);
+  if (demo) ensureDemoCustomer(db, demo.id, now);
 }
-
-/** The seeded customer the demo customer account belongs to. */
-const DEMO_CUSTOMER_OF = 'LSMC';

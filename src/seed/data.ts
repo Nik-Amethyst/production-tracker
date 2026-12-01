@@ -51,7 +51,7 @@ export const RESOURCES: readonly SeedResource[] = [
 ];
 
 /** Labour roles and the stations each may work at (ADR-32). Several roles can share a station. */
-export type SeedRole = { code: string; name: string; description: string; stations: readonly StationCode[] };
+export type SeedRole<S extends string = StationCode> = { code: string; name: string; description: string; stations: readonly S[] };
 
 export const ROLES: readonly SeedRole[] = [
   { code: 'ENG', name: 'Design engineer', description: 'Reviews designs against the CT data.', stations: ['DESIGN'] },
@@ -67,7 +67,9 @@ export const ROLES: readonly SeedRole[] = [
  * The physical machines (ADR-34): ID, name, type (a MACHINE resource code) and station. Each
  * MACHINES station has as many as its capacity; CNC-03 is a spare that stands at no station.
  */
-export const MACHINES: readonly { code: string; name: string; type: string; station: StationCode | null }[] = [
+export type SeedMachine<S extends string = StationCode> = { code: string; name: string; type: string; station: S | null };
+
+export const MACHINES: readonly SeedMachine[] = [
   { code: 'SLM-01', name: 'Metal printer A', type: 'SLM', station: 'PRINT' },
   { code: 'SLM-02', name: 'Metal printer B', type: 'SLM', station: 'PRINT' },
   { code: 'SLS-01', name: 'Polymer printer', type: 'SLS', station: 'SLS' },
@@ -97,7 +99,9 @@ export const LABOUR: readonly { name: string; role: string }[] = [
  * `expiresInDays` is from now (ADR-35): TI64-2611-B expires before TI64-2611-A, so steps use it
  * first (FEFO); PK-2610-X expired 3 days ago, so what is left of it is blocked; PA12 runs out soon.
  */
-export const OPENING_LOTS: readonly { resource: string; lot: string; quantity: number; expiresInDays?: number }[] = [
+export type SeedLot = { resource: string; lot: string; quantity: number; expiresInDays?: number };
+
+export const OPENING_LOTS: readonly SeedLot[] = [
   { resource: 'TI64', lot: 'TI64-2611-A', quantity: 25, expiresInDays: 400 },
   { resource: 'TI64', lot: 'TI64-2611-B', quantity: 5, expiresInDays: 60 },
   { resource: 'ARGON', lot: 'AR-2611-A', quantity: 30 },
@@ -191,11 +195,14 @@ export const SLS_STATION = {
 } as const;
 export type StationCode = StepCode | 'SLS';
 
-export type SeedProduct = {
+/** A station of any data set: a step definition with its own code. */
+export type SeedStation<S extends string = StationCode> = Omit<SeedStep, 'code'> & { code: S };
+
+export type SeedProduct<S extends string = StationCode> = {
   code: string; name: string; description: string;
-  route: readonly StationCode[];
+  route: readonly S[];
   /** Per-unit overrides of a station recipe (material or machine), by station then resource. */
-  recipe?: Partial<Record<StationCode, readonly (readonly [string, number])[]>>;
+  recipe?: Partial<Record<S, readonly (readonly [string, number])[]>>;
   /** ADR-35: a finished device expires this long after it finished. */
   shelfLife?: { amount: number; unit: 'DAY' | 'MONTH' | 'YEAR' };
   /** ADR-36, ADR-47: patient-specific implants carry a serial per unit; default a lot per order. */
@@ -241,21 +248,27 @@ export const PRODUCTS: readonly SeedProduct[] = [
 ];
 
 /** All 8 stations in board order (SLS right after PRINT). */
-export const STATIONS: readonly (Omit<SeedStep, 'code'> & { code: StationCode })[] = [
+export const STATIONS: readonly SeedStation[] = [
   ...STEPS.slice(0, 2), SLS_STATION, ...STEPS.slice(2),
 ];
 
 /** A product's per-unit lines at one station on its route: the override, else the station's recipe. */
-export function productLines(p: SeedProduct, code: StationCode): readonly (readonly [string, number])[] {
-  return p.recipe?.[code] ?? STATIONS.find((s) => s.code === code)!.recipe;
+export function productLines<S extends string>(
+  p: SeedProduct<S>, code: S, stations: readonly SeedStation<S>[] = STATIONS as unknown as readonly SeedStation<S>[],
+): readonly (readonly [string, number])[] {
+  return p.recipe?.[code] ?? stations.find((s) => s.code === code)!.recipe;
 }
+
+/** The parts of a data set a product definition is read against (default: the classic data). */
+export type DefinitionContext = { resources: readonly SeedResource[]; stations: readonly SeedStation<string>[] };
 
 /**
  * The SOP + BOM that `saveDefinition` takes for a seed product: machine lines on the
  * operation, materials in the BOM attached to that operation; instructions from the station.
  */
-export function productDefinition(
-  p: SeedProduct, res: Record<string, number>, station: Record<string, number>,
+export function productDefinition<S extends string>(
+  p: SeedProduct<S>, res: Record<string, number>, station: Record<string, number>,
+  d: DefinitionContext = { resources: RESOURCES, stations: STATIONS },
 ): {
   operations: { sequence: number; stationId: number; instructions: string; resources: { resourceId: number; quantityPerUnit: number }[] }[];
   bom: { resourceId: number; quantityPerUnit: number; operationSeq: number }[];
@@ -263,13 +276,14 @@ export function productDefinition(
   hasLot: boolean; hasSerial: boolean;
 } {
   // A code that is not a resource is another product: a component, kept in stock like a material (ADR-47).
-  const kind = (c: string) => RESOURCES.find((r) => r.code === c)?.kind ?? 'MATERIAL';
+  const kind = (c: string) => d.resources.find((r) => r.code === c)?.kind ?? 'MATERIAL';
+  const stations = d.stations as readonly SeedStation<S>[];
   const operations = p.route.map((code, i) => ({
-    sequence: i + 1, stationId: station[code], instructions: STATIONS.find((s) => s.code === code)!.description,
-    resources: productLines(p, code).filter(([c]) => kind(c) !== 'MATERIAL')
+    sequence: i + 1, stationId: station[code], instructions: stations.find((s) => s.code === code)!.description,
+    resources: productLines(p, code, stations).filter(([c]) => kind(c) !== 'MATERIAL')
       .map(([c, q]) => ({ resourceId: res[c], quantityPerUnit: q })),
   }));
-  const bom = p.route.flatMap((code, i) => productLines(p, code).filter(([c]) => kind(c) === 'MATERIAL')
+  const bom = p.route.flatMap((code, i) => productLines(p, code, stations).filter(([c]) => kind(c) === 'MATERIAL')
     .map(([c, q]) => ({ resourceId: res[c], quantityPerUnit: q, operationSeq: i + 1 })));
   const t = p.tracking ?? 'LOT';
   return { operations, bom, shelfLife: p.shelfLife ?? null, hasLot: t !== 'SERIAL', hasSerial: t !== 'LOT' };
@@ -278,14 +292,16 @@ export function productDefinition(
 export const ACTORS = ['Ploy', 'Arthit', 'Nok', 'Somchai'] as const;
 
 /** Where an order's seeded history stops. */
-export type SeedEnd =
+export type SeedEnd<S extends string = StationCode> =
   | { kind: 'COMPLETED' }
   /** APPROVAL: the step is done and waits for the customer's approval (ADR-43). */
-  | { kind: 'AT'; step: StationCode; stage: 'WAITING' | 'IN_PROGRESS' | 'APPROVAL' }
-  | { kind: 'CANCELLED'; step: StationCode; reason: string };
+  | { kind: 'AT'; step: S; stage: 'WAITING' | 'IN_PROGRESS' | 'APPROVAL' }
+  | { kind: 'CANCELLED'; step: S; reason: string };
 
 /** Fictional customers (ADR-36); seed orders go to them in turn. */
-export const CUSTOMERS: readonly { code: string; name: string; contactName: string; phone: string; email: string; address: string }[] = [
+export type SeedCustomer = { code: string; name: string; contactName: string; phone: string; email: string; address: string };
+
+export const CUSTOMERS: readonly SeedCustomer[] = [
   { code: 'NGH', name: 'Northgate General Hospital', contactName: 'Dr. Arun', phone: '02 555 0101', email: 'ortho@northgate.example', address: '12 River Road, Bangkok' },
   { code: 'LSMC', name: 'Lakeside Medical Centre', contactName: 'Dr. Mali', phone: '02 555 0102', email: 'theatre@lakeside.example', address: '88 Lake Avenue, Nonthaburi' },
   { code: 'HCC', name: 'Hillcrest Cranio Clinic', contactName: 'Dr. Krit', phone: '053 555 0103', email: 'cases@hillcrest.example', address: '5 Hill Street, Chiang Mai' },
@@ -294,16 +310,23 @@ export const CUSTOMERS: readonly { code: string; name: string; contactName: stri
   { code: 'CPS', name: 'Central Paediatric Surgery', contactName: 'Dr. Wan', phone: '02 555 0106', email: 'surgery@centralpaeds.example', address: '40 Park Road, Bangkok' },
 ];
 
-export type SeedOrder = {
+export type SeedOrder<S extends string = StationCode> = {
   /** A product code from PRODUCTS. */
   product: string; caseRef: string; quantity: number; priority: 'NORMAL' | 'URGENT';
   /** Due date = now's local date + this many days. */
   dueInDays: number;
   /** Creation time = (now − 12 days) + this many hours. */
   createdAtHour: number;
-  end: SeedEnd;
+  end: SeedEnd<S>;
   /** Fail QC once, sending the order back to the operation at this station. */
-  rework?: { to: StationCode; reason: string };
+  rework?: { to: S; reason: string };
+  /** A customer code; default: the customers in turn, by order index. */
+  customer?: string;
+  /**
+   * Items of one customer order (ADR-49): consecutive orders with the same key are created together
+   * as one CO-…, with the first item's customer, case reference, due date, priority and time.
+   */
+  customerOrder?: string;
 };
 
 export const REWORK_REASON = 'Porosity found in CT scan';
@@ -342,7 +365,7 @@ export const ORDERS: readonly SeedOrder[] = [
  * Actual quantity used per unit, deterministic from the order index, so planned-vs-actual
  * variance shows up on a few steps (e.g. powder 0.65 kg vs 0.6 planned).
  */
-export function actualPerUnit(orderIndex: number, step: StationCode, resource: string, planned: number): number {
+export function actualPerUnit(orderIndex: number, step: string, resource: string, planned: number): number {
   if (step === 'PRINT' && resource === 'TI64' && orderIndex % 3 === 0) return 0.65;
   if (step === 'PRINT' && resource === 'ARGON' && orderIndex % 4 === 1) return 2.2;
   if (step === 'PRINT' && resource === 'SLM' && orderIndex % 4 === 2) return 6.5;
