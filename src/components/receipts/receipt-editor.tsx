@@ -41,8 +41,9 @@ function CellLabel({ children }: { children: string }) {
 /**
  * The draft receipt editor. Edits stay in local state until Save or Post, which write the whole
  * receipt against the version this editor loaded with; the page remounts it (key = version) after
- * a refresh. The stock quantity beside each line comes from the server's `convert`, so the preview
- * always follows the same rule as posting.
+ * a refresh. "Adds to stock" beside each line comes from the server's `convert`, so the preview
+ * always follows the same rule as posting. A lot or serial numbers left blank are made up when
+ * the receipt is posted.
  */
 export function ReceiptEditor({
   id, code, version: loadedVersion, initial, materials,
@@ -167,20 +168,21 @@ export function ReceiptEditor({
       <section aria-labelledby={`${uid}-lines`} className="grid gap-3">
         <h2 id={`${uid}-lines`} className="text-base font-semibold">Lines</h2>
         <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
-          <table aria-label="Receipt lines" className="w-full text-sm max-sm:block sm:min-w-[46rem]">
+          <table aria-label="Receipt lines" className="w-full text-sm max-sm:block sm:min-w-[52rem]">
             <thead className="border-b border-border text-xs text-muted-foreground max-sm:hidden">
               <tr>
                 <th scope="col" className={th}>Material</th>
                 <th scope="col" className={th}>Quantity</th>
                 <th scope="col" className={th}>Unit</th>
-                <th scope="col" className={th}>Lot / expires</th>
-                <th scope="col" className={`${th} text-right`}>Stock quantity</th>
+                <th scope="col" className={th}>Lot</th>
+                <th scope="col" className={th}>Expiry date</th>
+                <th scope="col" className={`${th} text-right`}>Adds to stock</th>
                 <th scope="col" className="w-10 px-3 py-2"><span className="sr-only">Remove</span></th>
               </tr>
             </thead>
             <tbody className="max-sm:block">
               {lines.length === 0 && (
-                <tr className="max-sm:block"><td colSpan={6} className="px-3 py-4 text-muted-foreground max-sm:block">No lines yet. Add a material.</td></tr>
+                <tr className="max-sm:block"><td colSpan={7} className="px-3 py-4 text-muted-foreground max-sm:block">No lines yet. Add a material.</td></tr>
               )}
               {lines.map((l, i) => {
                 const n = i + 1;
@@ -220,32 +222,35 @@ export function ReceiptEditor({
                     </td>
                     <td className={`${td} max-sm:col-span-2`}>
                       <CellLabel>Lot</CellLabel>
-                      <input aria-label={`Line ${n} lot`} value={l.lot} maxLength={40} autoComplete="off" required={m?.hasLot}
-                        placeholder={m?.hasLot ? 'Required' : 'Optional'}
+                      <input aria-label={`Line ${n} lot`} value={l.lot} maxLength={40} autoComplete="off"
+                        placeholder={m?.hasLot || m?.hasExpiry ? 'Auto if blank' : 'Optional'}
                         className="h-8 w-full rounded-lg sm:w-36 border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                         onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, lot: v })); }} />
-                      {m?.hasExpiry && (
-                        <label className="mt-1.5 flex items-center gap-2 text-[0.8125rem] text-muted-foreground">
-                          Expires
-                          <input aria-label={`Line ${n} expires`} type="date" value={l.expiresOn}
-                            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                            onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, expiresOn: v })); }} />
-                        </label>
-                      )}
                       {m?.hasSerial && (
                         <label className="mt-1.5 grid gap-1 text-[0.8125rem] text-muted-foreground">
                           Serial numbers, one per unit
                           <textarea aria-label={`Line ${n} serial numbers`} value={l.serials} rows={3}
-                            placeholder="One per line or comma-separated"
+                            placeholder="Leave blank to number them automatically"
                             className="w-full rounded-lg border border-input bg-transparent px-2 py-1 font-mono text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:w-56"
                             onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, serials: v })); }} />
-                          <span>{l.serials.split(/[\n,]+/).filter((s) => s.trim()).length} entered</span>
+                          <span>
+                            {l.serials.trim() ? `${l.serials.split(/[\n,]+/).filter((s) => s.trim()).length} entered` : 'Numbered when posted'}
+                          </span>
                         </label>
                       )}
                     </td>
-                    <td aria-label={`Line ${n} stock quantity`}
+                    <td className={td}>
+                      <CellLabel>Expiry date</CellLabel>
+                      {m?.hasExpiry ? (
+                        <input aria-label={`Line ${n} expiry date`} type="date" value={l.expiresOn} required
+                          min={receivedDate || undefined}
+                          className="h-8 w-full rounded-lg border border-input bg-transparent px-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:w-40"
+                          onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, expiresOn: v })); }} />
+                      ) : <span className="block py-1.5 text-muted-foreground" title="This material has no expiry date">–</span>}
+                    </td>
+                    <td title="The quantity converted to the unit the material is kept in" aria-label={`Line ${n} adds to stock`}
                       className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums max-sm:self-center max-sm:p-0 max-sm:text-left">
-                      <CellLabel>Stock quantity</CellLabel>
+                      <CellLabel>Adds to stock</CellLabel>
                       <span data-testid="stock-preview">
                         {!m || stock === undefined ? <span className="text-muted-foreground">…</span>
                           : stock === null ? <span className="text-muted-foreground">–</span>
@@ -289,7 +294,9 @@ export function ReceiptEditor({
                 <li key={l.key}>
                   {m ? `${m.label}: ` : ''}
                   {m && stock !== undefined && stock !== null ? `+${formatQty(stock, m.unit)}` : 'cannot be converted'}
-                  {l.lot.trim() && <span className="text-muted-foreground"> · lot {l.lot.trim()}</span>}
+                  {l.lot.trim() ? <span className="text-muted-foreground"> · lot {l.lot.trim()}</span>
+                    : (m?.hasLot || m?.hasExpiry || holdLots) && <span className="text-muted-foreground"> · new lot number</span>}
+                  {m?.hasSerial && !l.serials.trim() && <span className="text-muted-foreground"> · new serial numbers</span>}
                   {m?.hasExpiry && l.expiresOn && <span className="text-muted-foreground"> · expires {formatDate(l.expiresOn)}</span>}
                 </li>
               ))}

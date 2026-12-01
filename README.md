@@ -44,12 +44,14 @@ More screens: [production board](docs/screenshots/board.png) ·
   Stock to that station; a material's page shows how much is where, and serial-numbered units move
   one by one.
 - **Lot and serial numbers on every item.** Materials and products each have **has lot number**
-  and **has serial number**. A receipt needs a lot, and one serial per unit, when they are on; a
+  and **has serial number**. A receipt needs a lot, and one serial per unit, when they are on;
+  left blank, they are numbered on posting (`LOT-PACK-261202-01`, `SN-SCREW-261202-001`). A
   finished order gets a lot number and/or a serial per unit.
 - **Several products in one order.** Staff **New order** takes more than one product (**Add
   another product**): it becomes a customer order `CO-…` with an order per product.
-- **Purchase receipts.** Draft, then post. Lots and unit conversion (for example 3 argon
-  cylinders become 30 m³). This is the only way stock comes in.
+- **Purchase receipts.** Draft, then post. Lots, expiry dates and unit conversion: **Adds to
+  stock** shows each line in the unit the item is kept in (3 argon cylinders add 30 m³). This is
+  the only way stock comes in.
 - **Labour: people, roles and stations.** Each person has a name and one role; each role lists the
   stations it may work at, and a station can take several roles. **Start** asks who does the step,
   offering only free people whose role works there (the first one preselected). A person is on one

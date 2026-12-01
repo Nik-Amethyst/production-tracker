@@ -24,7 +24,7 @@ test('materials with expiry: a receipt line asks for the date, and the lot shows
   await page.getByRole('alertdialog').getByRole('button', { name: 'Post receipt' }).click();
   await expect(page.getByText('Line 1: enter the expiry date of Sterile packaging kit')).toBeVisible();
 
-  await page.getByLabel('Line 1 expires').fill(inDays(90));
+  await page.getByLabel('Line 1 expiry date').fill(inDays(90));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Receipt saved')).toBeVisible();
   await page.getByRole('button', { name: /^Post receipt PR-/ }).click();

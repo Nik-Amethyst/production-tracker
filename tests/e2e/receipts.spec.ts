@@ -168,23 +168,17 @@ test('a receipt line with quantity 0 is refused on Save, and the draft keeps its
 
 test('posting with "hold for incoming inspection" books the stock but holds the lot until released', async ({ page }) => {
   await page.goto('/receipts/PR-0003');
-  // The seeded draft has a lot (its kits expire, ADR-35); clear it to see the refusal.
+  // The seeded draft has a lot (its kits expire, ADR-35); clear it and a new lot number is made up.
   await page.getByLabel('Line 1 lot').fill('');
+  await expect(page.getByLabel('Line 1 lot')).toHaveAttribute('placeholder', 'Auto if blank');
   await page.getByRole('button', { name: 'Post receipt PR-0003' }).click();
-  let dialog = page.getByRole('alertdialog');
-  await dialog.getByLabel('Hold these lots until incoming inspection').check();
-  await dialog.getByRole('button', { name: 'Post receipt' }).click();
-  await expect(page.getByText('Line 1 has no lot: give it one to hold it for inspection')).toBeVisible();
-  await expect(page.getByTestId('receipt-status')).toHaveText('Draft');
-
-  await page.getByLabel('Line 1 lot').fill('PK-2611-B');
-  await page.getByRole('button', { name: 'Post receipt PR-0003' }).click();
-  dialog = page.getByRole('alertdialog');
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog.getByRole('list', { name: 'Stock changes' })).toContainText('new lot number');
   await dialog.getByLabel('Hold these lots until incoming inspection').check();
   await dialog.getByRole('button', { name: 'Post receipt' }).click();
   await expect(page.getByText('Receipt posted, lots on hold for inspection')).toBeVisible();
 
-  await page.getByRole('link', { name: 'PK-2611-B' }).click();
-  await expect(page.getByRole('region', { name: 'Hold on Sterile packaging kit lot PK-2611-B' }))
+  await page.getByRole('link', { name: /^LOT-PACK-\d{6}-\d{2}$/ }).click();
+  await expect(page.getByRole('region', { name: /^Hold on Sterile packaging kit lot LOT-PACK-/ }))
     .toContainText('Incoming inspection (PR-0003)');
 });

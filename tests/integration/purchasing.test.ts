@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb, assertStockReconciles } from '../helpers/db';
-import { stockMovements } from '@/shared/db/schema';
+import { resources, stockMovements } from '@/shared/db/schema';
+import { eq } from 'drizzle-orm';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import {
@@ -26,7 +27,7 @@ const header = { supplier: 'Acme Gas', supplierRef: 'DN-1', receivedDate: '2026-
 const line = (r: string, quantity: number, u: string, lot = '') =>
   ({ resourceId: res[r], quantity, uomId: uom[u], lot });
 
-function draft(lines = [line('ARGON', 3, 'cyl', 'L1')], extra = {}) {
+function draft(lines: (ReturnType<typeof line> & { serials?: string })[] = [line('ARGON', 3, 'cyl', 'L1')], extra = {}) {
   return must(createReceipt(db, { ...header, ...extra, lines }, ctx));
 }
 const detail = (c: string) => getReceiptByCode(db, c)!;
@@ -316,12 +317,11 @@ describe('hold for incoming inspection (ADR-29)', () => {
     assertStockReconciles(db);
   });
 
-  it('refuses a line without a lot and posts nothing', () => {
+  it('gives a line without a lot a new one and holds it', () => {
     const d = draft([line('ARGON', 1, 'cyl', 'L1'), line('PACK', 1, 'box', '')]);
-    const r = postReceipt(db, { id: d.id, version: 0, holdForInspection: true }, ctx);
-    expect(!r.ok && r.error).toMatchObject({ field: 'lot', message: 'Line 2 has no lot: give it one to hold it for inspection' });
-    expect(detail('PR-0001').status).toBe('DRAFT');
-    expect(db.select().from(stockMovements).all()).toHaveLength(0);
+    must(postReceipt(db, { id: d.id, version: 0, holdForInspection: true }, ctx));
+    expect(detail('PR-0001').lines.map((l) => l.lot)).toEqual(['L1', 'LOT-PACK-260309-01']);
+    expect(listLotHolds(db).map((h) => h.lot).sort()).toEqual(['L1', 'LOT-PACK-260309-01']);
   });
 
   it('a lot already on hold stays held under its first reason', () => {
@@ -337,5 +337,42 @@ describe('hold for incoming inspection (ADR-29)', () => {
     const d = draft();
     must(postReceipt(db, { id: d.id, version: 0 }, ctx));
     expect(listLotHolds(db)).toEqual([]);
+  });
+});
+
+describe('lot and serial numbers made up when left blank', () => {
+  const flags = (c: string, f: { hasLot?: boolean; hasSerial?: boolean }) =>
+    db.update(resources).set(f).where(eq(resources.id, res[c])).run();
+  const post = (d: { id: number }) => must(postReceipt(db, { id: d.id, version: 0 }, ctx));
+
+  it('a blank lot on an item with lot numbers gets the next lot of the day received; one typed in is kept', () => {
+    flags('PACK', { hasLot: true });
+    post(draft([line('PACK', 1, 'kit'), line('PACK', 2, 'kit', 'SUP-9'), line('PACK', 3, 'kit')]));
+    expect(detail('PR-0001').lines.map((l) => l.lot)).toEqual(['LOT-PACK-260309-01', 'SUP-9', 'LOT-PACK-260309-02']);
+    post(draft([line('PACK', 1, 'kit')]));
+    expect(detail('PR-0002').lines[0].lot).toBe('LOT-PACK-260309-03');
+    assertStockReconciles(db);
+  });
+
+  it('an item without lot numbers keeps a blank lot', () => {
+    post(draft([line('ARGON', 1, 'cyl')]));
+    expect(detail('PR-0001').lines[0].lot).toBe('');
+  });
+
+  it('blank serial numbers are made up, one per unit in the stock unit, continuing from the last', () => {
+    flags('PACK', { hasLot: true, hasSerial: true });
+    post(draft([line('PACK', 1, 'box')]));
+    const first = detail('PR-0001').lines[0].serials.split('\n');
+    expect(first).toHaveLength(10);
+    expect([first[0], first[9]]).toEqual(['SN-PACK-260309-001', 'SN-PACK-260309-010']);
+    post(draft([line('PACK', 2, 'kit')]));
+    expect(detail('PR-0002').lines[0].serials.split('\n')).toEqual(['SN-PACK-260309-011', 'SN-PACK-260309-012']);
+    expect(getResourceByCode(db, 'PACK')).toMatchObject({ onHand: 12 });
+  });
+
+  it('serial numbers typed in are used as they are', () => {
+    flags('PACK', { hasLot: true, hasSerial: true });
+    post(draft([{ ...line('PACK', 2, 'kit', 'L1'), serials: 'A-1\nA-2' }]));
+    expect(detail('PR-0001').lines[0].serials).toBe('A-1\nA-2');
   });
 });

@@ -1351,3 +1351,26 @@ serials. The demo adds a spinal fixation kit (2 rods + 4 screws, packed and ster
 counted into stock at opening, and ORD-0015 for 2 kits with SUB-0001 (4 rods) and SUB-0002 (2
 screws). A sub-order's due date is its parent's, so it shows late with it; scheduling it earlier
 is left out.
+
+## ADR-48 Receipts make up lot and serial numbers left blank
+
+**Context.** ADR-47 made a lot (and, for serial-numbered items, one serial per unit) mandatory on
+every receipt of an item that has them. Typing them for every delivery is slow, and a counted
+delivery of 50 pieces would need 50 serials typed by hand.
+
+**Decision.** When a receipt is posted, a blank lot on an item that needs one (lot numbers, an
+expiry date, or "hold for incoming inspection") becomes `LOT-<item code>-<yymmdd>-<nn>`, and blank
+serial numbers become `SN-<item code>-<yymmdd>-<nnn>`, one per unit in the item's stock unit. The
+date is the date received; the number is the next one free for that item and day, counting the
+ledger and earlier lines of the same receipt. They are made up on posting, not when typing, so two
+drafts never claim the same number, and they are written back to the receipt line. A lot or
+serials typed in (the supplier's own, printed on the package) are kept as given. The receipt
+editor shows the expiry date as its own date column, and "Stock quantity" is now "Adds to stock":
+the line's quantity converted to the unit the item is kept in (2 boxes of 10 kits adds 20 kits).
+
+**Rejected.** Generating on the page as soon as a line is added (two people's drafts would collide,
+and the number would change if the date received changed). Making the fields read-only (a
+supplier's lot is the better trace back to the supplier, ISO 13485 §7.5.9).
+
+**Consequences.** The "give it a lot" refusals on posting are gone. Partly typed serials (fewer
+than the quantity) are still refused rather than topped up, so a short list is caught, not padded.

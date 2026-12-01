@@ -61,12 +61,9 @@ function receiveNow(lines: Line[], at = now) {
 }
 
 describe('materials with an expiry date', () => {
-  it('a draft may lack them, but posting needs a lot and an expiry date not before the date received', () => {
+  it('a draft may lack it, but posting needs an expiry date not before the date received', () => {
     setExpiry('PACK', true);
     const post = (id: number) => postReceipt(db, { id, version: 0 }, ctx);
-    const noLot = must(createReceipt(db, receiptOf([{ code: 'PACK', quantity: 5, lot: '', expiresOn: '2027-01-01' }]), ctx)).id;
-    expect(fail(post(noLot)))
-      .toMatchObject({ code: 'INVALID_INPUT', message: 'Line 1: Sterile packaging kit has an expiry date, so give it a lot', field: 'lot' });
     const noDate = must(createReceipt(db, receiptOf([{ code: 'PACK', quantity: 5, lot: 'PK-1' }]), ctx)).id;
     expect(fail(post(noDate)))
       .toMatchObject({ message: 'Line 1: enter the expiry date of Sterile packaging kit', field: 'expiresOn' });

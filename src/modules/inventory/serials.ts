@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, isNull, like, not } from 'drizzle-orm';
-import { resources, serialUnits, uoms } from './schema';
+import { resources, serialUnits, stockMovements, uoms } from './schema';
 import { STOCK } from './service';
 import { heldLots } from './holds';
 import { lotExpiriesOf } from './expiry';
@@ -120,6 +120,39 @@ export function serialsOfOrder(db: Db | Tx | Reader, orderId: number): { made: S
     made: db.select().from(serialUnits).where(eq(serialUnits.madeByOrderId, orderId)).orderBy(asc(serialUnits.id)).all(),
     used: db.select().from(serialUnits).where(eq(serialUnits.orderId, orderId)).orderBy(asc(serialUnits.id)).all(),
   };
+}
+
+// ---------- numbers made up when a receipt leaves them blank ----------
+
+/** The next free numbers `<prefix><n>` (n zero-padded to `width`), after those in `used`. */
+function nextNumbers(prefix: string, used: string[], count: number, width: number): string[] {
+  const taken = used.filter((c) => c.startsWith(prefix)).map((c) => Number(c.slice(prefix.length))).filter(Number.isInteger);
+  let next = taken.length ? Math.max(...taken) + 1 : 1;
+  return Array.from({ length: count }, () => `${prefix}${String(next++).padStart(width, '0')}`);
+}
+
+const codeOf = (tx: Tx, resourceId: number) =>
+  tx.select({ code: resources.code }).from(resources).where(eq(resources.id, resourceId)).get()?.code ?? `R${resourceId}`;
+const yymmdd = (ymd: string) => ymd.slice(2, 10).replace(/-/g, '');
+
+/**
+ * A new lot for an item received on `ymd`: `LOT-<code>-<yymmdd>-<nn>`, the next number free for that
+ * item and day. `also` holds lots already handed out in the same receipt.
+ */
+export function newLot(tx: Tx, resourceId: number, ymd: string, also: string[] = []): string {
+  const prefix = `LOT-${codeOf(tx, resourceId)}-${yymmdd(ymd)}-`;
+  const used = tx.selectDistinct({ lot: stockMovements.lot }).from(stockMovements)
+    .where(and(eq(stockMovements.resourceId, resourceId), like(stockMovements.lot, `${prefix}%`))).all()
+    .map((r) => r.lot ?? '');
+  return nextNumbers(prefix, [...used, ...also], 1, 2)[0];
+}
+
+/** `count` new serial numbers for an item received on `ymd`: `SN-<code>-<yymmdd>-<nnn>`, not used before. */
+export function newSerials(tx: Tx, resourceId: number, count: number, ymd: string, also: string[] = []): string[] {
+  const prefix = `SN-${codeOf(tx, resourceId)}-${yymmdd(ymd)}-`;
+  const used = tx.select({ serial: serialUnits.serial }).from(serialUnits)
+    .where(and(eq(serialUnits.resourceId, resourceId), like(serialUnits.serial, `${prefix}%`))).all().map((r) => r.serial);
+  return nextNumbers(prefix, [...used, ...also], count, 3);
 }
 
 // ---------- a product's own stock item ----------

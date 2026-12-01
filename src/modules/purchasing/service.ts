@@ -6,7 +6,9 @@ import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT } from '@/shared/limits';
 import { normaliseActor } from '@/shared/actor';
 import { runCommand } from '@/shared/db/command';
 import type { Db, Tx } from '@/shared/db/client';
-import { convert, convertibleUoms, getResourcesByIds, listUoms, placeHold, receive, type MasterCtx } from '@/modules/inventory';
+import {
+  convert, convertibleUoms, getResourcesByIds, listUoms, newLot, newSerials, placeHold, receive, type MasterCtx,
+} from '@/modules/inventory';
 import { purchaseReceipts, receiptLines } from './schema';
 
 export type Ctx = MasterCtx;
@@ -73,8 +75,8 @@ function wrongStatus(r: Row, verb: string) {
 
 /**
  * Lines must reference active materials and existing units. For a material with expiry (ADR-35) a
- * date given must not be before the date received; posting (`checkUnits` false) also needs a lot
- * and a date, while a draft may still lack them. For any other material the date is dropped.
+ * date given must not be before the date received; posting (`checkUnits` false) also needs the
+ * date, while a draft may still lack it. For any other material the date is dropped.
  */
 function checkLines(tx: Tx, lines: ReceiptLineInput[], checkUnits = false, receivedDate?: string): Result<void> {
   const posting = !checkUnits;
@@ -90,14 +92,12 @@ function checkLines(tx: Tx, lines: ReceiptLineInput[], checkUnits = false, recei
     if (checkUnits && !convertibleUoms(tx, v.id).some((u) => u.id === l.uomId && (u.active || u.id === v.uomId))) {
       return err('INVALID_INPUT', `${v.name} cannot be received in that unit`, 'uomId');
     }
-    // ADR-47: lot numbers are needed to post; serials only for a material that has them.
-    if (posting && v.hasLot && !v.hasExpiry && !l.lot.trim()) return err('INVALID_INPUT', `Line ${i + 1}: ${v.name} has lot numbers, so give it a lot`, 'lot');
+    // ADR-47: serials only for a material that has them. A lot left blank is made up on posting.
     if (!v.hasSerial) l.serials = '';
     if (!v.hasExpiry) {
       l.expiresOn = null;
       continue;
     }
-    if (posting && !l.lot.trim()) return err('INVALID_INPUT', `Line ${i + 1}: ${v.name} has an expiry date, so give it a lot`, 'lot');
     if (!l.expiresOn) {
       if (posting) return err('INVALID_INPUT', `Line ${i + 1}: enter the expiry date of ${v.name}`, 'expiresOn');
       continue;
@@ -175,8 +175,9 @@ export function updateReceipt(
 
 /**
  * Post a draft: book its lines as stock. With `holdForInspection`, every lot it brings in is put on
- * hold until someone releases it after incoming inspection (ISO 13485 §7.4.3, ADR-29), so every
- * line needs a lot.
+ * hold until someone releases it after incoming inspection (ISO 13485 §7.4.3, ADR-29). A lot left
+ * blank on an item that needs one (lot numbers, expiry, or held) and serial numbers left blank are
+ * made up here (ADR-48) and saved on the receipt line.
  */
 export function postReceipt(
   db: Db, input: { id: number; version: number; holdForInspection?: boolean }, ctx: Ctx,
@@ -187,9 +188,14 @@ export function postReceipt(
     const lines = tx.select().from(receiptLines).where(eq(receiptLines.receiptId, r.value.id))
       .orderBy(receiptLines.id).all();
     if (lines.length === 0) return err('INVALID_INPUT', 'Add at least one line before posting', 'lines');
-    if (input.holdForInspection) {
-      const n = lines.findIndex((l) => l.lot.trim() === '');
-      if (n >= 0) return err('INVALID_INPUT', `Line ${n + 1} has no lot: give it one to hold it for inspection`, 'lot');
+    // A lot left blank is made up when the item needs one (lot numbers, expiry, or held lots).
+    const given: string[] = [];
+    for (const l of lines) {
+      const v = getResourcesByIds(tx, [l.resourceId])[0];
+      if (!v || l.lot.trim() !== '' || !(v.hasLot || v.hasExpiry || input.holdForInspection)) continue;
+      l.lot = newLot(tx, l.resourceId, r.value.receivedDate, given);
+      given.push(l.lot);
+      tx.update(receiptLines).set({ lot: l.lot }).where(eq(receiptLines.id, l.id)).run();
     }
     // A material may have been given expiry since the draft was saved: the same rule applies.
     const checked = checkLines(tx, lines, false, r.value.receivedDate);
@@ -207,6 +213,13 @@ export function postReceipt(
       const c = convert(tx, l.quantity, l.uomId, view.uomId, l.resourceId);
       if (!c.ok) return c;
       converted.push(c.value);
+      // Serial numbers left blank are made up, one per unit received.
+      const q = roundQty(c.value);
+      if (view.hasSerial && serialList(l.serials).length === 0 && Number.isInteger(q) && q > 0) {
+        const taken = lines.flatMap((x) => (x.resourceId === l.resourceId ? serialList(x.serials) : []));
+        l.serials = newSerials(tx, l.resourceId, q, r.value.receivedDate, taken).join('\n');
+        tx.update(receiptLines).set({ serials: l.serials }).where(eq(receiptLines.id, l.id)).run();
+      }
     }
     const at = ctx.now.toISOString();
     const actor = normaliseActor(ctx.actor);

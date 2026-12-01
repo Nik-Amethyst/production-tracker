@@ -21,6 +21,7 @@ export { holdLot, releaseLot, listLotHolds, placeHold } from './holds';
 export type { LotHold } from './holds';
 export {
   pickSerials, takeSerials, returnSerials, listSerials, serialsOfOrder, upsertProductItem, productItemId, deleteProductItem,
+  newLot, newSerials,
 } from './serials';
 export type { SerialUnit, SerialView } from './serials';
 export type { LotPick } from './domain/lots';

@@ -92,8 +92,8 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
                     <th scope="col" className={th}>Material</th>
                     <th scope="col" className={cn(th, 'text-right')}>Quantity</th>
                     <th scope="col" className={th}>Lot</th>
-                    <th scope="col" className={th}>Expires</th>
-                    <th scope="col" className={cn(th, 'text-right')}>{r.status === 'POSTED' ? 'Stock quantity' : 'Would be stock'}</th>
+                    <th scope="col" className={th}>Expiry date</th>
+                    <th scope="col" className={cn(th, 'text-right')}>{r.status === 'POSTED' ? 'Added to stock' : 'Would add to stock'}</th>
                   </tr>
                 </thead>
                 <tbody>
