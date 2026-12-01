@@ -14,9 +14,10 @@ import { CancelOrderButton } from '@/components/cancel-order-button';
 import { ApprovalPanel } from '@/components/approval-panel';
 import { StartButton } from '@/components/order-card';
 import { MaterialShortBadge } from '@/components/material-short-badge';
+import { CustomerOrderDetail } from '@/components/customer-order-detail';
 import { getDb } from '@/shared/db/client';
 import {
-  getBoard, getLabourOptions, getMachineOptions, getOrderByCode, getOrderProgress, stepsText, type OrderCard, type StepInfo,
+  getBoard, getCustomerOrder, getLabourOptions, getMachineOptions, getOrderByCode, getOrderProgress, stepsText, type OrderCard, type StepInfo,
 } from '@/modules/production';
 import { timeline, type OrderEvent } from '@/modules/traceability';
 import { consumptionVisits, historyRows, safeDecode, type Visit } from '@/lib/order-history';
@@ -64,6 +65,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ co
   const db = getDb();
   const now = new Date();
   const decoded = safeDecode(code);
+  // A customer order (CO-…) is the order the customer placed; its items are its sub-orders (ADR-49).
+  const group = decoded !== null && /^CO-/i.test(decoded) ? getCustomerOrder(db, decoded, now) : null;
+  if (group) return <CustomerOrderDetail group={group} />;
   const order = decoded === null ? null : getOrderByCode(db, decoded, now);
   if (!order) notFound();
 
@@ -188,7 +192,10 @@ function OrderMeta({ order }: { order: OrderCard }) {
       <span aria-hidden>·</span>
       {order.customerOrder && (
         <>
-          <span data-testid="customer-order">Item {order.customerOrder.item} of {order.customerOrder.items} in {order.customerOrder.code}</span>
+          <span data-testid="customer-order">
+            Item {order.customerOrder.item} of {order.customerOrder.items} in{' '}
+            <Link href={`/orders/${encodeURIComponent(order.customerOrder.code)}`} className="font-medium underline underline-offset-3">{order.customerOrder.code}</Link>
+          </span>
           <span aria-hidden>·</span>
         </>
       )}

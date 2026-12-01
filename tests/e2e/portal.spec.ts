@@ -88,10 +88,12 @@ test('one order with several items: each is made on its own, and the order track
   await expect(row.getByRole('list', { name: 'Items of CO-0001' }).getByRole('listitem')).toHaveCount(2);
   await expect(row).toContainText('0 of 2 items finished');
 
-  // Staff see two ordinary production orders, each marked with its customer order.
+  // Staff see one order, CO-0001; its two production orders are its sub-orders (ADR-49).
   const admin = await (await browser.newContext({ storageState: 'playwright/.auth/admin.json' })).newPage();
   await admin.goto('/orders?q=CO-0001');
-  await expect(admin.locator('tbody tr')).toHaveCount(2);
+  await expect(admin.locator('tbody tr')).toHaveCount(1);
+  await admin.goto('/orders?q=CO-0001&sub=1');
+  await expect(admin.locator('tbody tr')).toHaveCount(3);
   await admin.goto('/orders/ORD-0017');
   await expect(admin.getByTestId('customer-order')).toHaveText('Item 2 of 2 in CO-0001');
 });

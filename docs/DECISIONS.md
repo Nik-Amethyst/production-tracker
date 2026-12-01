@@ -1374,3 +1374,26 @@ supplier's lot is the better trace back to the supplier, ISO 13485 §7.5.9).
 
 **Consequences.** The "give it a lot" refusals on posting are gone. Partly typed serials (fewer
 than the quantity) are still refused rather than topped up, so a short list is caught, not padded.
+
+## ADR-49 A customer order is the order; its items are its sub-orders
+
+**Context.** A customer order (`CO-…`, ADR-41) of several products made one production order per
+product, and staff saw only those: CO-0007 showed as ORD-0042 and ORD-0043 side by side. But the
+customer ordered one thing, and it ships only when every item is finished.
+
+**Decision.** On the staff side a customer order is one order. The Orders list shows it as one row:
+its products, how many items are finished, and **Ready to ship** once every item not cancelled is
+finished (its status follows its items, as in the portal). Its item orders are its sub-orders:
+listed under it only with **Show sub-orders**, marked "for CO-…". `/orders/CO-…` shows its items,
+each with its step, location and status. The status filter applies to the customer order's own
+status; the other filters and search find it through any of its items. Item orders keep their
+`ORD-` codes and stay on the board, where the work is done; their cards say which customer order
+they belong to.
+
+**Rejected.** Making the customer order a row of `orders` with its own route (an order with no
+product or steps breaks every rule that assumes one). Renaming items to `SUB-` (SUB- means a part
+made for another order, ADR-47; an item is something the customer ordered, with its own
+traceability record).
+
+**Consequences.** Dashboard counts and KPIs still count item orders, since they measure production.
+There is no Ship action yet: "Ready to ship" is where shipping would start.

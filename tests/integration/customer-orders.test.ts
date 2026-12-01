@@ -6,7 +6,7 @@ import { orders } from '@/shared/db/schema';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import {
-  completeStep, createCustomerOrder, getCustomerOrder, getOrderByCode, getOrderRoute, listCustomerOrders, listOrders, startStep,
+  completeStep, createCustomerOrder, getCustomerOrder, getOrderByCode, getOrderRoute, listCustomerOrders, listOrderRows, listOrders, readyToShip, startStep,
 } from '@/modules/production';
 import { eventsOfType } from '@/modules/traceability';
 
@@ -80,5 +80,33 @@ describe('a customer order follows its items', () => {
     expect(done.items.map((o) => o.customerOrder!.item)).toEqual([1, 2]);
     expect(listCustomerOrders(db, CUSTOMER_ID, now).map((c) => c.code)).toEqual(['CO-0001']);
     expect(listCustomerOrders(db, 999, now)).toEqual([]);
+  });
+});
+
+describe('the staff Orders list (ADR-49)', () => {
+  const codes = (f = {}) => listOrderRows(db, f, now).map((r) => (r.kind === 'ORDER' ? r.order.code : r.group.code));
+
+  it('lists a customer order as one order; its items show under it only with sub-orders', () => {
+    const before = codes();
+    const r = must(place([{ productId: prod.CRANIAL, quantity: 1 }, { productId: prod['KNEE-GUIDE'], quantity: 1 }]));
+    const [a, b] = r.orders.map((o) => o.code);
+    expect(codes()).toEqual(['CO-0001', ...before]);
+    const row = listOrderRows(db, { subOrders: true }, now)[0];
+    expect(row).toMatchObject({ kind: 'CUSTOMER_ORDER', group: { code: 'CO-0001' } });
+    expect(row.kind === 'CUSTOMER_ORDER' && row.items.map((o) => o.code)).toEqual([a, b]);
+    expect(codes({ subOrders: true })).not.toContain(a); // items are listed under their customer order, not on their own
+    expect(codes({ q: b })).toEqual(['CO-0001']); // searching an item finds its order
+  });
+
+  it('ships when every item is finished: active until then, and filtered by its own status', () => {
+    const r = must(place([{ productId: prod.CRANIAL, quantity: 1 }, { productId: prod['KNEE-GUIDE'], quantity: 1 }]));
+    finish(r.orders[0].id);
+    expect(readyToShip(getCustomerOrder(db, 'CO-0001', now)!)).toBe(false);
+    expect(codes({ status: 'COMPLETED' })).not.toContain('CO-0001');
+    expect(codes({ status: 'ACTIVE' })).toContain('CO-0001');
+    finish(r.orders[1].id);
+    expect(readyToShip(getCustomerOrder(db, 'CO-0001', now)!)).toBe(true);
+    expect(codes({ status: 'COMPLETED' })).toContain('CO-0001');
+    expect(codes({ status: 'ACTIVE' })).not.toContain('CO-0001');
   });
 });

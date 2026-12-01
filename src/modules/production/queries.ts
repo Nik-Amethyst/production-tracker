@@ -223,8 +223,12 @@ export function getOrderProgress(
 }
 
 export function listOrders(db: Db, filter: OrderFilter, now: Date): OrderCard[] {
+  return filterCards(loadCards(db, now), filter);
+}
+
+function filterCards(cards: OrderCard[], filter: OrderFilter): OrderCard[] {
   const q = filter.q?.trim().toLowerCase();
-  return loadCards(db, now)
+  return cards
     .filter((o) => filter.subOrders === true || o.parent === null)
     // Search also finds an order by its customer or a device's serial or lot (ADR-36).
     .filter((o) => !q || [o.code, o.product, o.caseRef, o.customer?.name ?? '', o.customerOrder?.code ?? '', ...o.deviceIds].some((f) => f.toLowerCase().includes(q)))
@@ -341,4 +345,43 @@ export function listCustomerOrders(db: Db, customerId: number, now: Date): Custo
 export function getCustomerOrder(db: Db, code: string, now: Date): CustomerOrderView | null {
   const c = db.select().from(customerOrders).where(eq(customerOrders.code, code.trim().toUpperCase())).get();
   return c ? toCustomerOrder(c, loadCards(db, now)) : null;
+}
+
+/**
+ * A row of the staff Orders list (ADR-49): an order on its own, or a customer order of several
+ * items, which is the order the customer placed and ships when every item is finished. Its item
+ * orders are its sub-orders: listed under it only when sub-orders are asked for.
+ */
+export type OrderListRow =
+  | { kind: 'ORDER'; order: OrderCard }
+  | { kind: 'CUSTOMER_ORDER'; group: CustomerOrderView; items: OrderCard[] };
+
+/**
+ * The Orders list, newest first. A customer order is listed when its own status matches the status
+ * filter and any of its items matches the rest (its code finds it too); `items` are the matching
+ * items, shown under it with sub-orders.
+ */
+export function listOrderRows(db: Db, filter: OrderFilter, now: Date): OrderListRow[] {
+  const cards = loadCards(db, now);
+  const { status, ...rest } = filter;
+  const matching = filterCards(cards, { ...rest, subOrders: true });
+  const rows: { key: number; row: OrderListRow }[] = [];
+  for (const c of db.select().from(customerOrders).all()) {
+    const group = toCustomerOrder(c, cards);
+    const items = matching.filter((o) => o.customerOrder?.code === c.code).sort((x, y) => x.customerOrder!.item - y.customerOrder!.item);
+    if (!items.length || (status && group.status !== status)) continue;
+    rows.push({ key: Math.min(...group.items.map((o) => o.id)), row: { kind: 'CUSTOMER_ORDER', group, items } });
+  }
+  for (const o of matching) {
+    if (o.customerOrder || (status && o.status !== status)) continue;
+    if (o.parent && !filter.subOrders) continue;
+    rows.push({ key: o.id, row: { kind: 'ORDER', order: o } });
+  }
+  return rows.sort((a, b) => b.key - a.key).map((r) => r.row);
+}
+
+/** A customer order is ready to ship when it has items and every one not cancelled is finished. */
+export function readyToShip(group: CustomerOrderView): boolean {
+  const live = group.items.filter((o) => o.status !== 'CANCELLED');
+  return live.length > 0 && live.every((o) => o.status === 'COMPLETED');
 }

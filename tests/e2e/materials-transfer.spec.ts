@@ -71,6 +71,21 @@ test('staff create one order with two products: a customer order with an order p
   await expect(page.getByText('CO-0001 created — ORD-0016, ORD-0017')).toBeVisible();
   await page.goto('/orders/ORD-0017');
   await expect(page.getByTestId('customer-order')).toHaveText('Item 2 of 2 in CO-0001');
+
+  // The customer order is the order (ADR-49): one row, its items only with sub-orders.
+  await page.goto('/orders');
+  const table = page.getByRole('table');
+  const co = table.getByTestId('customer-order-row').filter({ hasText: 'CO-0001' });
+  await expect(co).toContainText('Cranial plate × 1, Knee cutting guide × 3');
+  await expect(co).toContainText('0 of 2 items finished');
+  await expect(table).not.toContainText('ORD-0017');
+  await page.getByLabel('Show sub-orders').check();
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(table.getByRole('row').filter({ hasText: 'ORD-0017' })).toContainText('for CO-0001');
+
+  await co.getByRole('link', { name: 'CO-0001' }).click();
+  await expect(page.getByTestId('ship-status')).toHaveText('0 of 2 items finished. It ships when all of them are.');
+  await expect(page.getByRole('table', { name: 'Items' }).getByRole('row')).toHaveCount(3);
 });
 
 test('a product\'s lot and serial settings, and components in its BOM', async ({ page }) => {

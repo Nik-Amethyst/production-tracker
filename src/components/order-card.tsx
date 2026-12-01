@@ -67,6 +67,11 @@ export function OrderCardView({ order, resources, labour, machines, atCapacity, 
 
       <p className="line-clamp-2 leading-snug">{order.product}</p>
       {order.parent && !customerView && <p className="-mt-1 text-[0.8125rem] text-muted-foreground" data-testid="card-parent">Part for {order.parent.code}</p>}
+      {order.customerOrder && order.customerOrder.items > 1 && !customerView && (
+        <p className="-mt-1 text-[0.8125rem] text-muted-foreground" data-testid="card-customer-order">
+          Item {order.customerOrder.item} of {order.customerOrder.items} in {order.customerOrder.code}
+        </p>
+      )}
       {order.customer && !customerView && <p className="-mt-1 truncate text-[0.8125rem] text-muted-foreground" data-testid="card-customer">{order.customer.name}</p>}
 
       <p className="flex flex-wrap items-center gap-x-1.5 text-[0.8125rem] text-muted-foreground tabular-nums">

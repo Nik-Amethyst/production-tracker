@@ -48,7 +48,9 @@ More screens: [production board](docs/screenshots/board.png) ·
   left blank, they are numbered on posting (`LOT-PACK-261202-01`, `SN-SCREW-261202-001`). A
   finished order gets a lot number and/or a serial per unit.
 - **Several products in one order.** Staff **New order** takes more than one product (**Add
-  another product**): it becomes a customer order `CO-…` with an order per product.
+  another product**): it becomes a customer order `CO-…` with an order per product. The customer
+  order is listed as one order, **Ready to ship** when every item is finished; its item orders are
+  its sub-orders.
 - **Purchase receipts.** Draft, then post. Lots, expiry dates and unit conversion: **Adds to
   stock** shows each line in the unit the item is kept in (3 argon cylinders add 30 m³). This is
   the only way stock comes in.
