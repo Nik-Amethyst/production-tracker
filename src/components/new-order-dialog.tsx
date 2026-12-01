@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, useTransition, type ReactNode } fro
 import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { createOrderAction } from '@/app/actions';
-import type { Shortage } from '@/modules/production';
+import { stepsText, type Shortage } from '@/modules/production';
 import { formatQty } from '@/shared/format';
 import { Button } from '@/components/ui/button';
 import {
@@ -272,8 +272,8 @@ function ShortageStep({
         </h3>
         <p id={`${uid}-d`} className="text-muted-foreground">
           This order needs more than is available now. You can still create it: it will show as Material
-          out of stock until a receipt covers it, and steps that use the missing material can&apos;t start
-          until then.
+          out of stock until a receipt covers it, and the steps listed can&apos;t start until then; the
+          steps before them can.
         </p>
       </div>
       <ul aria-label="Short materials" className="grid gap-1 rounded-md bg-muted px-3 py-2 tabular-nums">
@@ -281,6 +281,7 @@ function ShortageStep({
           <li key={x.resourceId}>
             <span className="font-medium">{x.name}</span>: needs {formatQty(x.need, x.unit)},{' '}
             {formatQty(x.available, x.unit)} available
+            {x.steps.length > 0 && <span className="text-muted-foreground"> · used at {stepsText(x.steps)}</span>}
           </li>
         ))}
       </ul>

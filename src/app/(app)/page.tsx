@@ -6,7 +6,7 @@ import { KpiTile } from '@/components/kpi-tile';
 import { WipChart } from '@/components/wip-chart';
 import { ConsumptionChart } from '@/components/consumption-chart';
 import { getDb } from '@/shared/db/client';
-import { getKpis, getWip, listOrders, type OrderCard } from '@/modules/production';
+import { getKpis, getWip, listOrders, stepsText, type OrderCard } from '@/modules/production';
 import { getConsumptionByDay, getLowStock, listLots, listResources } from '@/modules/inventory';
 import { lotHref } from '@/components/lot-link';
 import { consumptionSeries } from '@/lib/consumption-series';
@@ -63,7 +63,7 @@ export default function DashboardPage() {
     })),
     ...short.map((o) => ({
       key: `short-${o.id}`, href: `/orders/${o.code}`,
-      text: `${o.code} material out of stock (${o.shortages.map((x) => x.name).join(', ')})`,
+      text: `${o.code} material out of stock (${o.shortages.map((x) => (x.steps.length ? `${x.name} for ${stepsText(x.steps)}` : x.name)).join(', ')})`,
       icon: <PackageX aria-hidden className="size-4 text-risk" />,
     })),
     ...lowStock.map((r) => ({

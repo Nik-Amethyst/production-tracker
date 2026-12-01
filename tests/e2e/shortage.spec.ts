@@ -21,7 +21,7 @@ test('an order short of material asks first; Go back creates nothing', async ({ 
   const dialog = await openShortOrder(page);
   const prompt = page.getByRole('region', { name: 'Not enough material' });
   await expect(prompt).toBeVisible();
-  await expect(prompt.getByRole('list', { name: 'Short materials' })).toContainText(/Ti-6Al-4V powder: needs 30 kg, [\d.]+ kg available/);
+  await expect(prompt.getByRole('list', { name: 'Short materials' })).toContainText(/Ti-6Al-4V powder: needs 30 kg, [\d.]+ kg available · used at 3D Printing \(SLM\)/);
   await prompt.getByRole('button', { name: 'Go back' }).click();
   await expect(prompt).toBeHidden();
   await expect(dialog).toBeVisible();
@@ -39,6 +39,7 @@ test('Create anyway creates it as Material out of stock, shown on the order, boa
   await page.goto('/orders/ORD-0016');
   await expect(page.getByRole('heading', { name: 'Material out of stock' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Short materials' })).toContainText('Ti-6Al-4V powder: needs 30 kg');
+  await expect(page.getByRole('list', { name: 'Short materials' })).toContainText('needed at 3D Printing (SLM)');
   await expect(page.getByText('Created while short of material')).toBeVisible();
 
   await page.goto('/board');

@@ -16,7 +16,7 @@ import { StartButton } from '@/components/order-card';
 import { MaterialShortBadge } from '@/components/material-short-badge';
 import { getDb } from '@/shared/db/client';
 import {
-  getBoard, getLabourOptions, getMachineOptions, getOrderByCode, getOrderProgress, type OrderCard, type StepInfo,
+  getBoard, getLabourOptions, getMachineOptions, getOrderByCode, getOrderProgress, stepsText, type OrderCard, type StepInfo,
 } from '@/modules/production';
 import { timeline, type OrderEvent } from '@/modules/traceability';
 import { consumptionVisits, historyRows, safeDecode, type Visit } from '@/lib/order-history';
@@ -97,14 +97,15 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ co
           <section aria-labelledby="short-h" className="grid gap-2 rounded-lg border border-risk/40 bg-card px-4 py-3">
             <h2 id="short-h" className="font-semibold text-risk">Material out of stock</h2>
             <p className="text-muted-foreground">
-              This order still needs more than is available now. Steps that use the missing material
-              can&apos;t start until a receipt covers it.
+              This order still needs more than is available now. The steps named below can&apos;t start
+              until a receipt covers it; the steps before them can.
             </p>
             <ul aria-label="Short materials" className="grid gap-1 tabular-nums">
               {order.shortages.map((x) => (
                 <li key={x.resourceId}>
                   <span className="font-medium">{x.name}</span>: needs {formatQty(x.need, x.unit)},{' '}
                   {formatQty(x.available, x.unit)} available
+                  {x.steps.length > 0 && <span className="text-muted-foreground"> · needed at {stepsText(x.steps)}</span>}
                 </li>
               ))}
             </ul>

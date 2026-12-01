@@ -688,18 +688,18 @@ describe('material shortage on create (ADR-25)', () => {
   it('refuses with every short material listed, creating nothing', () => {
     const r = createOrder(db, input(), ctx);
     expect(!r.ok && r.error).toEqual({
-      code: 'MATERIAL_SHORT', message: 'Not enough material for this order: Ti-6Al-4V powder needs 12 kg, 10 kg available.',
+      code: 'MATERIAL_SHORT', message: 'Not enough material for this order: Ti-6Al-4V powder needs 12 kg at 3D Printing (SLM), 10 kg available.',
     });
     expect(db.select().from(orders).all()).toHaveLength(0);
     expect(checkOrderMaterials(db, prod.CRANIAL, 20)).toEqual([
-      { resourceId: res.TI64, name: 'Ti-6Al-4V powder', unit: 'kg', need: 12, available: 10 },
+      { resourceId: res.TI64, name: 'Ti-6Al-4V powder', unit: 'kg', need: 12, available: 10, steps: ['3D Printing (SLM)'] },
     ]);
     expect(checkOrderMaterials(db, prod.CRANIAL, 1)).toEqual([]);
   });
 
   it('creates it when the user accepts, marked out of stock, and says so in the timeline', () => {
     const id = mustOk(createOrder(db, { customerId: CUSTOMER_ID, ...input(), acceptShortage: true }, ctx)).id;
-    expect(cardOf(id).shortages).toEqual([{ resourceId: res.TI64, name: 'Ti-6Al-4V powder', unit: 'kg', need: 12, available: 10 }]);
+    expect(cardOf(id).shortages).toEqual([{ resourceId: res.TI64, name: 'Ti-6Al-4V powder', unit: 'kg', need: 12, available: 10, steps: ['3D Printing (SLM)'] }]);
     expect(listOrders(db, { short: true }, ctx.now).map((o) => o.id)).toEqual([id]);
     const created = events(id)[0];
     expect(created.payload).toMatchObject({ materialShort: true });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findShortages, formatShortages, remainingNeeds } from '@/modules/production/domain/shortage';
+import { findShortages, formatShortages, remainingNeeds, stepsText } from '@/modules/production/domain/shortage';
 import type { StepDef } from '@/modules/production';
 
 const stock = [
@@ -15,20 +15,32 @@ describe('findShortages', () => {
       { resourceId: 2, quantity: 10 }, // exactly enough
       { resourceId: 3, quantity: 6 }, // machines never run short
     ], stock);
-    expect(s).toEqual([{ resourceId: 1, name: 'Ti-6Al-4V powder', unit: 'kg', need: 2.1, available: 2 }]);
+    expect(s).toEqual([{ resourceId: 1, name: 'Ti-6Al-4V powder', unit: 'kg', need: 2.1, available: 2, steps: [] }]);
   });
 
   it('treats a negative available as 0 and ignores unknown resources', () => {
     const s = findShortages([{ resourceId: 2, quantity: 1 }, { resourceId: 99, quantity: 5 }],
       [{ ...stock[1], available: -1 }]);
-    expect(s).toEqual([{ resourceId: 2, name: 'Argon gas', unit: 'm³', need: 1, available: 0 }]);
+    expect(s).toEqual([{ resourceId: 2, name: 'Argon gas', unit: 'm³', need: 1, available: 0, steps: [] }]);
   });
 
-  it('formats a shortage list for a message', () => {
+  it('names the steps that use a short material, once each, in route order', () => {
+    const s = findShortages([
+      { resourceId: 1, quantity: 1, step: 'Printing' }, { resourceId: 2, quantity: 1, step: 'Printing' },
+      { resourceId: 1, quantity: 1, step: 'Packing' }, { resourceId: 1, quantity: 1, step: 'Printing' },
+    ], stock);
+    expect(s).toEqual([{ resourceId: 1, name: 'Ti-6Al-4V powder', unit: 'kg', need: 3, available: 2, steps: ['Printing', 'Packing'] }]);
+  });
+
+  it('formats a shortage list for a message, with the steps when known', () => {
     expect(formatShortages([
-      { resourceId: 2, name: 'Argon gas', unit: 'm³', need: 4, available: 0 },
-      { resourceId: 1, name: 'Ti-6Al-4V powder', unit: 'kg', need: 2.1, available: 2 },
-    ])).toBe('Argon gas needs 4 m³, 0 m³ available; Ti-6Al-4V powder needs 2.1 kg, 2 kg available');
+      { resourceId: 2, name: 'Argon gas', unit: 'm³', need: 4, available: 0, steps: ['3D Printing (SLM)'] },
+      { resourceId: 1, name: 'Ti-6Al-4V powder', unit: 'kg', need: 2.1, available: 2, steps: [] },
+    ])).toBe('Argon gas needs 4 m³ at 3D Printing (SLM), 0 m³ available; Ti-6Al-4V powder needs 2.1 kg, 2 kg available');
+  });
+
+  it('joins step names into a phrase', () => {
+    expect([[], ['A'], ['A', 'B'], ['A', 'B', 'C']].map(stepsText)).toEqual(['', 'A', 'A and B', 'A, B and C']);
   });
 });
 
@@ -41,12 +53,12 @@ describe('remainingNeeds', () => {
 
   it('counts the current operation while it waits, then everything after it, times the quantity', () => {
     expect(remainingNeeds(route, 11, 'WAITING', 2)).toEqual([
-      { resourceId: 1, quantity: 1 }, { resourceId: 2, quantity: 4 }, { resourceId: 2, quantity: 2 },
+      { resourceId: 1, quantity: 1, step: 'Step 11' }, { resourceId: 2, quantity: 4, step: 'Step 11' }, { resourceId: 2, quantity: 2, step: 'Step 12' },
     ]);
   });
 
   it('skips the current operation once it is in progress (its material is already reserved)', () => {
-    expect(remainingNeeds(route, 11, 'IN_PROGRESS', 2)).toEqual([{ resourceId: 2, quantity: 2 }]);
+    expect(remainingNeeds(route, 11, 'IN_PROGRESS', 2)).toEqual([{ resourceId: 2, quantity: 2, step: 'Step 12' }]);
   });
 
   it('needs nothing without a current operation', () => {

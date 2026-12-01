@@ -132,9 +132,9 @@ function event(
 
 /** Materials a new order of `quantity` would be short of: its whole BOM against today's stock. */
 export function orderShortages(
-  tx: Db | Tx, bom: { resourceId: number; quantityPerUnit: number }[], quantity: number,
+  tx: Db | Tx, bom: { resourceId: number; quantityPerUnit: number; step?: string }[], quantity: number,
 ): Shortage[] {
-  const needs = bom.map((b) => ({ resourceId: b.resourceId, quantity: roundQty(b.quantityPerUnit * quantity) }));
+  const needs = bom.map((b) => ({ resourceId: b.resourceId, quantity: roundQty(b.quantityPerUnit * quantity), step: b.step }));
   return findShortages(needs, getResourcesByIds(tx, needs.map((n) => n.resourceId)));
 }
 
@@ -227,8 +227,11 @@ export function explode(tx: Db | Tx, productId: number, quantity: number, taken 
 }
 
 /** Every material a plan's orders need, summed (the shortage check covers sub-orders too). */
-function planMaterials(plan: Plan): { resourceId: number; quantityPerUnit: number }[] {
-  const own = plan.product.bom.map((b) => ({ resourceId: b.resourceId, quantityPerUnit: roundQty(b.quantityPerUnit * plan.quantity) }));
+function planMaterials(plan: Plan): { resourceId: number; quantityPerUnit: number; step?: string }[] {
+  const stepAt = new Map(plan.product.operations.map((o) => [o.sequence, o.stationName]));
+  const own = plan.product.bom.map((b) => ({
+    resourceId: b.resourceId, quantityPerUnit: roundQty(b.quantityPerUnit * plan.quantity), step: stepAt.get(b.operationSeq),
+  }));
   return [...own, ...plan.subs.flatMap((s) => planMaterials(s.plan))];
 }
 
