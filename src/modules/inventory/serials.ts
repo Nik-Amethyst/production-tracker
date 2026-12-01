@@ -155,6 +155,19 @@ export function newSerials(tx: Tx, resourceId: number, count: number, ymd: strin
   return nextNumbers(prefix, [...used, ...also], count, 3);
 }
 
+/**
+ * The lots (in the ledger) or serials (on units) of a stock item that start with `prefix`: numbers
+ * already given out, which a finished order must not give out again (ADR-36, ADR-48).
+ */
+export function stockNumbersLike(db: Db | Tx, resourceId: number, kind: 'LOT' | 'SERIAL', prefix: string): string[] {
+  if (kind === 'LOT') {
+    return db.selectDistinct({ lot: stockMovements.lot }).from(stockMovements)
+      .where(and(eq(stockMovements.resourceId, resourceId), like(stockMovements.lot, `${prefix}%`))).all().map((r) => r.lot ?? '');
+  }
+  return db.select({ serial: serialUnits.serial }).from(serialUnits)
+    .where(and(eq(serialUnits.resourceId, resourceId), like(serialUnits.serial, `${prefix}%`))).all().map((r) => r.serial);
+}
+
 // ---------- a product's own stock item ----------
 
 /**

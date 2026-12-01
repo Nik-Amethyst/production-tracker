@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '../helpers/db';
 import { CUSTOMER_ID, freeLabourFor, freeMachineFor, seedWorkflow } from '../helpers/fixtures';
-import { orders, serialUnits } from '@/shared/db/schema';
+import { orders, serialUnits, stockMovements } from '@/shared/db/schema';
+import { localYmd } from '@/shared/dates';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
 import { createProduct, saveDefinition } from '@/modules/catalog';
-import { getResourcesByIds, productItemId, receive } from '@/modules/inventory';
+import { getResourcesByIds, newLot, newSerials, productItemId, receive } from '@/modules/inventory';
 import {
   cancelOrder, completeStep, createOrder, getOrderByCode, getOrderRoute, listOrders, startStep,
 } from '@/modules/production';
@@ -223,5 +224,38 @@ describe('lot and serial numbers on stock items', () => {
     expect(r({ resourceId: ids.screwItem, quantity: 1.5, lot: 'L1', serials: ['A', 'B'] })).toMatchObject({ ok: false, error: { message: 'Pedicle screw has serial numbers: receive whole units' } });
     expect(r({ resourceId: ids.screwItem, quantity: 2, lot: 'L1', serials: ['A', 'B'] }).ok).toBe(true);
     expect(r({ resourceId: ids.screwItem, quantity: 1, lot: 'L1', serials: ['B'] })).toMatchObject({ ok: false, error: { message: 'Pedicle screw serial B is already in the system' } });
+  });
+});
+
+describe('numbers made by a sub-order and by a receipt do not collide (ADR-36, ADR-48)', () => {
+  const at = now.toISOString();
+  const ymd = localYmd(now);
+  const ref = { receiptId: null, receiptCode: null, actor: null, at };
+  /** A receipt with its lot and serials left blank, numbered as postReceipt numbers them. */
+  function receiveBlank(resourceId: number, quantity: number, serial: boolean) {
+    must(db.transaction((tx) => receive(tx, [{
+      resourceId, quantity, lot: newLot(tx, resourceId, ymd), ...(serial ? { serials: newSerials(tx, resourceId, quantity, ymd) } : {}),
+    }], ref)));
+  }
+
+  it('a sub-order finished the same day as a receipt of rods gets a different lot', () => {
+    receiveBlank(ids.rodItem, 1, false); // LOT-XROD-<day>-01, taken by the kit below
+    const received = db.select().from(stockMovements).where(eq(stockMovements.resourceId, ids.rodItem)).all()[0].lot;
+    order(ids.kit, 1); // 2 rods: 1 from stock, SUB-0001 makes 1
+    runStep('SUB-0001');
+    expect(card('SUB-0001').lot).not.toBe(received);
+    const lots = new Set(db.select().from(stockMovements).where(eq(stockMovements.resourceId, ids.rodItem)).all().map((m) => m.lot).filter(Boolean));
+    expect(lots.size).toBe(2);
+  });
+
+  it('a sub-order\'s serials skip numbers a receipt already gave out that day', () => {
+    must(db.transaction((tx) => receive(tx, [{ resourceId: res.TI64, quantity: 30, lot: 'TI-EXTRA' }], ref)));
+    receiveBlank(ids.screwItem, 100, true); // SN-XSCREW-<day>-001 … -100
+    order(ids.kit, 20); // takes the 100 screws in stock
+    order(ids.kit, 20); // a sub-order makes 100 more screws
+    const sub = listOrders(db, { subOrders: true }, now).find((o) => o.product === 'Pedicle screw' && o.quantity === 100)!;
+    runStep(sub.code);
+    expect(card(sub.code).status).toBe('COMPLETED');
+    expect(db.select().from(serialUnits).where(eq(serialUnits.resourceId, ids.screwItem)).all()).toHaveLength(200);
   });
 });

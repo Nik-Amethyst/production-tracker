@@ -8,7 +8,7 @@ import { runCommand } from '@/shared/db/command';
 import type { Db, Tx } from '@/shared/db/client';
 import {
   consume, getResourcesByIds, hasMovementsForStep, isStocked, pickSerials, productItemId, receive, release, reserve, reservedForOrder,
-  returnSerials, takeSerials, type Line, type MovementRef, type ResourceView,
+  returnSerials, stockNumbersLike, takeSerials, type Line, type MovementRef, type ResourceView,
 } from '@/modules/inventory';
 import { hasEventsForLabourer, hasEventsForMachine, hasEventsForStep, record, type EventType, type NewEvent } from '@/modules/traceability';
 import { getMachine, getProductCode, listStations, orderability } from '@/modules/catalog';
@@ -511,10 +511,14 @@ export function createCustomerOrder(
 function assignDeviceIds(tx: Tx, o: OrderRow, now: Date): { lot: string | null; serials: string[] } {
   const productCode = getProductCode(tx, o.productId) ?? `P${o.productId}`;
   const day = localYmd(now).slice(2).replace(/-/g, '');
+  // ADR-47, ADR-48: a receipt of the product's stock item may have numbered lots or serials the same day.
+  const itemId = productItemId(tx, o.productId);
   const numbers = (kind: 'SERIAL' | 'LOT', count: number) => {
     const prefix = `${kind === 'SERIAL' ? 'SN' : 'LOT'}-${productCode}-${day}-`;
-    const taken = tx.select({ code: deviceIds.code }).from(deviceIds).where(like(deviceIds.code, `${prefix}%`)).all()
-      .map((r) => Number(r.code.slice(prefix.length))).filter(Number.isFinite);
+    const taken = [
+      ...tx.select({ code: deviceIds.code }).from(deviceIds).where(like(deviceIds.code, `${prefix}%`)).all().map((r) => r.code),
+      ...(itemId === null ? [] : stockNumbersLike(tx, itemId, kind, prefix)),
+    ].map((c) => Number(c.slice(prefix.length))).filter(Number.isFinite);
     let next = taken.length ? Math.max(...taken) + 1 : 1;
     const codes = Array.from({ length: count }, () => `${prefix}${String(next++).padStart(2, '0')}`);
     if (codes.length) tx.insert(deviceIds).values(codes.map((code) => ({ orderId: o.id, kind, code }))).run();
