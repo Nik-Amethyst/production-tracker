@@ -92,7 +92,7 @@ describe('ordering a product made of products', () => {
     expect(kit.code).toBe('ORD-0001');
     const subs = card(kit.code).subOrders;
     expect(subs.map((s) => [s.code, s.product, s.quantity])).toEqual([['SUB-0001', 'Spinal rod', 6], ['SUB-0002', 'Pedicle screw', 25]]);
-    for (const s of subs) expect(card(s.code)).toMatchObject({ parent: { code: 'ORD-0001' }, customer: { id: CUSTOMER_ID }, dueDate: '2026-12-20' });
+    for (const s of subs) expect(card(s.code)).toMatchObject({ parent: { code: 'ORD-0001', status: 'ACTIVE' }, customer: { id: CUSTOMER_ID }, dueDate: '2026-12-20' });
     // The 4 in stock are reserved for the kit, so no other order counts them.
     expect(stock(ids.rodItem)).toMatchObject({ onHand: 4, reserved: 4, available: 0 });
     expect(eventsOfType(db, kit.id, 'CREATED')[0].payload).toMatchObject({

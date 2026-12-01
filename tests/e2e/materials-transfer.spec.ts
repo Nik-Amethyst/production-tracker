@@ -33,6 +33,11 @@ test('the kit shows its parts; its packing step waits for them', async ({ page }
 
   await page.getByRole('link', { name: 'SUB-0001' }).click();
   await expect(page.getByTestId('parent-order')).toHaveText('Makes parts for ORD-0015');
+  // It goes with its order: no Cancel the server would refuse; the kit itself can be cancelled.
+  await expect(page.getByRole('button', { name: 'Start SUB-0001' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cancel order SUB-0001' })).toHaveCount(0);
+  await page.goto('/orders/ORD-0015');
+  await expect(page.getByRole('button', { name: 'Cancel order ORD-0015' })).toBeVisible();
 });
 
 test('starting a step moves the order to its station and machine', async ({ page }) => {

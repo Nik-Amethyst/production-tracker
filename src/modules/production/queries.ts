@@ -57,7 +57,7 @@ export type OrderCard = {
   /** ADR-47: where the order's work is now (Stock, "<Station> - <Machine>", Finished Good Stock, Used in …). */
   location: string;
   /** ADR-47: a sub-order: the order that uses what it makes (null for orders people create). */
-  parent: { id: number; code: string } | null;
+  parent: { id: number; code: string; status: OrderStatus } | null;
   /** ADR-47: the sub-orders making this order's components, with the operation that uses each. */
   subOrders: { id: number; code: string; product: string; quantity: number; status: OrderStatus; location: string; operationId: number | null }[];
   /** ADR-47: unfinished sub-orders the current operation waits for (it cannot start until they are done). */
@@ -117,7 +117,7 @@ function loadCards(db: Db, now: Date): OrderCard[] {
     if (d.kind === 'LOT') n.lot = d.code; else n.serials.push(d.code);
     numbers.set(d.orderId, n);
   }
-  const codeOf = new Map(rows.map((o) => [o.id, o.code]));
+  const byId = new Map(rows.map((o) => [o.id, o]));
   const children = new Map<number, typeof rows>();
   for (const o of rows) if (o.parentOrderId !== null) children.set(o.parentOrderId, [...(children.get(o.parentOrderId) ?? []), o]);
   return rows.map((o) => {
@@ -147,7 +147,7 @@ function loadCards(db: Db, now: Date): OrderCard[] {
         return { serials: n.serials, lot: n.lot, deviceIds: [...(n.lot ? [n.lot] : []), ...n.serials] };
       })(),
       location: o.location,
-      parent: o.parentOrderId === null ? null : { id: o.parentOrderId, code: codeOf.get(o.parentOrderId) ?? '?' },
+      parent: o.parentOrderId === null ? null : (() => { const p = byId.get(o.parentOrderId); return { id: o.parentOrderId, code: p?.code ?? '?', status: (p?.status ?? 'CANCELLED') as OrderStatus }; })(),
       subOrders: (children.get(o.id) ?? []).map((c) => ({
         id: c.id, code: c.code, product: c.product, quantity: c.quantity, status: c.status as OrderStatus, location: c.location, operationId: c.parentOperationId,
       })),
