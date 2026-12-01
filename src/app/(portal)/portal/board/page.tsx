@@ -13,7 +13,7 @@ export const metadata = { title: 'Production board' };
  */
 export default async function PortalBoardPage() {
   const user = await requireCustomer();
-  const mine = (o: OrderCard) => o.customer?.id === user.customerId;
+  const mine = (o: OrderCard) => o.customer?.id === user.customerId && o.parent === null;
   const columns = getBoard(getDb(), new Date()).map((c) => ({
     step: c.step, inProgress: c.inProgress.filter(mine), waiting: c.waiting.filter(mine), approval: c.approval.filter(mine),
   }));

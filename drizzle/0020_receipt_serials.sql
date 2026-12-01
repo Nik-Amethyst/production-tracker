@@ -1,0 +1,1 @@
+ALTER TABLE `receipt_lines` ADD `serials` text DEFAULT '' NOT NULL;

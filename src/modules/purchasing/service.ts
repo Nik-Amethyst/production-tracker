@@ -32,6 +32,8 @@ const lineSchema = z.object({
   expiresOn: z.string({ error: 'Expiry date must be a date' }).trim().nullish()
     .transform((s) => (s ? s : null))
     .refine((s) => s === null || isCalendarDate(s), { error: 'Expiry date must be a valid date (YYYY-MM-DD)' }),
+  /** ADR-47: serial numbers, one per line or comma-separated; only for a material with serial numbers. */
+  serials: z.string({ error: 'Serial numbers must be text' }).max(20_000, { error: 'Too many serial numbers' }).default(''),
 });
 
 const headerSchema = z.object({
@@ -47,7 +49,10 @@ const headerSchema = z.object({
   lines: z.array(lineSchema, { error: 'Lines must be a list' }),
 });
 
-export type ReceiptLineInput = { resourceId: number; quantity: number; uomId: number; lot: string; expiresOn?: string | null };
+export type ReceiptLineInput = { resourceId: number; quantity: number; uomId: number; lot: string; expiresOn?: string | null; serials?: string };
+
+/** "SN-1, SN-2\nSN-3" → [SN-1, SN-2, SN-3] (ADR-47). */
+export const serialList = (text: string | undefined): string[] => (text ?? '').split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
 export type ReceiptInput = {
   supplier: string; supplierRef: string; receivedDate: string; note: string; lines: ReceiptLineInput[];
 };
@@ -84,6 +89,9 @@ function checkLines(tx: Tx, lines: ReceiptLineInput[], checkUnits = false, recei
     if (checkUnits && !convertibleUoms(tx, v.id).some((u) => u.id === l.uomId && (u.active || u.id === v.uomId))) {
       return err('INVALID_INPUT', `${v.name} cannot be received in that unit`, 'uomId');
     }
+    // ADR-47: lot numbers are needed to post; serials only for a material that has them.
+    if (posting && v.hasLot && !v.hasExpiry && !l.lot.trim()) return err('INVALID_INPUT', `Line ${i + 1}: ${v.name} has lot numbers, so give it a lot`, 'lot');
+    if (!v.hasSerial) l.serials = '';
     if (!v.hasExpiry) {
       l.expiresOn = null;
       continue;
@@ -104,7 +112,7 @@ function insertLines(tx: Tx, receiptId: number, lines: ReceiptLineInput[]): void
   for (const l of lines) {
     tx.insert(receiptLines).values({
       receiptId, resourceId: l.resourceId, quantity: roundQty(l.quantity), uomId: l.uomId, lot: l.lot,
-      expiresOn: l.expiresOn ?? null,
+      expiresOn: l.expiresOn ?? null, serials: serialList(l.serials).join('\n'),
     }).run();
   }
 }
@@ -202,7 +210,7 @@ export function postReceipt(
     const at = ctx.now.toISOString();
     const actor = normaliseActor(ctx.actor);
     const rec = receive(
-      tx, lines.map((l, i) => ({ resourceId: l.resourceId, quantity: converted[i], lot: l.lot || null, expiresOn: l.expiresOn })),
+      tx, lines.map((l, i) => ({ resourceId: l.resourceId, quantity: converted[i], lot: l.lot || null, expiresOn: l.expiresOn, serials: serialList(l.serials) })),
       { receiptId: r.value.id, receiptCode: r.value.code, actor, at },
     );
     if (!rec.ok) return rec;

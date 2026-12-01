@@ -28,6 +28,34 @@ import { roundQty } from '@/shared/qty';
 import { cn } from '@/lib/utils';
 
 
+/**
+ * The sub-orders making this order's components (ADR-47), and which step uses each. A step that
+ * uses components starts once every sub-order for it is finished.
+ */
+function Parts({ order }: { order: OrderCard }) {
+  return (
+    <section aria-labelledby="parts-h" className="grid gap-2">
+      <h2 id="parts-h" className="text-base font-semibold">Parts made for this order</h2>
+      {order.waitingFor.length > 0 && (
+        <p className="text-risk">{order.stepName} waits for {order.waitingFor.join(', ')} to finish.</p>
+      )}
+      <ul aria-label="Sub-orders" className="grid gap-1">
+        {order.subOrders.map((s) => {
+          const step = order.route.find((r) => r.id === s.operationId);
+          return (
+            <li key={s.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <Link href={`/orders/${encodeURIComponent(s.code)}`} className="font-medium underline-offset-3 hover:underline">{s.code}</Link>
+              <span>{s.product} × {s.quantity}</span>
+              <StatusBadge status={s.status} />
+              <span className="text-muted-foreground">for {step?.name ?? 'a step'} · {s.location}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   return { title: safeDecode(code) ?? 'Order not found' };
@@ -89,6 +117,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ co
             </IfCan>
           </section>
         )}
+        {order.subOrders.length > 0 && <Parts order={order} />}
         <section aria-labelledby="progress-h" className="grid gap-3">
           <h2 id="progress-h" className="text-base font-semibold">Progress</h2>
           <OrderStepper progress={progress} status={order.status} />
@@ -150,6 +179,14 @@ function OrderMeta({ order }: { order: OrderCard }) {
           <span aria-hidden>·</span>
         </>
       )}
+      {order.parent && (
+        <>
+          <span data-testid="parent-order">Makes parts for <Link href={`/orders/${encodeURIComponent(order.parent.code)}`} className="font-medium underline underline-offset-3">{order.parent.code}</Link></span>
+          <span aria-hidden>·</span>
+        </>
+      )}
+      <span data-testid="order-location">Location: {order.location}</span>
+      <span aria-hidden>·</span>
       {order.customerOrder && (
         <>
           <span data-testid="customer-order">Item {order.customerOrder.item} of {order.customerOrder.items} in {order.customerOrder.code}</span>

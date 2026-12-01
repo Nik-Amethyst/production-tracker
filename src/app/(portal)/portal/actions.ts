@@ -63,7 +63,7 @@ export async function decideApprovalAction(
     const db = getDb();
     const now = new Date();
     const order = getOrderByCode(db, code, now);
-    if (!order || user.customerId === null || order.customer?.id !== user.customerId) {
+    if (!order || user.customerId === null || order.customer?.id !== user.customerId || order.parent !== null) {
       return { ok: false, error: 'Order not found. Reload the page.', stale: true };
     }
     const ctx = { actor: user.name, now };

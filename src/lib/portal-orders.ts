@@ -48,5 +48,8 @@ export function forCustomer(o: OrderCard): OrderCard {
     ...o,
     labour: null, machine: null, shortages: [],
     operation: o.operation && { ...o.operation, recipe: [], capacity: null },
+    // ADR-47: sub-orders and machine names are the factory's business.
+    parent: null, subOrders: [], waitingFor: [],
+    location: o.status !== 'ACTIVE' ? o.location : (o.stepName ?? o.location),
   };
 }

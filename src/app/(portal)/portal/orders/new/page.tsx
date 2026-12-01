@@ -24,7 +24,7 @@ export default async function PortalNewOrderPage({ searchParams }: { searchParam
     const group = getCustomerOrder(db, againCode, now);
     const single = group ? null : getOrderByCode(db, againCode, now);
     source = group?.customerId === user.customerId ? group.items
-      : single?.customer?.id === user.customerId ? [single] : null;
+      : single?.customer?.id === user.customerId && single.parent === null ? [single] : null;
   }
   const offered = new Set(products.map((p) => p.id));
   const initial = (source ?? []).filter((o) => offered.has(o.productId)).slice(0, MAX_ITEMS)

@@ -59,6 +59,7 @@ function toInput(input: Raw): Partial<purchasing.ReceiptInput> {
           const r = isRecord(l) ? l : {};
           return {
             resourceId: num(r.resourceId), quantity: num(r.quantity), uomId: num(r.uomId), lot: text(r.lot), expiresOn: text(r.expiresOn),
+            serials: text(r.serials),
           };
         }) as never)
       : (input.lines as never),

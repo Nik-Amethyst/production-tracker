@@ -37,13 +37,13 @@ export default async function ReceiptPage({ params }: { params: Promise<{ code: 
       .filter((m) => m.active || used.has(m.id))
       .map((m) => ({
         id: m.id, label: m.active ? m.name : `${m.name} (archived)`, unit: m.unit, uomId: m.uomId,
-        uoms: convertibleUoms(db, m.id).map((u) => ({ id: u.id, code: u.code })), hasExpiry: m.hasExpiry,
+        uoms: convertibleUoms(db, m.id).map((u) => ({ id: u.id, code: u.code })), hasExpiry: m.hasExpiry, hasLot: m.hasLot, hasSerial: m.hasSerial,
       }));
     editor = (
       <ReceiptEditor key={r.version} id={r.id} code={r.code} version={r.version} materials={materials}
         initial={{
           supplier: r.supplier, supplierRef: r.supplierRef, receivedDate: r.receivedDate, note: r.note,
-          lines: r.lines.map((l) => ({ resourceId: l.resourceId, quantity: l.quantity, uomId: l.uomId, lot: l.lot, expiresOn: l.expiresOn })),
+          lines: r.lines.map((l) => ({ resourceId: l.resourceId, quantity: l.quantity, uomId: l.uomId, lot: l.lot, expiresOn: l.expiresOn, serials: l.serials })),
         }} />
     );
   }

@@ -19,13 +19,16 @@ export type MaterialOption = {
   id: number; label: string; unit: string; uomId: number; uoms: { id: number; code: string }[];
   /** Each lot needs an expiry date (ADR-35). */
   hasExpiry?: boolean;
+  /** ADR-47: every line needs a lot; every unit needs a serial. */
+  hasLot?: boolean;
+  hasSerial?: boolean;
 };
 export type DraftValue = {
   supplier: string; supplierRef: string; receivedDate: string; note: string;
-  lines: { resourceId: number; quantity: number; uomId: number; lot: string; expiresOn?: string | null }[];
+  lines: { resourceId: number; quantity: number; uomId: number; lot: string; expiresOn?: string | null; serials?: string }[];
 };
 
-type Line = { key: number; resourceId: string; qty: string; uomId: string; lot: string; expiresOn: string };
+type Line = { key: number; resourceId: string; qty: string; uomId: string; lot: string; expiresOn: string; serials: string };
 
 const selectClass = 'h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
 const th = 'px-3 py-2 text-left font-normal';
@@ -54,7 +57,7 @@ export function ReceiptEditor({
   const [note, setNote] = useState(initial.note);
   const [lines, setLines] = useState<Line[]>(() => initial.lines.map((l) => ({
     key: ++counter.current, resourceId: String(l.resourceId), qty: String(l.quantity), uomId: String(l.uomId), lot: l.lot,
-    expiresOn: l.expiresOn ?? '',
+    expiresOn: l.expiresOn ?? '', serials: l.serials ?? '',
   })));
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -83,6 +86,8 @@ export function ReceiptEditor({
       resourceId: l.resourceId, quantity: l.qty, uomId: l.uomId, lot: l.lot,
       // Only a material with expiry sends its date (ADR-35).
       expiresOn: material(l.resourceId)?.hasExpiry ? l.expiresOn : '',
+      // ADR-47: only a material with serial numbers sends them.
+      serials: material(l.resourceId)?.hasSerial ? l.serials : '',
     })),
   });
 
@@ -123,7 +128,7 @@ export function ReceiptEditor({
 
   const headerErr = (f: string) => (error?.field === f ? error.message : undefined);
   const hdr = (f: string) => (error?.field === f ? { 'aria-invalid': true as const, 'aria-describedby': `${uid}-${f}-error` } : {});
-  const lineFields = ['resourceId', 'quantity', 'uomId', 'lot', 'expiresOn', 'lines'];
+  const lineFields = ['resourceId', 'quantity', 'uomId', 'lot', 'expiresOn', 'serials', 'lines'];
   const lineError = error && (!error.field || lineFields.includes(error.field)) ? error.message : null;
 
   const changes = lines.map((l, i) => ({ l, m: material(l.resourceId), stock: stockOf(i) }));
@@ -215,7 +220,8 @@ export function ReceiptEditor({
                     </td>
                     <td className={`${td} max-sm:col-span-2`}>
                       <CellLabel>Lot</CellLabel>
-                      <input aria-label={`Line ${n} lot`} value={l.lot} maxLength={40} autoComplete="off"
+                      <input aria-label={`Line ${n} lot`} value={l.lot} maxLength={40} autoComplete="off" required={m?.hasLot}
+                        placeholder={m?.hasLot ? 'Required' : 'Optional'}
                         className="h-8 w-full rounded-lg sm:w-36 border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                         onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, lot: v })); }} />
                       {m?.hasExpiry && (
@@ -224,6 +230,16 @@ export function ReceiptEditor({
                           <input aria-label={`Line ${n} expires`} type="date" value={l.expiresOn}
                             className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                             onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, expiresOn: v })); }} />
+                        </label>
+                      )}
+                      {m?.hasSerial && (
+                        <label className="mt-1.5 grid gap-1 text-[0.8125rem] text-muted-foreground">
+                          Serial numbers, one per unit
+                          <textarea aria-label={`Line ${n} serial numbers`} value={l.serials} rows={3}
+                            placeholder="One per line or comma-separated"
+                            className="w-full rounded-lg border border-input bg-transparent px-2 py-1 font-mono text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 sm:w-56"
+                            onChange={(e) => { const v = e.currentTarget.value; patch(l.key, (x) => ({ ...x, serials: v })); }} />
+                          <span>{l.serials.split(/[\n,]+/).filter((s) => s.trim()).length} entered</span>
                         </label>
                       )}
                     </td>
@@ -250,7 +266,7 @@ export function ReceiptEditor({
         </div>
         <div>
           <Button type="button" variant="outline" size="sm"
-            onClick={() => setLines((all) => [...all, { key: ++counter.current, resourceId: '', qty: '1', uomId: '', lot: '', expiresOn: '' }])}>
+            onClick={() => setLines((all) => [...all, { key: ++counter.current, resourceId: '', qty: '1', uomId: '', lot: '', expiresOn: '', serials: '' }])}>
             <Plus aria-hidden />Add line
           </Button>
         </div>

@@ -44,7 +44,7 @@ export default async function PortalOrderPage({ params }: { params: Promise<{ co
     return <CustomerOrderPage group={group} />;
   }
   const order = decoded === null ? null : getOrderByCode(db, decoded, new Date());
-  if (!order || order.customer?.id !== user.customerId) notFound();
+  if (!order || order.customer?.id !== user.customerId || order.parent !== null) notFound();
 
   const progress = getOrderProgress(db, order.id);
   const events = timeline(db, order.id);

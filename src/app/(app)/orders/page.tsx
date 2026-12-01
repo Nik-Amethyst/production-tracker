@@ -36,15 +36,16 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const late = one(sp.late) === '1';
   const atRisk = one(sp.atRisk) === '1';
   const short = one(sp.short) === '1';
+  const subs = one(sp.sub) === '1';
   const filter: OrderFilter = {
     q, status, priority, stepId: step?.id, late: late || undefined, atRisk: atRisk || undefined,
-    short: short || undefined,
+    short: short || undefined, subOrders: subs || undefined,
   };
   const orders = listOrders(db, filter, new Date());
   const filtered = Object.values(filter).some((v) => v !== undefined);
   return (
     <>
-      <PageHeader title="Orders" description="All orders, newest first." />
+      <PageHeader title="Orders" description="All orders, newest first. Sub-orders (SUB-…), which make parts for an order, are shown when you ask." />
       <form method="get" action="/orders" role="search" aria-label="Filter orders" className="mb-3 flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
           Search
@@ -83,6 +84,10 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           <input type="checkbox" name="short" value="1" defaultChecked={short} className="size-4 accent-primary" />
           Material out of stock only
         </label>
+        <label className="flex h-8 items-center gap-2 text-sm">
+          <input type="checkbox" name="sub" value="1" defaultChecked={subs} className="size-4 accent-primary" />
+          Show sub-orders
+        </label>
         <button type="submit" className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/30">
           Apply
         </button>
@@ -99,7 +104,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
         </div>
       ) : (
       <div className="relative overflow-x-auto rounded-lg border border-border bg-card">
-        <table className="w-full min-w-[70rem] text-sm">
+        <table className="w-full min-w-[78rem] text-sm">
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>
               <th scope="col" className={th}>Order</th>
@@ -107,6 +112,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
               <th scope="col" className={th}>Customer</th>
               <th scope="col" className={th}>Step</th>
               <th scope="col" className={th}>Stage</th>
+              <th scope="col" className={th}>Location</th>
               <th scope="col" className={th}>Priority</th>
               <th scope="col" className={th}>Due date</th>
               <th scope="col" className={th}>Expires</th>
@@ -122,6 +128,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     <Link href={`/orders/${o.code}`} className="rounded-sm font-medium underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">
                       {o.code}
                     </Link>
+                    {o.parent && <span className="block text-[0.8125rem] text-muted-foreground">for {o.parent.code}</span>}
                   </td>
                   <td className="px-3 py-2.5">{o.product}</td>
                   <td className="px-3 py-2.5">{o.customer?.name ?? <span className="text-muted-foreground">–</span>}</td>
@@ -136,8 +143,9 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                     </span>
                   </td>
                   <td className="px-3 py-2.5 text-muted-foreground">
-                    {o.stage === 'IN_PROGRESS' ? 'In progress' : o.stage === 'WAITING' ? 'Waiting' : o.stage === 'APPROVAL' ? 'Customer approval' : '—'}
+                    {o.stage === 'IN_PROGRESS' ? 'In progress' : o.stage === 'WAITING' ? (o.waitingFor.length ? 'Waiting for parts' : 'Waiting') : o.stage === 'APPROVAL' ? 'Customer approval' : '—'}
                   </td>
+                  <td className="px-3 py-2.5" data-testid="location">{o.location}</td>
                   <td className="px-3 py-2.5">
                     {o.priority === 'URGENT'
                       ? <span className="inline-flex items-center gap-1 font-medium"><ArrowUp aria-hidden className="size-3.5" />Urgent</span>

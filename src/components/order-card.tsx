@@ -66,6 +66,7 @@ export function OrderCardView({ order, resources, labour, machines, atCapacity, 
       </div>
 
       <p className="line-clamp-2 leading-snug">{order.product}</p>
+      {order.parent && !customerView && <p className="-mt-1 text-[0.8125rem] text-muted-foreground" data-testid="card-parent">Part for {order.parent.code}</p>}
       {order.customer && !customerView && <p className="-mt-1 truncate text-[0.8125rem] text-muted-foreground" data-testid="card-customer">{order.customer.name}</p>}
 
       <p className="flex flex-wrap items-center gap-x-1.5 text-[0.8125rem] text-muted-foreground tabular-nums">
@@ -134,8 +135,11 @@ export function StartButton({
   atCapacity: boolean; inProgressCount: number;
 }) {
   const reasonId = useId();
-  if (atCapacity) {
-    const reason = `${step.name} is at capacity (${inProgressCount}/${step.capacity})`;
+  // ADR-47: a step that uses components waits for the sub-orders making them.
+  if (atCapacity || order.waitingFor.length > 0) {
+    const reason = order.waitingFor.length > 0
+      ? `Waits for ${order.waitingFor.join(', ')} to make its parts`
+      : `${step.name} is at capacity (${inProgressCount}/${step.capacity})`;
     // A disabled button gets no pointer or focus events, so the tooltip hangs off a focusable wrapper.
     return (
       <Tooltip>

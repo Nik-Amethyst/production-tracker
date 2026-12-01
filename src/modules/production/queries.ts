@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
 import type { Db } from '@/shared/db/client';
-import { listMachines, listStations, orderability, type ShelfLife, type Station } from '@/modules/catalog';
+import { listMachines, listStations, type ShelfLife, type Station } from '@/modules/catalog';
 import { isExpired } from '@/shared/dates';
 import { getResourcesByIds } from '@/modules/inventory';
 import { timeline } from '@/modules/traceability';
@@ -11,7 +11,7 @@ import { loadRoute, loadRoutes, type RouteStep } from './route';
 import type { OrderStatus, Priority, Stage, StepDef } from './domain/machine';
 import { compareForColumn, isAtRisk, isLate } from './domain/status';
 import { findShortages, remainingNeeds, type Shortage } from './domain/shortage';
-import { orderShortages } from './service';
+import { explode, planShortages } from './service';
 import { capacityOf, isFull } from './capacity';
 
 /** An operation of an order's route without its recipe (stepper, progress). */
@@ -163,8 +163,9 @@ function loadCards(db: Db, now: Date): OrderCard[] {
  * prompt. Empty when the product cannot be found or ordered (createOrder reports that).
  */
 export function checkOrderMaterials(db: Db, productId: number, quantity: number): Shortage[] {
-  const p = orderability(db, productId);
-  return p.ok ? orderShortages(db, p.value.bom, quantity) : [];
+  // The whole tree (ADR-47): the order and the sub-orders it would make.
+  const p = explode(db, productId, quantity);
+  return p.ok ? planShortages(db, [p.value]) : [];
 }
 
 /** Active stations in sortOrder, plus archived ones that still hold an active order. */
