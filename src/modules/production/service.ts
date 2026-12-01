@@ -636,7 +636,11 @@ export function startStep(
     const location = locationOf(step.name, machine?.name ?? null);
     const picked = pickSerials(tx, stockedLines(tx, step, order.quantity), { orderId: order.id, orderCode: order.code, at: ctx.now.toISOString() }, location);
     if (!picked.ok) return picked;
-    tx.update(orders).set({ location }).where(and(eq(orders.parentOrderId, order.id), eq(orders.parentOperationId, step.id), eq(orders.status, 'COMPLETED'))).run();
+    // Not the parts a step already used before a rework sent the order back here: they stay used.
+    tx.update(orders).set({ location }).where(and(
+      eq(orders.parentOrderId, order.id), eq(orders.parentOperationId, step.id), eq(orders.status, 'COMPLETED'),
+      sql`${orders.location} NOT LIKE 'Used in %'`,
+    )).run();
     record(tx, [event(order, 'STARTED', step, ctx, {
       labourId: who.value.id, labourName: who.value.name, labourRole: who.value.role,
       ...(machine ? { machineId: machine.id, machineCode: machine.code, machineName: machine.name } : {}),

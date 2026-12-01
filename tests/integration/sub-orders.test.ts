@@ -9,7 +9,7 @@ import type { Result } from '@/shared/result';
 import { createProduct, saveDefinition } from '@/modules/catalog';
 import { getResourcesByIds, newLot, newSerials, productItemId, receive } from '@/modules/inventory';
 import {
-  cancelOrder, completeStep, createOrder, getOrderByCode, getOrderRoute, listOrders, startStep,
+  cancelOrder, completeStep, createOrder, failInspection, getOrderByCode, getOrderRoute, listOrders, startStep,
 } from '@/modules/production';
 import { eventsOfType } from '@/modules/traceability';
 
@@ -164,6 +164,32 @@ describe('running a kit', () => {
       .toEqual(new Set(['Used in ORD-0001']));
     const done = eventsOfType(db, kit.id, 'COMPLETED_STEP').at(-1)!.payload as { lines: { resourceId: number; serials?: string[] }[] };
     expect(done.lines.find((l) => l.resourceId === ids.screwItem)!.serials).toHaveLength(25);
+  });
+
+  it('after a rework, starting the step again leaves the parts it already used as used', () => {
+    const kit2 = product('XKIT2', 'Rod pair', {
+      operations: [
+        { sequence: 1, stationId: st.PACK, instructions: '', resources: [] },
+        { sequence: 2, stationId: st.QC, instructions: '', resources: [] },
+      ],
+      bom: [{ resourceId: ids.rodItem, quantityPerUnit: 2, operationSeq: 1 }],
+      hasLot: true, hasSerial: false,
+    });
+    const o = order(kit2, 1);
+    runStep('SUB-0001');
+    runStep(o.code); // packing uses the 2 rods
+    expect(row('SUB-0001').location).toBe(`Used in ${o.code}`);
+    must(startStep(db, { orderId: o.id, version: row(o.code).version, labourId: freeLabourFor(db, o.id), machineId: freeMachineFor(db, o.id) }, ctx));
+    const qc = row(o.code);
+    const qcRecipe = getOrderRoute(db, o.id).find((s) => s.id === qc.currentOperationId)!.recipe;
+    const pack = getOrderRoute(db, o.id).find((s) => s.sequence === 1)!;
+    must(failInspection(db, {
+      orderId: o.id, version: qc.version, reworkOperationId: pack.id, reason: 'Scratched',
+      actuals: qcRecipe.map((r) => ({ resourceId: r.resourceId, quantity: r.quantityPerUnit })),
+    }, ctx));
+    putRodsInStock(2);
+    must(startStep(db, { orderId: o.id, version: row(o.code).version, labourId: freeLabourFor(db, o.id) }, ctx));
+    expect(row('SUB-0001').location).toBe(`Used in ${o.code}`);
   });
 
   it('a step in progress shows its station and machine as the location', () => {
