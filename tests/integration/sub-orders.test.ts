@@ -192,6 +192,23 @@ describe('running a kit', () => {
     expect(row('SUB-0001').location).toBe(`Used in ${o.code}`);
   });
 
+  it('a sub-order still finishes when its product was given lot and serial numbers after it was made', () => {
+    const rodDef = (hasLot: boolean, hasSerial: boolean) => ({
+      operations: [{ sequence: 1, stationId: st.DESIGN, instructions: '', resources: [] }],
+      bom: [{ resourceId: res.TI64, quantityPerUnit: 0.3, operationSeq: 1 }, { resourceId: res.ARGON, quantityPerUnit: 1, operationSeq: 1 }],
+      hasLot, hasSerial,
+    });
+    must(saveDefinition(db, { id: ids.rod, revision: 1, definition: rodDef(false, false) }, ctx));
+    const sub = order(ids.kit, 1); // its rods sub-order is made without lot numbers
+    must(saveDefinition(db, { id: ids.rod, revision: 2, definition: rodDef(true, true) }, ctx));
+    const rods = card(sub.code).subOrders.find((s) => s.product === 'Spinal rod')!;
+    runStep(rods.code);
+    expect(card(rods.code).status).toBe('COMPLETED');
+    expect(stock(ids.rodItem)).toMatchObject({ onHand: 2, reserved: 2 });
+    expect(db.select().from(serialUnits).where(eq(serialUnits.resourceId, ids.rodItem)).all()).toHaveLength(2);
+    expect(card(rods.code)).toMatchObject({ lot: expect.stringMatching(/^LOT-XROD-/), serials: [expect.any(String), expect.any(String)] });
+  });
+
   it('a step in progress shows its station and machine as the location', () => {
     const rod = order(ids.rod, 1);
     expect(row(rod.code).location).toBe('Stock');

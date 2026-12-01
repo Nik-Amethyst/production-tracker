@@ -708,7 +708,13 @@ export function completeStep(
     const expiresOn = finished && row.shelfLifeAmount && row.shelfLifeUnit
       ? addPeriod(localYmd(ctx.now), row.shelfLifeAmount, row.shelfLifeUnit) : null;
     // Every finished device gets its serial, or the order its lot, to trace it back (ADR-36).
-    const ids = finished ? assignDeviceIds(tx, row, ctx.now) : null;
+    // A sub-order's units go into its product's stock item, which needs the numbers the product has
+    // now (ADR-47), even when they were switched on after the sub-order was made.
+    const item = finished && row.parentOrderId !== null ? productItemId(tx, row.productId) : null;
+    const flags = item === null ? null : getResourcesByIds(tx, [item])[0];
+    const ids = finished
+      ? assignDeviceIds(tx, flags ? { ...row, hasLot: row.hasLot || flags.hasLot, hasSerial: row.hasSerial || flags.hasSerial } : row, ctx.now)
+      : null;
     const events = [event(order, 'COMPLETED_STEP', step!, ctx, { lines: lines.value })];
     if (finished) {
       events.push(event(order, 'FINISHED', step!, ctx, {
