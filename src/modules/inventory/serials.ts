@@ -200,6 +200,12 @@ export function productItemId(db: Db | Tx | Reader, productId: number): number |
     .where(and(eq(resources.kind, 'PRODUCT'), eq(resources.productId, productId))).get()?.id ?? null;
 }
 
+/** Has this stock item ever been booked (ledger rows or serial units)? Then it cannot be deleted. */
+export function hasStockHistory(db: Db | Tx, resourceId: number): boolean {
+  return !!db.select({ id: stockMovements.id }).from(stockMovements).where(eq(stockMovements.resourceId, resourceId)).get()
+    || !!db.select({ id: serialUnits.id }).from(serialUnits).where(eq(serialUnits.resourceId, resourceId)).get();
+}
+
 /** Delete a product's stock item when the product is deleted (only possible while nothing used it). */
 export function deleteProductItem(tx: Tx, productId: number): void {
   tx.delete(resources).where(and(eq(resources.kind, 'PRODUCT'), eq(resources.productId, productId))).run();

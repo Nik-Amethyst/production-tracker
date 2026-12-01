@@ -7,7 +7,7 @@ import { checkVersion, versionField } from '@/shared/versioned';
 import { codeSchema, nameSchema } from '@/shared/codes';
 import { MAX_QTY, MAX_QTY_TEXT, MAX_TEXT } from '@/shared/limits';
 import type { Db, Tx } from '@/shared/db/client';
-import { deleteProductItem, getResourcesByIds, productItemId, upsertProductItem } from '@/modules/inventory';
+import { deleteProductItem, getResourcesByIds, hasStockHistory, productItemId, upsertProductItem } from '@/modules/inventory';
 import { assignMachines, type BusyOn } from './machines';
 import type { PeriodUnit } from '@/shared/dates';
 
@@ -206,6 +206,8 @@ export function deleteProduct(
     // Another product's BOM uses it as a component (ADR-47).
     const item = productItemId(tx, p.id);
     if (item !== null && tx.select({ id: bomLines.id }).from(bomLines).where(eq(bomLines.resourceId, item)).get()) return inUse(p.name);
+    // Its stock item was received, made or used: the ledger keeps pointing at it.
+    if (item !== null && hasStockHistory(tx, item)) return inUse(p.name);
     const opIds = tx.select({ id: sopOperations.id }).from(sopOperations).where(eq(sopOperations.productId, p.id)).all().map((o) => o.id);
     if (opIds.length) tx.delete(sopOperationResources).where(inArray(sopOperationResources.operationId, opIds)).run();
     tx.delete(sopOperations).where(eq(sopOperations.productId, p.id)).run();

@@ -6,7 +6,7 @@ import { orders, serialUnits, stockMovements } from '@/shared/db/schema';
 import { localYmd } from '@/shared/dates';
 import type { Db } from '@/shared/db/client';
 import type { Result } from '@/shared/result';
-import { createProduct, saveDefinition } from '@/modules/catalog';
+import { createProduct, deleteProduct, saveDefinition } from '@/modules/catalog';
 import { getResourcesByIds, newLot, newSerials, productItemId, receive } from '@/modules/inventory';
 import {
   cancelOrder, completeStep, createOrder, failInspection, getOrderByCode, getOrderRoute, listOrders, startStep,
@@ -241,6 +241,15 @@ describe('product definitions with components', () => {
       bom: [{ resourceId: kitItem, quantityPerUnit: 1, operationSeq: 1 }],
     } }, ctx);
     expect(r).toMatchObject({ ok: false, error: { message: 'Spinal fixation kit is made with this product — that would be a loop' } });
+  });
+
+  it('a product whose stock item has stock history is in use: it is not deleted', () => {
+    const p = must(createProduct(db, { code: 'XLOOSE', name: 'Loose part', description: '' }, ctx)).id;
+    must(db.transaction((tx) => receive(tx, [{ resourceId: productItemId(db, p)!, quantity: 3, lot: 'L1' }], {
+      receiptId: null, receiptCode: null, actor: null, at: now.toISOString(),
+    })));
+    expect(deleteProduct(db, { id: p }, () => false)).toMatchObject({ ok: false, error: { code: 'IN_USE' } });
+    expect(productItemId(db, p)).not.toBeNull();
   });
 
   it('components are counted in whole units', () => {
