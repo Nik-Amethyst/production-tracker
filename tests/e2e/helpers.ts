@@ -40,3 +40,26 @@ export async function confirmStart(page: Page, person?: string): Promise<string>
   await dialog.getByRole('button', { name: 'Start', exact: true }).click();
   return chosen;
 }
+
+/**
+ * Turn on "Customer approves after this step" for a station (ADR-43): off in the demo data, it
+ * applies to orders created from now on (each order copies its route when created).
+ */
+export async function turnOnApproval(admin: Page, station = 'Design Review'): Promise<void> {
+  await admin.goto('/setup/stations');
+  await admin.getByRole('button', { name: `Edit ${station}` }).click();
+  const dialog = admin.getByRole('dialog', { name: `Edit ${station}` });
+  await dialog.getByLabel('Customer approves after this step').check();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** Start then complete an order's Design Review on the board; with approval on, it is held for the customer. */
+export async function runDesignReview(admin: Page, code: string): Promise<void> {
+  await admin.goto('/board');
+  const design = admin.getByRole('region', { name: /^Design Review/ });
+  await design.getByRole('list', { name: 'Waiting' }).getByRole('button', { name: `Start ${code}` }).click();
+  await confirmStart(admin);
+  await design.getByRole('list', { name: 'In progress' }).getByRole('button', { name: `Complete ${code}` }).click();
+  await admin.getByRole('dialog').getByRole('button', { name: 'Complete step' }).click();
+}

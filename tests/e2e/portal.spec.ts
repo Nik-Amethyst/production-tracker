@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { confirmStart, resetDemoAsAdmin, signedOut, signInAs } from './helpers';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { confirmStart, resetDemoAsAdmin, runDesignReview, signedOut, signInAs, turnOnApproval } from './helpers';
 
 /** Customer sign-up, sign-in and the portal (ADR-38). */
 test.use(signedOut);
@@ -138,19 +138,47 @@ test('the customer sees each order as on track, late or at risk, and can order i
   await expect(page.getByLabel('Item 1 product')).toHaveValue('');
 });
 
-test('the surgeon approves a finished design and manufacturing goes ahead (ADR-43)', async ({ page }) => {
+/** With approval turned on (off in the demo), the customer places an order and staff finish its Design Review. */
+async function heldForApproval(page: Page, browser: Browser): Promise<Page> {
+  const admin = await (await browser.newContext({ storageState: 'playwright/.auth/admin.json' })).newPage();
+  await turnOnApproval(admin);
   await signInAs(page, 'Customer');
-  // The seeded ORD-0014 finished Design Review and waits for Dr. Mali: first thing on the dashboard.
+  await page.goto('/portal/orders/new');
+  await page.getByLabel('Item 1 product').selectOption({ label: 'Cranial plate' });
+  await page.getByRole('button', { name: 'Place order' }).click();
+  await expect(page).toHaveURL('/portal/orders/CO-0001');
+  await runDesignReview(admin, 'ORD-0016');
+  await expect(admin.getByText('ORD-0016 sent to the customer for approval')).toBeVisible();
+  return admin;
+}
+
+test('customer approval is off in the demo: finishing Design Review moves the order straight on', async ({ page }) => {
+  await signInAs(page, 'Customer');
+  await expect(page.getByRole('list', { name: 'Needs your approval' })).toHaveCount(0);
+  await page.goto('/portal/orders/new');
+  await page.getByLabel('Item 1 product').selectOption({ label: 'Cranial plate' });
+  await page.getByRole('button', { name: 'Place order' }).click();
+  await expect(page).toHaveURL('/portal/orders/CO-0001');
+  const admin = await (await page.context().browser()!.newContext({ storageState: 'playwright/.auth/admin.json' })).newPage();
+  await runDesignReview(admin, 'ORD-0016');
+  await expect(admin.getByText('ORD-0016 sent to the customer for approval')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('approval-panel')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Items' })).toContainText('3D Printing (SLM)');
+});
+
+test('when staff turn approval on, the surgeon approves a finished design and manufacturing goes ahead (ADR-43)', async ({ page, browser }) => {
+  await heldForApproval(page, browser);
+  await page.goto('/portal');
   const ask = page.getByRole('list', { name: 'Needs your approval' });
   await expect(ask.getByRole('listitem')).toHaveCount(1);
-  await expect(ask).toContainText('Design Review for Mandible reconstruction plate × 1');
-  await ask.getByRole('link').click();
-  await expect(page).toHaveURL('/portal/orders/ORD-0014');
+  await expect(ask).toContainText('Design Review for Cranial plate × 1');
+  await page.goto('/portal/orders/ORD-0016');
   await expect(page.getByRole('heading', { level: 1 }).getByTestId('order-health')).toHaveText('Needs your approval');
   await expect(page.getByTestId('portal-where')).toHaveText('Waiting for your approval of Design Review');
 
   await page.getByRole('button', { name: 'Approve Design Review' }).click();
-  await expect(page.getByText('Design Review approved — ORD-0014 moves on')).toBeVisible();
+  await expect(page.getByText('Design Review approved — ORD-0016 moves on')).toBeVisible();
   await expect(page.getByTestId('portal-where')).toHaveText('Waiting for 3D Printing (SLM)');
   await expect(page.getByTestId('approval-panel')).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'History' })).toContainText('Design Review approved by the customer');
@@ -159,27 +187,15 @@ test('the surgeon approves a finished design and manufacturing goes ahead (ADR-4
 });
 
 test('changes go back to Design Review; staff see the hold and can record an answer by email', async ({ page, browser }) => {
-  await signInAs(page, 'Customer');
-  await page.goto('/portal/orders/new');
-  await page.getByLabel('Item 1 product').selectOption({ label: 'Cranial plate' });
-  await page.getByRole('button', { name: 'Place order' }).click();
-  await expect(page).toHaveURL('/portal/orders/CO-0001');
-
-  // The factory does Design Review; completing it asks the customer instead of moving on.
-  const admin = await (await browser.newContext({ storageState: 'playwright/.auth/admin.json' })).newPage();
+  const admin = await heldForApproval(page, browser);
   await admin.goto('/board');
   const design = admin.getByRole('region', { name: /^Design Review/ });
-  await design.getByRole('list', { name: 'Waiting' }).getByRole('button', { name: 'Start ORD-0016' }).click();
-  await confirmStart(admin);
-  await design.getByRole('list', { name: 'In progress' }).getByRole('button', { name: 'Complete ORD-0016' }).click();
-  await admin.getByRole('dialog').getByRole('button', { name: 'Complete step' }).click();
-  await expect(admin.getByText('ORD-0016 sent to the customer for approval')).toBeVisible();
   const held = design.getByRole('list', { name: 'Awaiting approval' }).getByRole('listitem').filter({ hasText: 'ORD-0016' });
   await expect(held.getByTestId('awaiting-approval')).toHaveText('Waiting for customer approval');
   await expect(held.getByRole('button')).toHaveCount(0);
 
   // The surgeon asks for changes from the customer order's page; a reason is required.
-  await page.reload();
+  await page.goto('/portal/orders/CO-0001');
   const panel = page.getByTestId('approval-panel');
   await expect(panel).toContainText('Item 1 · Cranial plate × 1');
   await panel.getByRole('button', { name: 'Ask for changes for ORD-0016' }).click();
@@ -189,13 +205,19 @@ test('changes go back to Design Review; staff see the hold and can record an ans
   await panel.getByRole('button', { name: 'Send changes' }).click();
   await expect(page.getByText('Changes sent — ORD-0016 goes back to Design Review')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Items' })).toContainText('Waiting for Design Review · step 1 of 7');
+  await expect(panel).toHaveCount(0);
+  // The customer's own history says it was them, with their reason.
+  await page.goto('/portal/orders/ORD-0016');
+  await expect(page.locator('main')).toContainText('Customer asked for changes to Design Review — Thicken the rim to 2 mm');
 
   // Staff see why, and it is Design Review's work again.
   await admin.goto('/orders/ORD-0016');
   await expect(admin.getByRole('region', { name: 'Timeline' })).toContainText('Customer asked for changes to Design Review — Thicken the rim to 2 mm');
 
-  // An answer by email: staff record it on the held order, with a note saying how.
-  await admin.goto('/orders/ORD-0014');
+  // The reworked design is held again; this time the answer came by email, so staff record it with a note.
+  await runDesignReview(admin, 'ORD-0016');
+  await expect(admin.getByText('ORD-0016 sent to the customer for approval')).toBeVisible();
+  await admin.goto('/orders/ORD-0016');
   const staffPanel = admin.getByTestId('approval-panel');
   await expect(staffPanel).toContainText('Waiting for the customer to approve Design Review');
   await staffPanel.getByRole('button', { name: 'Record approval' }).click();
@@ -203,7 +225,7 @@ test('changes go back to Design Review; staff see the hold and can record an ans
   await expect(staffPanel.getByRole('alert')).toContainText('Say how the customer approved');
   await staffPanel.getByLabel('How did the customer approve?').fill('Email from Dr. Mali, 30 Nov');
   await staffPanel.getByRole('button', { name: 'Record approval' }).click();
-  await expect(admin.getByText('Design Review approved for ORD-0014')).toBeVisible();
+  await expect(admin.getByText('Design Review approved for ORD-0016')).toBeVisible();
   await expect(admin.getByRole('region', { name: 'Timeline' })).toContainText('Design Review approved by the customer (recorded by staff) — Email from Dr. Mali, 30 Nov');
 });
 

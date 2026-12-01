@@ -71,16 +71,8 @@ test('reviewer journey: create, fail once at QC, redo, pass, finish', async ({ p
   const code = (await toast.innerText()).split(' ')[0];
   await expect(newOrder).toBeHidden();
 
-  // 2. Design Review, then the customer's approval (ADR-43): here it came by email, so a planner
-  // records it on the order. Then run it up to Quality Inspection.
-  await runStep(page, 'Design Review', code);
-  await page.goto(`/orders/${code}`);
-  const approval = page.getByTestId('approval-panel');
-  await approval.getByRole('button', { name: 'Record approval' }).click();
-  await approval.getByLabel('How did the customer approve?').fill('Email from the surgeon');
-  await approval.getByRole('button', { name: 'Record approval' }).click();
-  await expect(page.getByText(`Design Review approved for ${code}`)).toBeVisible();
-  const upToQc = ['3D Printing (SLM)', 'Post-processing', 'CNC Finishing'];
+  // 2. Run it up to Quality Inspection.
+  const upToQc = ['Design Review', '3D Printing (SLM)', 'Post-processing', 'CNC Finishing'];
   for (const step of upToQc) await runStep(page, step, code);
   await runStep(page, 'Quality Inspection', code, true);
 

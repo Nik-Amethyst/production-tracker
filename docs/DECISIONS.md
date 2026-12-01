@@ -1271,3 +1271,25 @@ wait long).
 **Consequences.** Guessing is capped at about 720 tries an hour per username, still too many for a
 weak password: the 8-character minimum and, before production, rate limits at the proxy matter. A
 real user on a new browser during an attack waits up to 5 seconds; on their usual browser, never.
+
+## ADR-46 Customer approval is off in the demo
+
+**Context.** Read again, the brief's "user" is the manufacturer's staff: they create orders, move
+them through the steps and watch materials, machine time and labour. A customer has no part in
+that. Making the surgeon approve every design (ADR-43) put a customer action in the middle of the
+staff flow: every new order stopped after Design Review until someone approved it, which is not
+in the brief and slows the demo.
+
+**Decision.** No station asks for customer approval in the demo data, so finishing Design Review
+moves an order straight to its next step, and ORD-0014 is in Design Review instead of waiting for
+Dr. Mali. The feature itself stays (ADR-43): **Customer approves after this step** on a station
+turns it on for orders created from then on, and the portal and board show the hold only when an
+order has one.
+
+**Alternatives.** Remove the feature, its stage, panel, actions and columns (simpler code, but about
+60 files a day before the deadline, and it is a real step in implant manufacture). Keep it on (the
+customer stays in the middle of the staff flow).
+
+**Consequences.** The tests that relied on the seeded hold turn the setting on first (e2e
+`turnOnApproval`) or hold ORD-0014 themselves (integration). An existing database keeps its flag
+until **Reset demo data**.

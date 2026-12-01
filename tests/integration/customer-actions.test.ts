@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { openDb, type Db } from '@/shared/db/client';
-import { customerOrders, orders, products, securityEvents, users } from '@/shared/db/schema';
+import { customerOrders, orderOperations, orders, products, securityEvents, users } from '@/shared/db/schema';
 import { bootstrap } from '@/seed/seed';
 import { DEMO_PASSWORD } from '@/modules/identity';
 import { listCustomers } from '@/modules/customers';
-import { getOrderByCode } from '@/modules/production';
+import { completeStep, getOrderByCode } from '@/modules/production';
 import { signUpCustomer } from '@/lib/customer-signup';
 import { portalOrders } from '@/lib/portal-orders';
 import { localYmd } from '@/shared/dates';
@@ -150,6 +150,15 @@ describe('placing an order', () => {
 });
 
 describe('approving a design', () => {
+  // The demo has customer approval off (ADR-43); here Lakeside asked for it on ORD-0014, which is in
+  // Design Review, so finishing that step holds the order for them.
+  beforeEach(() => {
+    const o = orderRow('ORD-0014');
+    db.update(orderOperations).set({ needsApproval: true }).where(eq(orderOperations.id, o.currentOperationId!)).run();
+    const r = completeStep(db, { orderId: o.id, version: o.version, actuals: [] }, { actor: 'Ploy', now: new Date() });
+    if (!r.ok || !r.value.awaitingApproval) throw new Error('ORD-0014 was not held for approval');
+  });
+
   it('the customer approves their own held order, and it moves on', async () => {
     const o = getOrderByCode(db, 'ORD-0014', new Date())!;
     expect(o.stage).toBe('APPROVAL');

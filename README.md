@@ -126,14 +126,14 @@ It becomes customer order `CO-…`, and each item goes onto the line as its own 
 materials and machine time used so far against the plan, and its history. **Order again** on any
 of their orders starts a new one with the same items.
 
-**Design approval.** When staff complete **Design Review** for a customer's order, it does not move
-on: it waits for the surgeon. The customer sees **Needs your approval** at the top of their
-dashboard and on the order, and either **Approves** it (it goes on to 3D printing) or **Asks for
-changes** with what should change (it goes back to Design Review, counted as rework). On the board
-it sits under **Awaiting approval** with no buttons. If the surgeon answered by email or phone, a
-planner or admin opens the order and uses **Record approval** (with a note saying how) or **Record
-changes requested**. Which stations ask is a setting on the station (**Customer approves after this
-step**). In the demo, ORD-0014 for Lakeside waits for Dr. Mali. Customers see only
+**Design approval (optional, off in the demo).** A station can be set to **Customer approves after
+this step** (Setup → Stations). Then, when staff complete it for a customer's order, the order does
+not move on: it waits for the surgeon. The customer sees **Needs your approval** at the top of their
+dashboard and on the order, and either **Approves** it (it goes on to the next step) or **Asks for
+changes** with what should change (it goes back, counted as rework). On the board it sits under
+**Awaiting approval** with no buttons. If the surgeon answered by email or phone, a planner or admin
+opens the order and uses **Record approval** (with a note saying how) or **Record changes
+requested**. The setting applies to orders created after it is turned on (ADR-43, ADR-46). Customers see only
 their own orders; staff see customer orders like any other and the accounts on the Users page.
 
 **Sign in with Google** (customers). When Google sign-in is set up (see Run), the sign-in and

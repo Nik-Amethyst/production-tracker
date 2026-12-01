@@ -140,7 +140,7 @@ test('a customer finds their orders by search, status, step and late', async ({ 
   await page.getByRole('searchbox').press('Enter');
   await expect(page).toHaveURL(/q=ORD-0014/);
   await expect(table.getByRole('row')).toHaveCount(2);
-  await expect(table).toContainText('Needs your approval');
+  await expect(table).toContainText('Mandible reconstruction plate');
 
   await page.goto('/portal/orders?status=COMPLETED');
   for (const row of await table.getByRole('row').all()) {
@@ -166,17 +166,6 @@ test('the session and device cookies are HttpOnly and SameSite=Lax, and signing 
   await page.context().addCookies([{ ...cookie }]);
   await page.goto('/portal');
   await expect(page).toHaveURL(/\/login/);
-});
-
-test('the customer approval is recorded on their order history as the customer, with the reason', async ({ page }) => {
-  await signInAs(page, 'Customer');
-  await page.goto('/portal/orders/ORD-0014');
-  await page.getByRole('button', { name: 'Ask for changes' }).click();
-  await page.getByLabel('What should change?').fill('Move the screw holes 2 mm');
-  await page.getByRole('button', { name: 'Send changes' }).click();
-  await expect(page.getByText('Changes sent — ORD-0014 goes back to Design Review')).toBeVisible();
-  await expect(page.locator('main')).toContainText('Customer asked for changes to Design Review — Move the screw holes 2 mm');
-  await expect(page.getByTestId('approval-panel')).toHaveCount(0);
 });
 
 test('crafted ?error= and ?google= values cannot break the sign-in page or the portal', async ({ page }) => {

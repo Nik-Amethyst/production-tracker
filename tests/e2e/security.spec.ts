@@ -72,9 +72,6 @@ test.describe('customer side (1 Dec review)', () => {
     for (const path of ['/portal', '/portal/board', '/portal/orders', '/portal/orders/ORD-0014', '/portal/orders/new']) {
       await page.goto(path, { waitUntil: 'networkidle' });
     }
-    await page.goto('/portal/orders/ORD-0014');
-    await page.getByRole('button', { name: 'Ask for changes' }).click();
-    await expect(page.getByLabel('What should change?')).toBeVisible();
     expect(violations).toEqual([]);
   });
 });

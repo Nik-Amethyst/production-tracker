@@ -55,7 +55,7 @@ test('Start is disabled at capacity and explains why', async ({ page }) => {
   await expect(tooltip).toHaveText('3D Printing (SLM) is at capacity (2/2)');
 });
 
-test('start then complete a Design Review order sends it to the customer for approval (ADR-43)', async ({ page }) => {
+test('start then complete a Design Review order moves it to 3D Printing (customer approval is off in the demo)', async ({ page }) => {
   const design = column(page, 'Design Review');
   const code = await firstCode(section(design, 'Waiting'));
 
@@ -71,11 +71,8 @@ test('start then complete a Design Review order sends it to the customer for app
   await expect(dialog.getByText('Nothing to record: this step uses no materials or machines.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Complete step' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText(`${code} sent to the customer for approval`)).toBeVisible();
-  const held = card(design.getByRole('list', { name: 'Awaiting approval' }), code);
-  await expect(held.getByTestId('awaiting-approval')).toHaveText('Waiting for customer approval');
-  await expect(held.getByRole('button')).toHaveCount(0);
-  await expect(card(section(column(page, '3D Printing (SLM)'), 'Waiting'), code)).toHaveCount(0);
+  await expect(card(section(column(page, '3D Printing (SLM)'), 'Waiting'), code)).toBeVisible();
+  await expect(card(design, code)).toHaveCount(0);
 });
 
 test('archiving a recipe resource mid-flight keeps its name and unit in the Complete dialog', async ({ page }) => {

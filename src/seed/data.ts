@@ -128,7 +128,10 @@ export type StepCode = 'DESIGN' | 'PRINT' | 'POST' | 'CNC' | 'QC' | 'CLEAN' | 'P
 
 export type SeedStep = {
   code: StepCode; name: string; capacity: number; isInspection: boolean; description: string;
-  /** ADR-43: the customer approves this step's work before the order moves on. */
+  /**
+   * ADR-43: the customer approves this step's work before the order moves on. Off for every
+   * step in the demo (the brief's user is the factory's staff); staff turn it on per station.
+   */
   needsApproval?: boolean;
   /**
    * How the station's limit is set (ADR-34). Default MACHINES: the machines below, whose count
@@ -142,7 +145,7 @@ export type SeedStep = {
 
 export const STEPS: readonly SeedStep[] = [
   {
-    code: 'DESIGN', name: 'Design Review', capacity: 3, capacityMode: 'LABOUR', isInspection: false, hours: 4, needsApproval: true,
+    code: 'DESIGN', name: 'Design Review', capacity: 3, capacityMode: 'LABOUR', isInspection: false, hours: 4,
     description: 'Engineer reviews the patient-specific design against the CT data.',
     recipe: [],
   },
@@ -311,7 +314,7 @@ export const ORDERS: readonly SeedOrder[] = [
   { product: 'SPINE', caseRef: 'CASE-2611-11', quantity: 2, priority: 'URGENT', dueInDays: 1, createdAtHour: 200, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },
   { product: 'ACETAB', caseRef: 'CASE-2611-12', quantity: 1, priority: 'NORMAL', dueInDays: 8, createdAtHour: 220, end: { kind: 'AT', step: 'PRINT', stage: 'IN_PROGRESS' } },
   { product: 'HEMIPELVIS', caseRef: 'CASE-2611-13', quantity: 1, priority: 'NORMAL', dueInDays: 10, createdAtHour: 240, end: { kind: 'AT', step: 'PRINT', stage: 'WAITING' } },
-  { product: 'MANDIBLE', caseRef: 'CASE-2611-14', quantity: 1, priority: 'URGENT', dueInDays: 6, createdAtHour: 262, end: { kind: 'AT', step: 'DESIGN', stage: 'APPROVAL' } },
+  { product: 'MANDIBLE', caseRef: 'CASE-2611-14', quantity: 1, priority: 'URGENT', dueInDays: 6, createdAtHour: 262, end: { kind: 'AT', step: 'DESIGN', stage: 'IN_PROGRESS' } },
   { product: 'TALUS', caseRef: 'CASE-2611-15', quantity: 1, priority: 'NORMAL', dueInDays: 12, createdAtHour: 276, end: { kind: 'AT', step: 'DESIGN', stage: 'WAITING' } },
 ];
 
