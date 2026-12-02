@@ -178,7 +178,7 @@ describe('resetDemoAction and the data set', () => {
   });
 
   it('loads the chosen data set, and classic when none is given', async () => {
-    expect(await staff.resetDemoAction('dental')).toMatchObject({ ok: true, message: 'Demo data reset: Dental implants & restorations' });
+    expect(await staff.resetDemoAction('dental')).toMatchObject({ ok: true, message: 'Demo data loaded: Dental implants & restorations' });
     expect(listCustomers(db).some((c) => c.code === 'BDC')).toBe(true);
     expect(await staff.resetDemoAction()).toMatchObject({ ok: true });
     expect(listCustomers(db).some((c) => c.code === 'LSMC')).toBe(true);

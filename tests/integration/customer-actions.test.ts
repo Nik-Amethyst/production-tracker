@@ -233,6 +233,7 @@ describe('a customer session and the staff actions', () => {
     ['recordApprovalAction', () => staff.recordApprovalAction(orderRow('ORD-0014').id, orderRow('ORD-0014').version, 'approve', 'Email')],
     ['shipCustomerOrderAction', () => staff.shipCustomerOrderAction('CO-0001', 'x')],
     ['resetDemoAction', () => staff.resetDemoAction()],
+    ['openWorkspaceAction', () => staff.openWorkspaceAction('workspace-1')],
     ['holdLotAction', () => lotsA.holdLotAction(1, 'TI64-2611-A', 'x')],
     ['releaseLotAction', () => lotsA.releaseLotAction(1, 'TI64-2611-A')],
     ['createReceiptAction', () => receiptsA.createReceiptAction({})],

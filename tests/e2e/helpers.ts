@@ -1,12 +1,13 @@
 import { expect, type Browser, type Page } from '@playwright/test';
 
-/** Reset demo data through the UI (footer button + confirm), so each spec starts from the seed. */
+/** Load the classic demo data through the UI (Change demo data), so each spec starts from the seed. */
 export async function resetDemo(page: Page): Promise<void> {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Reset demo data' }).click();
+  await page.getByRole('button', { name: 'Change demo data' }).click();
   const dialog = page.getByRole('alertdialog');
-  await dialog.getByRole('button', { name: 'Reset' }).click();
-  await expect(page.getByText('Demo data reset')).toBeVisible();
+  await dialog.getByRole('radio', { name: /^Orthopaedic & cranio-maxillofacial/ }).check();
+  await dialog.getByRole('button', { name: /^(Load|Reload)$/ }).click();
+  await expect(page.getByText('Demo data loaded')).toBeVisible();
   await expect(dialog).toBeHidden();
 }
 

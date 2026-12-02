@@ -193,6 +193,17 @@ export function openSession(
   return { token, expiresAt, user: { id, username: u.username, name, role, customerId } };
 }
 
+/**
+ * Sign a staff member into another database (ADR-53: switching to a workspace or back to the demo
+ * copy): the account with the same username there, else that database's admin.
+ */
+export function openSessionAs(db: Db, username: string, now: Date): OpenedSession | null {
+  const staff = (name: string) => db.select().from(users)
+    .where(and(eq(users.username, name), eq(users.active, true), ne(users.role, 'CUSTOMER'))).get();
+  const u = staff(username) ?? staff('admin');
+  return u ? openSession(db, u, now, () => true, 'switched database') : null;
+}
+
 export function signOut(db: Db, token: string, now: Date): void {
   const row = db.select({ username: users.username }).from(sessions).innerJoin(users, eq(users.id, sessions.userId))
     .where(eq(sessions.tokenHash, hashToken(token))).get();

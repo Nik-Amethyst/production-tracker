@@ -87,17 +87,17 @@ test('the rail shows who is signed in, with their role', async ({ page }) => {
   await expect(page.getByTestId('signed-in-user')).toContainText('Admin · admin');
 });
 
-test('reset demo data asks for confirmation and restamps the seed time', async ({ page }) => {
+test('change demo data asks for confirmation and restamps the seed time', async ({ page }) => {
   const since = page.getByTestId('seeded-at');
   const before = await since.getAttribute('datetime');
   expect(before).toBeTruthy();
 
-  await page.getByRole('button', { name: 'Reset demo data' }).click();
+  await page.getByRole('button', { name: 'Change demo data' }).click();
   const dialog = page.getByRole('alertdialog');
-  await expect(dialog).toContainText('Reset demo data?');
-  await dialog.getByRole('button', { name: 'Reset' }).click();
+  await expect(dialog).toContainText('Change demo data');
+  await dialog.getByRole('button', { name: 'Reload' }).click();
 
-  await expect(page.getByText('Demo data reset')).toBeVisible();
+  await expect(page.getByText('Demo data loaded')).toBeVisible();
   await expect(since).not.toHaveAttribute('datetime', before!);
   await expect(since).toContainText(/\d{1,2} \w{3,4} \d{4}, \d{2}:\d{2}/);
 });

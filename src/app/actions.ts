@@ -7,18 +7,19 @@
  * data, never as a thrown error, so the client can always show a specific message.
  */
 import { revalidatePath } from 'next/cache';
-import { getDb } from '@/shared/db/client';
+import { getDb, getDbFor, openDbKey, setOpenDbKey, hasWorkspaces, type DbKey } from '@/shared/db/client';
 import type { Result, RuleViolation } from '@/shared/result';
 import type { Line } from '@/modules/inventory';
 import {
   approveStep, cancelOrder, shipCustomerOrder, checkOrderMaterials, createCustomerOrder, itemsShortages, requestChanges, completeStep, createOrder, createOrderSchema, failInspection, isAtInspection, startStep,
   type Ctx, type Shortage,
 } from '@/modules/production';
-import { seedDemo } from '@/seed/seed';
+import { prepareWorkspace, seedDemo } from '@/seed/seed';
 import { DATASETS } from '@/seed/datasets';
 import { DEFAULT_DATASET, isDatasetKey } from '@/seed/dataset-options';
-import { authorize } from '@/lib/session';
+import { authorize, setSessionCookie } from '@/lib/session';
 import type { Permission, SessionUser } from '@/modules/identity';
+import { openSessionAs } from '@/modules/identity';
 
 export type ActionResult =
   | { ok: true; message: string; code?: string }
@@ -161,17 +162,57 @@ export async function recordApprovalAction(
       ({ code, step }) => ({ message: `${code} back to ${step}`, code })));
 }
 
-/** Replace all demo data with a fresh copy of the chosen data set (ADR-51); none given = classic. */
+/**
+ * Load a demo data set into the demo database (ADR-51), replacing what it held, and make it the
+ * open one (ADR-53); none given = classic.
+ */
 export async function resetDemoAction(dataset: unknown = DEFAULT_DATASET): Promise<ActionResult> {
   const a = await authorize('demo.reset');
   if (!a.ok) return { ok: false, error: a.error };
   if (!isDatasetKey(dataset)) return { ok: false, error: 'Unknown demo data set. Reload the page.' };
   try {
-    seedDemo(getDb(), new Date(), dataset);
+    seedDemo(getDbFor('demo'), new Date(), dataset);
+    await switchTo('demo', a.user);
     revalidatePath('/', 'layout');
-    return { ok: true, message: `Demo data reset: ${DATASETS[dataset].label}` };
+    return { ok: true, message: `Demo data loaded: ${DATASETS[dataset].label}` };
   } catch (e) {
     console.error('[action] resetDemo failed', e);
     return { ok: false, error: UNEXPECTED };
   }
+}
+
+const WORKSPACE_LABEL: Record<Exclude<DbKey, 'demo'>, string> = {
+  'workspace-1': 'Workspace 1', 'workspace-2': 'Workspace 2', 'workspace-3': 'Workspace 3',
+};
+
+/**
+ * Open one of the three workspaces (ADR-53): an empty factory the interviewer builds and keeps.
+ * Its data stays when switching away; with `empty`, it starts over first.
+ */
+export async function openWorkspaceAction(workspace: unknown, empty: unknown = false): Promise<ActionResult> {
+  const a = await authorize('demo.reset');
+  if (!a.ok) return { ok: false, error: a.error };
+  if (typeof workspace !== 'string' || !Object.hasOwn(WORKSPACE_LABEL, workspace) || typeof empty !== 'boolean') {
+    return { ok: false, error: 'Unknown workspace. Reload the page.' };
+  }
+  if (!hasWorkspaces()) return { ok: false, error: 'Workspaces need a database file; this instance runs in memory.' };
+  const key = workspace as Exclude<DbKey, 'demo'>;
+  try {
+    prepareWorkspace(getDbFor(key), new Date(), empty);
+    await switchTo(key, a.user);
+    revalidatePath('/', 'layout');
+    return { ok: true, message: `${empty ? 'Emptied and opened' : 'Opened'} ${WORKSPACE_LABEL[key]}` };
+  } catch (e) {
+    console.error('[action] openWorkspace failed', e);
+    return { ok: false, error: UNEXPECTED };
+  }
+}
+
+/** Make `key` the open database and sign this admin in there, so switching does not sign them out. */
+async function switchTo(key: DbKey, user: SessionUser): Promise<void> {
+  if (openDbKey() === key) return;
+  const opened = openSessionAs(getDbFor(key), user.username, new Date());
+  if (!opened) throw new Error(`no staff account to sign in with in ${key}`);
+  setOpenDbKey(key);
+  await setSessionCookie(opened.token, opened.expiresAt);
 }

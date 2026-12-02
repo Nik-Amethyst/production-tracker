@@ -10,10 +10,10 @@
  * Every write uses `db` — the one connection — and the whole seed runs inside one outer
  * `db.transaction`; each command's own transaction nests in it as a savepoint (better-sqlite3).
  */
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { runMigrations, type Db } from '@/shared/db/client';
 import {
-  appMeta, orderEvents, orderOperationLines, orderOperations, orders, purchaseReceipts, receiptLines, resources,
+  appMeta, users, orderEvents, orderOperationLines, orderOperations, orders, purchaseReceipts, receiptLines, resources,
   stockMovements, uomConversions, uoms, lotHolds, labourers, labourRoles, labourRoleStations, machines, lotExpiries, deviceIds, customers, customerOrders, serialUnits,
 } from '@/shared/db/schema';
 import {
@@ -37,6 +37,10 @@ import { DEFAULT_DATASET, isDatasetKey, type DatasetKey } from './dataset-option
 const HOUR = 3_600_000;
 const HISTORY_DAYS = 12;
 const SEEDED_AT = 'seeded_at';
+/** Which demo data set is loaded (ADR-53), written with seeded_at. */
+const DATASET = 'dataset';
+/** When a workspace was made (ADR-53): it starts empty, so it has no seeded_at. */
+const WORKSPACE_AT = 'workspace_created_at';
 
 function must<T>(r: Result<T>, what: string): T {
   if (!r.ok) throw new Error(`Seed failed at ${what}: ${r.error.code} ${r.error.message}`);
@@ -241,7 +245,10 @@ function wipe(db: Db): void {
  */
 export function seedDemo(db: Db, now: Date, dataset: DatasetKey = DEFAULT_DATASET): void {
   if (!isDatasetKey(dataset)) throw new Error(`Unknown demo data set: ${String(dataset)}`);
-  db.transaction(() => seedInTransaction(db, now, DATASETS[dataset].data), { behavior: 'immediate' });
+  db.transaction(() => {
+    seedInTransaction(db, now, DATASETS[dataset].data);
+    db.insert(appMeta).values({ key: DATASET, value: dataset }).run();
+  }, { behavior: 'immediate' });
 }
 
 function seedInTransaction(db: Db, now: Date, d: SeedDataset): void {
@@ -399,4 +406,56 @@ export function bootstrap(db: Db, mode: 'if-empty' | 'always', now: Date, datase
   const all = listCustomers(db, { includeArchived: true });
   const demo = Object.values(DATASETS).map((x) => all.find((c) => c.code === x.data.demoCustomer)).find((c) => c !== undefined);
   if (demo) ensureDemoCustomer(db, demo.id, now);
+}
+
+/** The demo data set in this database (ADR-53), or null if it was seeded before that was recorded. */
+export function getLoadedDataset(db: Db): DatasetKey | null {
+  const v = db.select().from(appMeta).where(eq(appMeta.key, DATASET)).get()?.value;
+  return isDatasetKey(v) ? v : null;
+}
+
+/** Units every empty workspace starts with, so the first material can be added straight away. */
+const WORKSPACE_UOMS = [
+  { code: 'kg', name: 'Kilogram', dimension: 'MASS' },
+  { code: 'g', name: 'Gram', dimension: 'MASS' },
+  { code: 'L', name: 'Litre', dimension: 'VOLUME' },
+  { code: 'mL', name: 'Millilitre', dimension: 'VOLUME' },
+  { code: 'pcs', name: 'Pieces', dimension: 'COUNT' },
+  { code: 'box', name: 'Box', dimension: 'COUNT' },
+  { code: 'h', name: 'Hour', dimension: 'TIME' },
+  { code: 'min', name: 'Minute', dimension: 'TIME' },
+] as const;
+const WORKSPACE_CONVERSIONS = [['kg', 'g', 1000], ['L', 'mL', 1000], ['h', 'min', 60]] as const;
+
+/**
+ * Get a workspace ready to open (ADR-53): on first use (or with `empty`, starting it over) it holds
+ * only the standard units; the demo staff accounts are added if it has none, so the admin who
+ * switches to it can be signed in there.
+ */
+export function prepareWorkspace(db: Db, now: Date, empty = false): void {
+  runMigrations(db);
+  db.transaction(() => {
+    if (empty) {
+      // Customer accounts belong to customers, which go with everything else.
+      db.run(sql`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE role = 'CUSTOMER')`);
+      db.delete(users).where(eq(users.role, 'CUSTOMER')).run();
+      wipe(db);
+    }
+    if (db.select().from(appMeta).where(eq(appMeta.key, WORKSPACE_AT)).get()) return;
+    const id: Record<string, number> = {};
+    for (const u of WORKSPACE_UOMS) id[u.code] = db.insert(uoms).values(u).returning({ id: uoms.id }).get().id;
+    for (const [from, to, factor] of WORKSPACE_CONVERSIONS) {
+      db.insert(uomConversions).values({ fromUomId: id[from], toUomId: id[to], factor, resourceId: null }).run();
+    }
+    db.insert(appMeta).values({ key: WORKSPACE_AT, value: now.toISOString() }).run();
+  }, { behavior: 'immediate' });
+  ensureDemoUsers(db, now);
+}
+
+/** What a workspace holds, for the Change demo data dialog (ADR-53). */
+export function workspaceSummary(db: Db): { products: number; orders: number } {
+  return {
+    products: db.select({ id: products.id }).from(products).all().length,
+    orders: db.select({ id: orders.id }).from(orders).all().length,
+  };
 }

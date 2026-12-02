@@ -1,9 +1,9 @@
 import { listCustomers } from '@/modules/customers';
 import Link from 'next/link';
 import { Smartphone } from 'lucide-react';
-import { getDb } from '@/shared/db/client';
+import { DB_KEYS, dbExists, getDb, getDbFor, hasWorkspaces, openDbKey } from '@/shared/db/client';
 import { formatDateTime } from '@/shared/format';
-import { getSeededAt } from '@/seed/seed';
+import { getLoadedDataset, getSeededAt, workspaceSummary } from '@/seed/seed';
 import { listProducts } from '@/modules/catalog';
 import { can, permissionsOf } from '@/modules/identity';
 import { requireStaff } from '@/lib/session';
@@ -11,7 +11,7 @@ import { AppNav } from '@/components/app-nav';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { BrandMark } from '@/components/brand-mark';
 import { NewOrderDialog } from '@/components/new-order-dialog';
-import { ResetDemoButton } from '@/components/reset-demo-button';
+import { ChangeDataButton, type WorkspaceInfo } from '@/components/change-data-button';
 import { UserMenu } from '@/components/user-menu';
 import { PermissionsProvider } from '@/components/permissions';
 
@@ -20,6 +20,11 @@ export default async function AppLayout({ children }: Readonly<{ children: React
   const user = await requireStaff();
   const db = getDb();
   const seededAt = getSeededAt(db);
+  // ADR-53: the demo copy or one of the workspaces is open.
+  const openKey = openDbKey();
+  const workspaces: WorkspaceInfo[] = DB_KEYS.filter((k) => k !== 'demo').map((key) => ({
+    key, label: `Workspace ${key.slice(-1)}`, summary: dbExists(key) ? workspaceSummary(getDbFor(key)) : null,
+  }));
   const orderable = listProducts(db)
     .filter((p) => p.orderable)
     .map(({ id, code, name }) => ({ id, code, name }));
@@ -55,8 +60,11 @@ export default async function AppLayout({ children }: Readonly<{ children: React
           <div className="flex items-center justify-between gap-2 border-t border-sidebar-border pt-3 md:mt-auto md:flex-col md:items-stretch md:gap-3">
             <UserMenu user={user} className="md:w-full" />
             <div className="flex flex-col items-end gap-0.5 md:items-start">
-              {can(user.role, 'demo.reset') && <ResetDemoButton />}
-              <p className="hidden px-1 text-xs text-muted-foreground md:block">
+              {can(user.role, 'demo.reset') && (
+                <ChangeDataButton open={openKey} dataset={getLoadedDataset(getDbFor('demo'))} workspaces={workspaces} workspacesAvailable={hasWorkspaces()} />
+              )}
+              <p data-testid="open-data" className="hidden px-1 text-xs text-muted-foreground md:block">
+                {openKey !== 'demo' ? `${workspaces.find((w) => w.key === openKey)?.label} (your workspace)` : <>
                 Demo data since{' '}
                 {seededAt ? (
                   <time data-testid="seeded-at" dateTime={seededAt}>
@@ -64,7 +72,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
                   </time>
                 ) : (
                   'not seeded'
-                )}
+                )}</>}
               </p>
             </div>
           </div>

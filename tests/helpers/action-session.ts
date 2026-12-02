@@ -32,7 +32,9 @@ export const nextNavigationMock = () => ({
 
 /** Point the app's database at this test's. */
 export function useDb(db: Db): void {
-  (globalThis as unknown as { __mfgDb?: Db }).__mfgDb = db;
+  const g = globalThis as unknown as { __mfgDbs?: Map<string, Db>; __mfgOpen?: string };
+  g.__mfgDbs = new Map([['demo', db]]);
+  g.__mfgOpen = 'demo';
 }
 
 /** Sign in as this user (real password check) and put the session cookie in the jar. */

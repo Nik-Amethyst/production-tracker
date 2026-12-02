@@ -28,7 +28,8 @@ export default defineConfig({
     // Stands in for Google's sign-in (ADR-44), so the whole round trip runs offline.
     { command: 'node tests/e2e/support/fake-google.mjs', url: 'http://localhost:3999/health', reuseExistingServer: false },
     {
-      command: 'npm run build && npm run start:standalone',
+      // Workspaces (ADR-53) left by an earlier run would otherwise survive SEED_MODE=always.
+      command: 'rm -f data/e2e-workspace-* data/e2e.db.open && npm run build && npm run start:standalone',
       url: 'http://localhost:3000/api/health',
       reuseExistingServer: false,
       timeout: 240_000,

@@ -74,7 +74,7 @@ test.describe('roles', () => {
     await signInAs(page, 'Operator');
     await expect(page.getByTestId('signed-in-user')).toContainText('Nok');
     await expect(page.getByRole('button', { name: 'New order' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Reset demo data' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Change demo data' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Users' })).toHaveCount(0);
 
     await page.goto('/board');
