@@ -16,7 +16,7 @@ all orders. The process must be traceable, and the app runnable locally or hoste
 | Manage the setup | FS-10 CRUD, archive/delete for units, materials, machines, labour, stations · FS-11 products with revisioned route and BOM; products made of products → sub-orders (SUB-) only for what stock lacks |
 | Stock comes in | FS-12 purchase receipts: draft → post, unit conversion, lots and serials numbered when left blank |
 | Overview of all orders | FS-13 dashboard: KPIs, WIP, late / at risk, low stock · FS-14 orders list; a customer order (CO-) is one order, **Ship** once every item is finished |
-| Traceable, runnable | FS-15 event log, ledger, item location · FS-16 trace by lot, serial, order or customer order, hold, device record · FS-17 sign-in, roles, customer portal · FS-18 Docker, four demo datasets and three empty workspaces |
+| Traceable, runnable | FS-15 event log, ledger, item location · FS-16 trace by lot, serial, order or CO, hold, device record · FS-17 sign-in, roles, customer portal · FS-18 Docker, four demo datasets and three empty workspaces |
 
 ## 3. Software design
 
@@ -49,6 +49,5 @@ material; **R4** complete releases the reservation and consumes actuals, so rese
   Zod, Tailwind + shadcn/ui, Recharts.
 - **Run:** `docker compose up --build`, or Node 20: `npm ci && npm run dev`, then open
   http://localhost:3000 (it migrates and seeds itself; no environment variables needed).
-- **Tests:** 693 Vitest unit and integration tests and 171 Playwright end-to-end tests, all
-  passing; ESLint and `tsc`. Reviews: `docs/SECURITY.md`, `docs/CONCURRENCY.md`.
-- **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app https://production-tracker-d979.fly.dev (`admin` / `demo`).
+- **Tests:** 693 Vitest and 171 Playwright end-to-end tests, all passing; ESLint, `tsc`; reviews in `docs/`.
+- **Links:** https://github.com/Nik-Amethyst/production-tracker · https://production-tracker-d979.fly.dev (`admin` / `demo`).
