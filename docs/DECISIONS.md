@@ -16,6 +16,14 @@ supersedes the labour half of ADR-5. ADR-33 records the two-users concurrency re
 Each record states the context, the decision, the alternatives considered, the consequences, and
 the condition under which we would revisit it.
 
+**New here?** Start with the eight that shape the app: [ADR-11](#adr-11-modular-monolith-over-microservices)
+(modules), [ADR-2](#adr-2-sqlite-over-postgresql) and [ADR-52](#adr-52-stay-on-sqlite-for-the-submission-postgresql-is-the-next-step)
+(database), [ADR-3](#adr-3-append-only-event-log-and-stock-ledger) (traceability),
+[ADR-4](#adr-4-reserve-on-start-consume-on-complete) (stock), [ADR-19](#adr-19-per-product-route-copied-onto-the-order)
+(routes), [ADR-33](#adr-33-two-users-at-once-immediate-transactions-and-versioned-master-data) (concurrency),
+[ADR-47](#adr-47-products-made-of-products-sub-orders-seriallot-items-and-locations) (sub-orders) and
+[ADR-49](#adr-49-a-customer-order-is-the-order-its-items-are-its-sub-orders) (customer orders).
+
 | # | Decision | Status |
 |---|---|---|
 | [1](#adr-1-full-stack-typescript-app-over-a-split-spa-and-api) | Full-stack TypeScript app over a split SPA and API | Accepted |

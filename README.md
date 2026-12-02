@@ -327,7 +327,18 @@ tests/            unit, integration and e2e tests
 
 - [One-page summary](docs/SUMMARY.md) ([PDF](docs/SUMMARY.pdf)): requirements, functional
   specification, design, user manual. Regenerate the PDF with `npm run docs:summary`.
-- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-33.
+- [Decision log](docs/DECISIONS.md): architecture decision records ADR-1 to ADR-52.
+
+  **Start here** — the decisions that shape the app, in reading order:
+  - [ADR-11](docs/DECISIONS.md#adr-11-modular-monolith-over-microservices) Modular monolith: eight modules, boundaries enforced by lint.
+  - [ADR-2](docs/DECISIONS.md#adr-2-sqlite-over-postgresql) SQLite over PostgreSQL, and
+    [ADR-52](docs/DECISIONS.md#adr-52-stay-on-sqlite-for-the-submission-postgresql-is-the-next-step) when that changes.
+  - [ADR-3](docs/DECISIONS.md#adr-3-append-only-event-log-and-stock-ledger) Append-only event log and stock ledger: the traceability.
+  - [ADR-4](docs/DECISIONS.md#adr-4-reserve-on-start-consume-on-complete) Reserve material on start, consume actuals on complete.
+  - [ADR-19](docs/DECISIONS.md#adr-19-per-product-route-copied-onto-the-order) The product's route is copied onto the order.
+  - [ADR-33](docs/DECISIONS.md#adr-33-two-users-at-once-immediate-transactions-and-versioned-master-data) Two users at once: transactions and version checks.
+  - [ADR-47](docs/DECISIONS.md#adr-47-products-made-of-products-sub-orders-seriallot-items-and-locations) Products made of products: sub-orders.
+  - [ADR-49](docs/DECISIONS.md#adr-49-a-customer-order-is-the-order-its-items-are-its-sub-orders) A customer order is one order; it ships when every item is finished.
 - [Security review](docs/SECURITY.md): the app against the OWASP Top 10:2025.
 - [Concurrency review](docs/CONCURRENCY.md): what happens when two users act on the same thing,
   every write path and its guard, and the multi-process race test.
