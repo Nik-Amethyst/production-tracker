@@ -55,6 +55,32 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
           </>
         } />
 
+      <section aria-labelledby="bom-h" className="mb-8 grid max-w-4xl gap-3">
+        <h2 id="bom-h" className="text-base font-semibold">BOM</h2>
+        {p.bom.length === 0 ? (
+          <p className="text-muted-foreground">No materials yet. Edit the definition to add some.</p>
+        ) : (
+          <ul aria-label="Bill of materials" className="grid rounded-lg border border-border bg-card">
+            {p.bom.map((b) => {
+              const op = p.operations.find((o) => o.sequence === b.operationSeq);
+              return (
+                <li key={`${b.operationSeq}-${b.resourceId}`} className="grid grid-cols-[6rem_1fr] items-baseline gap-x-3 border-b border-border px-4 py-2.5 last:border-0 sm:grid-cols-[6rem_1fr_auto]">
+                  <span className="text-right font-medium tabular-nums">{formatQty(b.quantityPerUnit, b.unit)}</span>
+                  <span className="flex flex-wrap items-center gap-2">
+                    {b.name}
+                    {b.kind === 'PRODUCT' && <Badge variant="secondary">Made in-house</Badge>}
+                    {!b.active && <Badge variant="outline">Archived</Badge>}
+                  </span>
+                  <span className="col-start-2 text-[0.8125rem] text-muted-foreground sm:col-start-auto">
+                    Used at {b.operationSeq}. {op?.stationName ?? 'unknown step'}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
       <section aria-labelledby="sop-h" className="grid max-w-4xl gap-3">
         <h2 id="sop-h" className="text-base font-semibold">SOP</h2>
         {p.operations.length === 0 && <p className="text-muted-foreground">No operations yet. Edit the definition to add some.</p>}
@@ -72,9 +98,9 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
                 <p className={cn(!o.instructions && 'text-muted-foreground')}>{o.instructions || 'No instructions.'}</p>
                 <dl className="grid gap-1 text-[0.8125rem] sm:grid-cols-[8rem_1fr]">
                   <dt className="text-muted-foreground">Machines</dt>
-                  <dd>{equipment.length ? equipment.map((r) => `${r.name}${r.active ? '' : ' (archived)'} ${formatQty(r.quantityPerUnit, r.unit)}`).join(' · ') : 'None'}</dd>
+                  <dd><Lines items={equipment.map((r) => `${r.name}${r.active ? '' : ' (archived)'} ${formatQty(r.quantityPerUnit, r.unit)}`)} /></dd>
                   <dt className="text-muted-foreground">Materials consumed</dt>
-                  <dd>{materials.length ? materials.map((b) => `${b.name}${b.active ? '' : ' (archived)'} ${formatQty(b.quantityPerUnit, b.unit)}`).join(' · ') : 'None'}</dd>
+                  <dd><Lines items={materials.map((b) => `${b.name}${b.active ? '' : ' (archived)'} ${formatQty(b.quantityPerUnit, b.unit)}`)} /></dd>
                 </dl>
               </li>
             );
@@ -84,4 +110,10 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
       </section>
     </>
   );
+}
+
+/** One per line, so a kit's parts read down the page like the SOP. */
+function Lines({ items }: { items: string[] }) {
+  if (items.length === 0) return <>None</>;
+  return <ul className="grid gap-0.5">{items.map((t, i) => <li key={i}>{t}</li>)}</ul>;
 }
