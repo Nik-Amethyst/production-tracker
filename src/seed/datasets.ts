@@ -10,6 +10,8 @@ import {
   type SeedResource, type SeedRole, type SeedStation, type SeedUom,
 } from './data';
 import { DENTAL } from './dental';
+import { GUIDES } from './guides';
+import { JOINTS } from './joints';
 import { DATASET_OPTIONS, type DatasetKey } from './dataset-options';
 
 /** Ship a customer order (ADR-50) this many hours after its last item finished. */
@@ -45,7 +47,7 @@ export const CLASSIC: SeedDataset = {
   openingLots: OPENING_LOTS, receipts: RECEIPTS, orders: ORDERS, shipments: [], actors: ACTORS, actualPerUnit,
 };
 
-const DATA: Record<DatasetKey, SeedDataset> = { classic: CLASSIC, dental: DENTAL };
+const DATA: Record<DatasetKey, SeedDataset> = { classic: CLASSIC, dental: DENTAL, joints: JOINTS, guides: GUIDES };
 
 /** Every data set: its name and description (as the reset dialog shows them) and its data. */
 export const DATASETS = Object.fromEntries(

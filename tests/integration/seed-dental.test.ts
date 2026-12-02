@@ -31,8 +31,8 @@ beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now);
 afterAll(() => { vi.useRealTimers(); });
 
 describe('the data set registry (ADR-51)', () => {
-  it('has the classic data and the dental data, each with a name and a description', () => {
-    expect(DATASET_OPTIONS.map((o) => o.key)).toEqual(['classic', 'dental']);
+  it('has the classic, dental, joints and guides data, each with a name and a description', () => {
+    expect(DATASET_OPTIONS.map((o) => o.key)).toEqual(['classic', 'dental', 'joints', 'guides']);
     for (const o of DATASET_OPTIONS) {
       expect(DATASETS[o.key]).toMatchObject({ label: o.label, description: o.description });
       expect(o.label.length).toBeGreaterThan(0);
