@@ -5,7 +5,7 @@
 export const DATASET_OPTIONS = [
   {
     key: 'classic',
-    label: 'Orthopaedic & cranio-maxillofacial (current)',
+    label: 'Orthopaedic & cranio-maxillofacial',
     description: 'Titanium cranial, mandible, spinal and pelvic implants, a polymer knee guide and spinal fixation kits: 15 orders.',
   },
   {

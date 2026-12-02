@@ -62,7 +62,7 @@ export function ChangeDataButton({ open: openKey, dataset, workspaces, workspace
         <Database aria-hidden />
         Change demo data
       </AlertDialogTrigger>
-      <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
+      <AlertDialogContent className="max-h-[90dvh] overflow-y-auto data-[size=default]:max-w-[calc(100%-2rem)] data-[size=default]:sm:max-w-3xl">
         <AlertDialogHeader>
           <AlertDialogTitle>Change demo data</AlertDialogTitle>
           <AlertDialogDescription>
@@ -73,6 +73,7 @@ export function ChangeDataButton({ open: openKey, dataset, workspaces, workspace
         <fieldset className="grid gap-2" disabled={pending}>
           <legend className="mb-1 text-sm font-medium">Demo data</legend>
           <p className="mb-1 text-xs text-muted-foreground">A fresh 12-day history. Loading one replaces the previous demo data; workspaces are kept.</p>
+          <div className="grid gap-2 sm:grid-cols-2">
           {DATASET_OPTIONS.map((o) => (
             <label key={o.key} className={option}>
               <input type="radio" name="data" value={`dataset:${o.key}`} className="mt-0.5 accent-primary"
@@ -85,11 +86,13 @@ export function ChangeDataButton({ open: openKey, dataset, workspaces, workspace
               </span>
             </label>
           ))}
+          </div>
         </fieldset>
         {workspacesAvailable && (
           <fieldset className="grid gap-2" disabled={pending}>
             <legend className="mb-1 text-sm font-medium">Your workspaces</legend>
             <p className="mb-1 text-xs text-muted-foreground">Start from an empty factory. Each keeps its data when you switch away.</p>
+            <div className="grid gap-2 sm:grid-cols-3">
             {workspaces.map((w) => (
               <label key={w.key} className={option}>
                 <input type="radio" name="data" value={`workspace:${w.key}`} className="mt-0.5 accent-primary"
@@ -102,6 +105,7 @@ export function ChangeDataButton({ open: openKey, dataset, workspaces, workspace
                 </span>
               </label>
             ))}
+            </div>
             {chosen?.summary && (
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={empty} onChange={(e) => setEmpty(e.currentTarget.checked)} className="size-4 accent-primary" />
