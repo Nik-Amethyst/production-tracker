@@ -118,16 +118,12 @@ More screens: [production board](docs/screenshots/board.png) ·
 
 ## User manual
 
-**Sign in.** Every page asks you to sign in first. The sign-in page offers the admin account with one
-click; type any of these to sign in (password `demo` for each):
+**Sign in.** Every page asks you to sign in first. Use the admin account: one click on the sign-in page,
+or type it (password `demo`):
 
 | Username | Name | Role | Can change |
 |---|---|---|---|
 | `admin` | Ploy | Admin | Everything, including users and Reset demo |
-| `planner` | Arthit | Planner | Orders (create, cancel), receipts, setup and products |
-| `operator` | Nok | Operator | Start and complete steps that are not inspection |
-| `qa` | Somchai | QA | Start, pass and fail inspection steps; hold and release lots |
-| `customer` | Dr. Mali | Customer (Lakeside Medical Centre) | Their own orders only, in the customer portal |
 
 Everyone can view every page. Your name is recorded on everything you change. Next to your name
 in the sidebar: the key button changes your password (at least 8 characters; your other browsers
@@ -164,7 +160,7 @@ their own orders; staff see customer orders like any other and the accounts on t
 
 **Sign in with Google** (customers). When Google sign-in is set up (see Run), the sign-up
 page shows **Sign up with Google** (the sign-in page keeps to username and password). Someone new chooses their Google account, then names
-their hospital or clinic once; after that it is one click. An existing customer (e.g. `customer`)
+their hospital or clinic once; after that it is one click. An existing customer
 can press **Connect Google sign-in** at the bottom of the portal sidebar and sign in either way
 from then on. Staff keep their username and password.
 
