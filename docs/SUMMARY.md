@@ -51,4 +51,4 @@ material; **R4** complete releases the reservation and consumes actuals, so rese
   http://localhost:3000 (it migrates and seeds itself; no environment variables needed).
 - **Tests:** 693 Vitest unit and integration tests and 171 Playwright end-to-end tests, all
   passing; ESLint and `tsc`. Reviews: `docs/SECURITY.md`, `docs/CONCURRENCY.md`.
-- **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app _[to be added]_.
+- **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app https://production-tracker-d979.fly.dev (`admin` / `demo`).

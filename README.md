@@ -242,7 +242,7 @@ data includes a draft, PR-0003, ready to post.
 
 ## Run
 
-**Hosted:** coming soon.
+**Hosted:** https://production-tracker-d979.fly.dev (sign in as `admin` / `demo`).
 
 **Docker** (no configuration needed):
 
