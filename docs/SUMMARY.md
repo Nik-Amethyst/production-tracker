@@ -44,10 +44,7 @@ product's route**, so editing a product never changes work already on the line. 
 
 ## 5. Summary of the software
 
-- **Stack and why:** TypeScript end to end (one language and shared types from database to screen);
-  **Next.js** with server actions (pages and actions in one app, no separate API to keep in step);
-  **SQLite** with Drizzle (the right fit for a single-site prototype: real transactions for the stock and capacity checks, one file and no server, so anyone can run it with one command; Drizzle keeps the move to PostgreSQL straightforward when it scales); **Zod** for input validation; **Tailwind** and **shadcn/ui** for an accessible,
-  consistent interface; **Playwright** and **Vitest** for tests; **Docker** and **Fly.io** for a hosted copy.
+- **Stack and why:** TypeScript end to end (one language and consistent types across the application); **Next.js** with Server Actions (frontend and backend in one application, avoiding the overhead of a separate API service for a small prototype); **SQLite** with Drizzle (a good fit for a single-instance prototype: real transactions for stock and capacity checks, no separate database server, and simple local setup; Drizzle makes a future move to PostgreSQL easier); **Zod** for input validation; **Tailwind** and **shadcn/ui** for a consistent, accessible interface; **Playwright** and **Vitest** for end-to-end and unit tests; **Docker** and **Fly.io** for reproducible deployment with persistent SQLite storage.
 - **Run:** `docker compose up --build`, or Node 20: `npm ci && npm run dev`; open http://localhost:3000.
 - **Quality:** 693 unit and integration tests and 172 end-to-end browser tests, all passing.
 - **Links:** https://github.com/Nik-Amethyst/production-tracker · https://production-tracker-d979.fly.dev (`admin` / `demo`).
