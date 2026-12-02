@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signedOut } from './helpers';
+import { signedOut, signInWithForm } from './helpers';
 
 /** Collect Content Security Policy violations the page reports (OWASP A02, ADR-31). */
 function cspViolations(page: Page): string[] {
@@ -67,7 +67,7 @@ test.describe('customer side (1 Dec review)', () => {
 
     const violations = cspViolations(page);
     await page.goto('/login');
-    await page.getByRole('button', { name: /^Sign in as Customer\b/ }).click();
+    await signInWithForm(page, 'customer');
     await expect(page.getByTestId('signed-in-user')).toBeVisible();
     for (const path of ['/portal', '/portal/board', '/portal/orders', '/portal/orders/ORD-0014', '/portal/orders/new']) {
       await page.goto(path, { waitUntil: 'networkidle' });

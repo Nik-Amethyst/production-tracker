@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { confirmStart, resetDemo, resetDemoAsAdmin, signedOut, signInAs } from './helpers';
+import { confirmStart, resetDemo, resetDemoAsAdmin, signedOut, signInAs, signInWithForm } from './helpers';
 
 /** The simple user app at /work: the brief's four tasks, on the same rules as the full app. */
 
@@ -28,7 +28,7 @@ test.describe('who lands where', () => {
   test('a ?next= page still wins over the role home', async ({ page }) => {
     await page.goto('/orders');
     await expect(page).toHaveURL(/\/login\?next=%2Forders$/);
-    await page.getByRole('button', { name: /^Sign in as Operator\b/ }).click();
+    await signInWithForm(page, 'operator');
     await expect(page).toHaveURL('/orders');
   });
 

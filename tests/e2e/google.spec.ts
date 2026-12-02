@@ -19,8 +19,8 @@ async function signOut(page: Page) {
 }
 
 test('a new surgeon signs up with Google, names their hospital once, then signs in with one click', async ({ page }) => {
-  await page.goto('/login');
-  await page.getByRole('link', { name: 'Continue with Google' }).click();
+  await page.goto('/signup');
+  await page.getByRole('link', { name: 'Sign up with Google' }).click();
   await chooseGoogleAccount(page, 'pim@riverside.example', 'Dr. Pim');
 
   await expect(page).toHaveURL('/signup/google');
@@ -37,7 +37,7 @@ test('a new surgeon signs up with Google, names their hospital once, then signs 
   await expect(page.getByTestId('google-linked')).toBeVisible();
 
   await signOut(page);
-  await page.getByRole('link', { name: 'Continue with Google' }).click();
+  await page.goto('/auth/google');
   await chooseGoogleAccount(page, 'pim@riverside.example');
   await expect(page).toHaveURL('/portal');
   await expect(page.getByTestId('portal-customer')).toHaveText('Riverside Bone Clinic');
@@ -52,7 +52,7 @@ test('an existing customer connects Google, then signs in with it and sees their
   await expect(page.getByTestId('connect-google')).toHaveCount(0);
 
   await signOut(page);
-  await page.getByRole('link', { name: 'Continue with Google' }).click();
+  await page.goto('/auth/google');
   await chooseGoogleAccount(page, 'mali@lakeside.example');
   await expect(page).toHaveURL('/portal');
   await expect(page.getByTestId('portal-customer')).toHaveText('Lakeside Medical Centre');
@@ -60,13 +60,12 @@ test('an existing customer connects Google, then signs in with it and sees their
 });
 
 test('a cancelled or unverified Google sign-in goes back to sign-in and says why', async ({ page }) => {
-  await page.goto('/login');
-  await page.getByRole('link', { name: 'Continue with Google' }).click();
+  await page.goto('/auth/google');
   await page.getByRole('link', { name: 'Cancel' }).click();
   await expect(page).toHaveURL('/login?error=google-cancelled');
   await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveText('Google sign-in was cancelled.');
 
-  await page.getByRole('link', { name: 'Continue with Google' }).click();
+  await page.goto('/auth/google');
   await page.getByRole('textbox', { name: 'Email' }).fill('new@unverified.example');
   await page.getByLabel('Email not verified').check();
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -85,7 +84,7 @@ test('a forged callback is logged, and an edited state cookie cannot redirect of
   await expect(page).toHaveURL('/login?error=google-failed');
 
   // A Google account with an account here, so the callback uses the cookie's "next".
-  await page.getByRole('link', { name: 'Continue with Google' }).click();
+  await page.goto('/auth/google');
   await chooseGoogleAccount(page, 'pim@riverside.example', 'Dr. Pim');
   await page.getByLabel('Hospital or clinic').fill('Riverside Bone Clinic');
   await page.getByRole('button', { name: 'Create account' }).click();
@@ -93,7 +92,7 @@ test('a forged callback is logged, and an edited state cookie cannot redirect of
   await signOut(page);
 
   // Start again, then point the cookie's "next" off-site before coming back.
-  await page.getByRole('link', { name: 'Continue with Google' }).click();
+  await page.goto('/auth/google');
   const c = (await page.context().cookies()).find((x) => x.name === 'g_oauth')!;
   const v = JSON.parse(decodeURIComponent(c.value));
   await page.context().addCookies([{ ...c, value: encodeURIComponent(JSON.stringify({ ...v, next: '//evil.example/x' })) }]);

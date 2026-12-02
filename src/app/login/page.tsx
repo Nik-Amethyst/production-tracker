@@ -1,14 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { DEMO_CUSTOMER, DEMO_PASSWORD, DEMO_USERS, ROLE_LABEL } from '@/modules/identity';
+import { DEMO_PASSWORD, DEMO_USERS, ROLE_LABEL } from '@/modules/identity';
 import { currentUser } from '@/lib/session';
 import { safeNext } from '@/lib/safe-next';
 import { homeFor } from '@/lib/home';
 import { BrandMark } from '@/components/brand-mark';
 import { LoginForm } from '@/components/login-form';
-import { GoogleButton } from '@/components/google-button';
-import { GOOGLE_ERRORS, googleConfig } from '@/lib/google-oauth';
+import { GOOGLE_ERRORS } from '@/lib/google-oauth';
 
 export const metadata: Metadata = { title: 'Sign in' };
 
@@ -17,10 +16,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const next = safeNext(params.next);
   const googleError = typeof params.error === 'string' && Object.hasOwn(GOOGLE_ERRORS, params.error)
     ? GOOGLE_ERRORS[params.error as keyof typeof GOOGLE_ERRORS] : null;
-  const google = googleConfig() !== null;
   const user = await currentUser();
   if (user) redirect(next === '/' ? homeFor(user.role) : next);
-  const demo = [...DEMO_USERS, DEMO_CUSTOMER].map((u) => ({ username: u.username, name: u.name, role: ROLE_LABEL[u.role] }));
+  // Only the admin is offered on this page; the other demo accounts still sign in with the form.
+  const demo = DEMO_USERS.filter((u) => u.role === 'ADMIN').map((u) => ({ username: u.username, name: u.name, role: ROLE_LABEL[u.role] }));
   return (
     <main className="grid min-h-dvh place-items-center bg-sidebar px-4 py-10">
       <div className="w-full max-w-sm">
@@ -37,16 +36,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           {googleError && <p role="alert" className="mt-4 rounded-md border border-destructive/40 px-3 py-2 text-[0.8125rem] text-destructive">{googleError}</p>}
           <LoginForm next={next} demo={demo} demoPassword={DEMO_PASSWORD} />
           <div className="mt-5 grid gap-3 border-t border-border pt-4 text-sm text-muted-foreground">
-            {google && (
-              <>
-                <p>Hospital or clinic? Sign in with your Google account.</p>
-                <GoogleButton href={`/auth/google${next === '/' ? '' : `?next=${encodeURIComponent(next)}`}`} />
-              </>
-            )}
             <p>
-              {google ? 'Or ' : 'Hospital or clinic? '}
+              Hospital or clinic?{' '}
               <Link href="/signup" className="font-medium text-primary underline-offset-3 hover:underline">
-                {google ? 'create a customer account with a password' : 'Create a customer account'}
+                Create a customer account
               </Link>
             </p>
           </div>

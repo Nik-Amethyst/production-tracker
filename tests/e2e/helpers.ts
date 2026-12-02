@@ -13,8 +13,15 @@ export async function resetDemo(page: Page): Promise<void> {
 /** Sign in through the login page's demo account button (password demo). */
 export async function signInAs(page: Page, role: 'Admin' | 'Planner' | 'Operator' | 'QA' | 'Customer'): Promise<void> {
   await page.goto('/login');
-  await page.getByRole('button', { name: new RegExp(`^Sign in as ${role}\\b`) }).click();
+  await signInWithForm(page, role.toLowerCase());
   await expect(page.getByTestId('signed-in-user')).toBeVisible();
+}
+
+/** Type a demo account into the sign-in form (only Admin has a one-click button). */
+export async function signInWithForm(page: Page, username: string): Promise<void> {
+  await page.getByLabel('Username').fill(username);
+  await page.getByLabel('Password').fill('demo');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 }
 
 /** A browser context with no session, for specs that sign in as someone else. */

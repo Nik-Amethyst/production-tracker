@@ -85,7 +85,7 @@ More screens: [production board](docs/screenshots/board.png) ·
 - **Sign-in and roles.** Users sign in; every change checks the user's role on the server and
   records their name. **Admin** does everything and manages **Users**; **Planner** handles orders,
   receipts and setup; **Operator** runs production steps; **QA** runs inspection steps and holds
-  lots. Controls a role cannot use are hidden. The sign-in page has one-click demo accounts.
+  lots. Controls a role cannot use are hidden. The sign-in page has a one-click admin account.
 - **Security.** Reviewed against the OWASP Top 10:2025 ([docs/SECURITY.md](docs/SECURITY.md)):
   nonce Content Security Policy and security headers, a security log on the
   Users page, change your own password, and a test that every server action checks the role.
@@ -118,8 +118,8 @@ More screens: [production board](docs/screenshots/board.png) ·
 
 ## User manual
 
-**Sign in.** Every page asks you to sign in first. The demo accounts are on the sign-in page; pick
-one to sign in with a click, or type it (password `demo` for each):
+**Sign in.** Every page asks you to sign in first. The sign-in page offers the admin account with one
+click; type any of these to sign in (password `demo` for each):
 
 | Username | Name | Role | Can change |
 |---|---|---|---|
@@ -162,8 +162,8 @@ opens the order and uses **Record approval** (with a note saying how) or **Recor
 requested**. The setting applies to orders created after it is turned on (ADR-43, ADR-46). Customers see only
 their own orders; staff see customer orders like any other and the accounts on the Users page.
 
-**Sign in with Google** (customers). When Google sign-in is set up (see Run), the sign-in and
-sign-up pages show **Continue with Google**. Someone new chooses their Google account, then names
+**Sign in with Google** (customers). When Google sign-in is set up (see Run), the sign-up
+page shows **Sign up with Google** (the sign-in page keeps to username and password). Someone new chooses their Google account, then names
 their hospital or clinic once; after that it is one click. An existing customer (e.g. `customer`)
 can press **Connect Google sign-in** at the bottom of the portal sidebar and sign in either way
 from then on. Staff keep their username and password.

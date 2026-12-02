@@ -58,11 +58,11 @@ export function LoginForm({ next, demo, demoPassword }: { next: string; demo: De
       </form>
 
       <section aria-labelledby={`${uid}-demo`} className="mt-6 border-t border-border pt-5">
-        <h2 id={`${uid}-demo`} className="text-sm font-medium">Demo accounts</h2>
+        <h2 id={`${uid}-demo`} className="text-sm font-medium">{demo.length === 1 ? 'Demo account' : 'Demo accounts'}</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Password <code className="font-mono">{demoPassword}</code> for each. Sign in as one to see what that role can do.
+          Password <code className="font-mono">{demoPassword}</code>.
         </p>
-        <ul className="mt-3 grid grid-cols-2 gap-2">
+        <ul className={`mt-3 grid gap-2 ${demo.length > 1 ? 'grid-cols-2' : ''}`}>
           {demo.map((d) => (
             <li key={d.username}>
               <Button type="button" variant="outline" className="h-auto w-full flex-col items-start gap-0 py-1.5"

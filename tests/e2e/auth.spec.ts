@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { confirmStart, resetDemoAsAdmin, signedOut, signInAs } from './helpers';
+import { confirmStart, resetDemoAsAdmin, signedOut, signInAs, signInWithForm } from './helpers';
 
 test.beforeEach(async ({ browser }) => {
   await resetDemoAsAdmin(browser);
@@ -7,6 +7,16 @@ test.beforeEach(async ({ browser }) => {
 
 test.describe('signed out', () => {
   test.use(signedOut);
+
+  test('the sign-in page offers only the admin account, and no Google button', async ({ page }) => {
+    await page.goto('/login');
+    await expect(page.getByRole('button', { name: /^Sign in as / })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /^Sign in as Admin\b/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Continue with Google' })).toHaveCount(0);
+    // The other accounts still sign in by typing them.
+    await signInWithForm(page, 'planner');
+    await expect(page.getByTestId('signed-in-user')).toContainText('Arthit');
+  });
 
   test('any page sends you to sign in, then back where you were', async ({ page }) => {
     await page.goto('/board');
@@ -24,7 +34,7 @@ test.describe('signed out', () => {
   for (const next of ['//evil.example', '/%09/evil.example']) {
     test(`a ?next= pointing at another site is ignored: ${next}`, async ({ page }) => {
       await page.goto(`/login?next=${next}`);
-      await page.getByRole('button', { name: /^Sign in as Planner\b/ }).click();
+      await signInWithForm(page, 'planner');
       await expect(page).toHaveURL('http://localhost:3000/');
     });
   }
