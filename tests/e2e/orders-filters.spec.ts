@@ -21,7 +21,8 @@ test('searching a product word narrows the list; Clear resets', async ({ page })
   await page.goto('/orders');
   const total = await rows(page).count();
   const first = (await rows(page).first().locator('td').nth(1).innerText()).trim().split(/\s+/)[0];
-  await page.getByRole('searchbox', { name: 'Search' }).fill(first);
+  await page.getByRole('combobox', { name: 'Search' }).fill(first);
+  await page.getByRole('combobox', { name: 'Search' }).press('Escape');
   await page.getByRole('button', { name: 'Apply' }).click();
   await expect(page).toHaveURL(/q=/);
   const n = await rows(page).count();
@@ -40,14 +41,65 @@ test('no matches shows an empty state; invalid params are ignored', async ({ pag
   await expect(rows(page).first()).toBeVisible();
 });
 
-test('status, step and priority selects filter', async ({ page }) => {
+test('status and step are multi-selects with checkboxes and an All choice', async ({ page }) => {
   await page.goto('/orders');
-  await page.getByLabel('Status').selectOption('COMPLETED');
-  await page.getByRole('button', { name: 'Apply' }).click();
+  const total = await rows(page).count();
+  const status = page.getByRole('button', { name: /^Status/ });
+  await expect(status).toHaveText('All');
+
+  // One status.
+  await status.click();
+  const statusList = page.getByRole('group', { name: 'Status' });
+  await expect(statusList.getByRole('checkbox', { name: 'All' })).toBeChecked();
+  await statusList.getByRole('checkbox', { name: 'Completed' }).check();
+  await expect(statusList.getByRole('checkbox', { name: 'All' })).not.toBeChecked();
+  // Clicking away applies the change.
+  await page.getByRole('heading', { name: 'Orders' }).click();
+  await expect(page).toHaveURL(/status=COMPLETED/);
   await expect(rows(page)).toHaveCount(2);
-  await page.goto('/orders?step=PRINT');
-  await expect(page.getByLabel('Step')).toHaveValue('PRINT');
-  for (const r of await rows(page).all()) await expect(r).toContainText('3D Printing');
+  await expect(status).toHaveText('Completed');
+
+  // Two statuses: both kinds are listed.
+  await status.click();
+  await statusList.getByRole('checkbox', { name: 'Cancelled' }).check();
+  await page.getByRole('heading', { name: 'Orders' }).click();
+  await expect(page).toHaveURL(/status=COMPLETED&status=CANCELLED/);
+  await expect(status).toHaveText('Completed, Cancelled');
+  const n = await rows(page).count();
+  expect(n).toBeGreaterThan(2);
+  for (const r of await rows(page).all()) await expect(r).toContainText(/Completed|Cancelled/);
+
+  // All clears the filter.
+  await status.click();
+  await statusList.getByRole('checkbox', { name: 'All' }).check();
+  // Escape closes without applying; Apply then sends it.
+  await page.keyboard.press('Escape');
+  await expect(statusList).toBeHidden();
+  await expect(page).toHaveURL(/status=/);
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(page).not.toHaveURL(/status=/);
+  await expect(rows(page)).toHaveCount(total);
+
+  // Two steps.
+  await page.goto('/orders?step=PRINT&step=CNC');
+  await expect(page.getByRole('button', { name: /^Step/ })).toHaveText(/3D Printing \(SLM\), CNC Finishing/);
+  for (const r of await rows(page).all()) await expect(r).toContainText(/3D Printing|CNC Finishing/);
+});
+
+test('search suggests as you type; picking a suggestion searches for it', async ({ page }) => {
+  await page.goto('/orders');
+  const box = page.getByRole('combobox', { name: 'Search' });
+  await box.fill('ord-000');
+  const list = page.getByRole('listbox', { name: 'Search suggestions' });
+  await expect(list.getByRole('option').first()).toBeVisible();
+  const first = (await list.getByRole('option').first().locator('span').first().innerText()).trim();
+  await box.press('ArrowDown');
+  await box.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`q=${first}`));
+  await expect(rows(page).first()).toContainText(first);
+  // Customers are suggested too.
+  await box.fill('lakeside');
+  await expect(list.getByRole('option', { name: /Lakeside Medical Centre/ })).toContainText('Customer');
 });
 
 test('dashboard tiles land on the filtered list', async ({ page }) => {

@@ -49,5 +49,5 @@ material; **R4** complete releases the reservation and consumes actuals, so rese
   Zod, Tailwind + shadcn/ui, Recharts.
 - **Run:** `docker compose up --build`, or Node 20: `npm ci && npm run dev`, then open
   http://localhost:3000 (it migrates and seeds itself; no environment variables needed).
-- **Tests:** 693 Vitest and 171 Playwright end-to-end tests, all passing; ESLint, `tsc`; reviews in `docs/`.
+- **Tests:** 693 Vitest and 172 Playwright end-to-end tests, all passing; ESLint, `tsc`; reviews in `docs/`.
 - **Links:** https://github.com/Nik-Amethyst/production-tracker · https://production-tracker-d979.fly.dev (`admin` / `demo`).

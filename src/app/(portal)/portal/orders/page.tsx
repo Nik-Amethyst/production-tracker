@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { buttonVariants } from '@/components/ui/button';
 import { RotateCcw } from 'lucide-react';
 import { getDb } from '@/shared/db/client';
 import type { OrderCard, OrderFilter } from '@/modules/production';
@@ -69,7 +70,7 @@ export default async function PortalOrdersPage({ searchParams }: { searchParams:
           <input type="checkbox" name="atRisk" value="1" defaultChecked={atRisk} className="size-4 accent-primary" />
           At risk only
         </label>
-        <button type="submit" className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/30">
+        <button type="submit" className={buttonVariants({ className: "px-3" })}>
           Apply
         </button>
         <Link href="/portal/orders" className="flex h-8 items-center rounded-sm px-1 text-sm text-muted-foreground underline-offset-3 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">

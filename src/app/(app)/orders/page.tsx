@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { buttonVariants } from '@/components/ui/button';
 import { ExpiryText } from '@/components/expiry-text';
 import { ArrowUp, PackageCheck, RotateCcw } from 'lucide-react';
 import { PageHeader } from '@/components/page-header';
@@ -6,7 +7,9 @@ import { StatusBadge } from '@/components/status-badge';
 import { MaterialShortBadge } from '@/components/material-short-badge';
 import { Badge } from '@/components/ui/badge';
 import { getDb } from '@/shared/db/client';
-import { listOrderRows, readyToShip, type CustomerOrderView, type OrderCard, type OrderFilter } from '@/modules/production';
+import { listOrderRows, listOrders, readyToShip, type CustomerOrderView, type OrderCard, type OrderFilter } from '@/modules/production';
+import { MultiSelectFilter } from '@/components/multi-select-filter';
+import { SearchSelect, type Suggestion } from '@/components/search-select';
 import { listStations } from '@/modules/catalog';
 import { formatDate } from '@/shared/format';
 import { cn } from '@/lib/utils';
@@ -22,6 +25,7 @@ const PRIORITY_LABEL = { NORMAL: 'Normal', URGENT: 'Urgent' } as const;
 
 type Params = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const many = (v: string | string[] | undefined) => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
 const field = 'h-8 rounded-md border border-input bg-card px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30';
 
 export default async function OrdersPage({ searchParams }: { searchParams: Promise<Params> }) {
@@ -30,41 +34,32 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   // Orders sit at stations: filter by any station, archived ones included (history still points there).
   const stepList = listStations(db, { includeArchived: true });
   const q = one(sp.q)?.trim() || undefined;
-  const status = STATUSES.find((s) => s === one(sp.status));
+  // Status and step take several values (?status=ACTIVE&status=COMPLETED); unknown ones are ignored.
+  const statuses = STATUSES.filter((s) => many(sp.status).includes(s));
   const priority = PRIORITIES.find((p) => p === one(sp.priority));
-  const step = stepList.find((s) => s.code === one(sp.step));
+  const steps = stepList.filter((s) => many(sp.step).includes(s.code));
   const late = one(sp.late) === '1';
   const atRisk = one(sp.atRisk) === '1';
   const short = one(sp.short) === '1';
   const subs = one(sp.sub) === '1';
   const filter: OrderFilter = {
-    q, status, priority, stepId: step?.id, late: late || undefined, atRisk: atRisk || undefined,
-    short: short || undefined, subOrders: subs || undefined,
+    q, statuses: statuses.length ? statuses : undefined, priority, stepIds: steps.length ? steps.map((s) => s.id) : undefined,
+    late: late || undefined, atRisk: atRisk || undefined, short: short || undefined, subOrders: subs || undefined,
   };
-  const rows = listOrderRows(db, filter, new Date());
+  const now = new Date();
+  const rows = listOrderRows(db, filter, now);
+  const suggestions = searchSuggestions(listOrders(db, { subOrders: true }, now));
   const filtered = Object.values(filter).some((v) => v !== undefined);
   return (
     <>
       <PageHeader title="Orders" description="All orders, newest first. A customer order (CO-…) of several products is one order; its item orders, and sub-orders (SUB-…) making parts, are shown when you ask." />
       <form method="get" action="/orders" role="search" aria-label="Filter orders" className="mb-3 flex flex-wrap items-end gap-3">
-        <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
-          Search
-          <input type="search" name="q" defaultValue={q ?? ''} placeholder="Code, product, case, customer, serial or lot" className={cn(field, 'w-72')} />
-        </label>
-        <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
-          Status
-          <select name="status" defaultValue={status ?? ''} className={field}>
-            <option value="">Any</option>
-            {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-          </select>
-        </label>
-        <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
-          Step
-          <select name="step" defaultValue={step?.code ?? ''} className={field}>
-            <option value="">Any</option>
-            {stepList.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
-          </select>
-        </label>
+        <SearchSelect name="q" label="Search" defaultValue={q ?? ''} suggestions={suggestions}
+          placeholder="Code, product, case, customer, serial or lot" />
+        <MultiSelectFilter name="status" label="Status" defaultValue={statuses}
+          options={STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] }))} />
+        <MultiSelectFilter name="step" label="Step" defaultValue={steps.map((s) => s.code)}
+          options={stepList.map((s) => ({ value: s.code, label: s.name }))} />
         <label className="grid gap-1 text-[0.8125rem] text-muted-foreground">
           Priority
           <select name="priority" defaultValue={priority ?? ''} className={field}>
@@ -88,7 +83,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           <input type="checkbox" name="sub" value="1" defaultChecked={subs} className="size-4 accent-primary" />
           Show sub-orders
         </label>
-        <button type="submit" className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/30">
+        <button type="submit" className={buttonVariants({ className: "px-3" })}>
           Apply
         </button>
         <Link href="/orders" className="flex h-8 items-center rounded-sm px-1 text-sm text-muted-foreground underline-offset-3 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/30">
@@ -220,4 +215,21 @@ function DueText({ dueDate, due }: { dueDate: string; due: 'late' | 'risk' | nul
       {due && <span className="ml-1.5 font-medium">{due === 'late' ? 'Late' : 'At risk'}</span>}
     </span>
   );
+}
+
+/** What the search box suggests: order and customer order codes, products, customers and cases. */
+function searchSuggestions(cards: OrderCard[]): Suggestion[] {
+  const out = new Map<string, Suggestion>();
+  const add = (value: string | undefined | null, kind: string) => {
+    const v = value?.trim();
+    if (v && !out.has(`${kind}|${v}`)) out.set(`${kind}|${v}`, { value: v, kind });
+  };
+  for (const o of [...cards].sort((a, b) => b.id - a.id)) {
+    add(o.code, o.code.startsWith('SUB-') ? 'Sub-order' : 'Order');
+    add(o.customerOrder?.code, 'Customer order');
+    add(o.product, 'Product');
+    add(o.customer?.name, 'Customer');
+    add(o.caseRef, 'Case');
+  }
+  return [...out.values()];
 }

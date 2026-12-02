@@ -42,7 +42,7 @@ function LotList({ q }: { q: string }) {
           Search
           <input type="search" name="q" defaultValue={q} placeholder="Lot or material" className={cn(field, 'w-56')} />
         </label>
-        <button type="submit" className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/30">
+        <button type="submit" className={buttonVariants({ className: "px-3" })}>
           Search
         </button>
         {q && <Link href="/lots" className={cn(textLink, 'flex h-8 items-center px-1 text-sm text-muted-foreground hover:text-foreground')}>Clear</Link>}

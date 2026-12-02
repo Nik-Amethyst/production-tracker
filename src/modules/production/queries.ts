@@ -93,6 +93,8 @@ export type OrderFilter = {
   /** ADR-47: sub-orders are left out unless this is true. */
   subOrders?: boolean;
   q?: string; status?: OrderStatus; stepId?: number; priority?: Priority; late?: boolean; atRisk?: boolean;
+  /** Any of these statuses or steps (the Orders page's multi-select); empty or missing = all. */
+  statuses?: readonly OrderStatus[]; stepIds?: readonly number[];
   /** Only orders that are (true) or are not (false) short of material. */
   short?: boolean;
 };
@@ -236,6 +238,8 @@ function filterCards(cards: OrderCard[], filter: OrderFilter): OrderCard[] {
     .filter((o) => !q || [o.code, o.product, o.caseRef, o.customer?.name ?? '', o.customerOrder?.code ?? '', ...o.deviceIds].some((f) => f.toLowerCase().includes(q)))
     .filter((o) => !filter.status || o.status === filter.status)
     .filter((o) => filter.stepId === undefined || o.stepId === filter.stepId)
+    .filter((o) => !filter.statuses?.length || filter.statuses.includes(o.status))
+    .filter((o) => !filter.stepIds?.length || (o.stepId !== null && filter.stepIds.includes(o.stepId)))
     .filter((o) => !filter.priority || o.priority === filter.priority)
     .filter((o) => filter.late === undefined || o.late === filter.late)
     .filter((o) => filter.atRisk === undefined || o.atRisk === filter.atRisk)
@@ -394,17 +398,19 @@ export type OrderListRow =
  */
 export function listOrderRows(db: Db, filter: OrderFilter, now: Date): OrderListRow[] {
   const cards = loadCards(db, now);
-  const { status, ...rest } = filter;
+  const { status, statuses, ...rest } = filter;
+  // A customer order is matched on its own status; its items on everything else.
+  const wanted = (s: OrderStatus) => (!status || s === status) && (!statuses?.length || statuses.includes(s));
   const matching = filterCards(cards, { ...rest, subOrders: true });
   const rows: { key: number; row: OrderListRow }[] = [];
   for (const c of db.select().from(customerOrders).all()) {
     const group = toCustomerOrder(c, cards);
     const items = matching.filter((o) => o.customerOrder?.code === c.code).sort((x, y) => x.customerOrder!.item - y.customerOrder!.item);
-    if (!items.length || (status && group.status !== status)) continue;
+    if (!items.length || !wanted(group.status)) continue;
     rows.push({ key: Math.min(...group.items.map((o) => o.id)), row: { kind: 'CUSTOMER_ORDER', group, items } });
   }
   for (const o of matching) {
-    if (o.customerOrder || (status && o.status !== status)) continue;
+    if (o.customerOrder || !wanted(o.status)) continue;
     if (o.parent && !filter.subOrders) continue;
     rows.push({ key: o.id, row: { kind: 'ORDER', order: o } });
   }
