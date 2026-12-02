@@ -16,7 +16,7 @@ all orders. The process must be traceable, and the app runnable locally or hoste
 | Manage the setup | FS-10 CRUD, archive/delete for units, materials, machines, labour, stations · FS-11 products with revisioned route and BOM; products made of products → sub-orders (SUB-) only for what stock lacks |
 | Stock comes in | FS-12 purchase receipts: draft → post, unit conversion, lots and serials numbered when left blank |
 | Overview of all orders | FS-13 dashboard: KPIs, WIP, late / at risk, low stock · FS-14 orders list; a customer order (CO-) is one order, **Ship** once every item is finished |
-| Traceable, runnable | FS-15 event log, ledger, item location · FS-16 lot and serial trace, hold, device record · FS-17 sign-in, roles, customer portal · FS-18 Docker, reset to a chosen demo dataset |
+| Traceable, runnable | FS-15 event log, ledger, item location · FS-16 lot and serial trace, hold, device record · FS-17 sign-in, roles, customer portal · FS-18 Docker, four demo datasets and three empty workspaces |
 
 ## 3. Software design
 
@@ -33,7 +33,7 @@ material; **R4** complete releases the reservation and consumes actuals, so rese
 
 ## 4. Simplified user manual
 
-1. **Sign in** (demo accounts; hospitals **sign up** for the portal). **Setup**: units, materials,
+1. **Sign in** as `admin` / `demo` (hospitals **sign up** for the portal). **Setup**: units, materials,
    machines, stations, labour, products (**Edit definition** for route, BOM, lot/serial).
 2. **Receipts**: **New receipt**, add lines, **Post receipt** (blank lots and serials are numbered).
 3. **New order**: product(s), customer, quantity, priority, due date.
@@ -41,7 +41,7 @@ material; **R4** complete releases the reservation and consumes actuals, so rese
    actuals; at inspection **Pass**, or **Fail** with a reason.
 5. **Orders**: a customer order shows its items; **Ship** it when all are finished.
 6. **Stock**, **Lots**, **Dashboard**: on hand, where items are, KPIs, late and at-risk orders.
-   **Reset demo data** reloads the implant line or a dental lab dataset.
+   **Change demo data** loads one of four demo factories, or opens an empty workspace (of three) to build your own.
 
 ## 5. Summary of the software
 
@@ -49,6 +49,6 @@ material; **R4** complete releases the reservation and consumes actuals, so rese
   Zod, Tailwind + shadcn/ui, Recharts.
 - **Run:** `docker compose up --build`, or Node 20: `npm ci && npm run dev`, then open
   http://localhost:3000 (it migrates and seeds itself; no environment variables needed).
-- **Tests:** 672 Vitest unit and integration tests and 165 Playwright end-to-end tests, all
+- **Tests:** 689 Vitest unit and integration tests and 169 Playwright end-to-end tests, all
   passing; ESLint and `tsc`. Reviews: `docs/SECURITY.md`, `docs/CONCURRENCY.md`.
 - **Links:** repository https://github.com/Nik-Amethyst/production-tracker · hosted app _[to be added]_.

@@ -1483,3 +1483,40 @@ site). Supporting both databases at once (two schemas and two sets of migrations
 
 **Consequences.** The submission still starts with one command and no configuration. Scaling
 past one writer is a known, costed change rather than a surprise.
+
+## ADR-53 Change demo data: four data sets and three workspaces kept in their own files
+
+**Context.** An interviewer trying the app wants two things the single reset did not give: more
+than one ready-made factory to compare, and a blank factory to set up their own way without
+losing it the next time someone loads demo data. ADR-51 rejected keeping several data sets in one
+database (codes such as `ORD-0001` would clash).
+
+**Decision.** **Reset demo data** becomes **Change demo data** (admin only). It offers:
+- **Four demo data sets**, loaded into the demo database and replacing what it held: classic,
+  dental, **joints** (hip stems, cups and knee components; a total knee kit with sub-orders for
+  tibial trays) and **guides** (patient-specific guides SLS-printed in PA12, colour anatomical
+  models; one printer per material). The loaded set is recorded in `app_meta`, so the dialog
+  shows which one is open.
+- **Three workspaces**, each its own SQLite file beside the demo one (`app.db` →
+  `app-workspace-1.db` …). A workspace starts with only the standard units and the staff
+  accounts, keeps its data when you switch away, and can be emptied from the dialog.
+
+The open database is remembered in `<demo file>.open` and read by `getDb()`; every module keeps
+calling `getDb()` and is unchanged. Sign-in sessions live in each database, so switching opens a
+session for the same username (else `admin`) in the target and sets the cookie: the admin stays
+signed in. Workspaces are migrated at start-up and on first open. A start with
+`SEED_MODE=always` opens the demo data again. In-memory databases (tests) have no workspaces.
+
+**Alternatives.** A `workspace_id` column on every table (touches every query and index for a
+demo feature). Copying files to save and restore a slot (a copy of a WAL database mid-write can
+be inconsistent; separate files that are never copied avoid that). Workspaces per user (the
+interviewer is one person; per-user databases would need a database per session).
+
+**Consequences.** Switching changes what everyone on the instance sees, and other browsers'
+sessions belong to the database they signed in to, so they are signed out until they sign in
+again. Users created in one database do not exist in the others. Each workspace file needs the
+same persistent volume as the demo database (on Fly, `/data`).
+
+**When we'd revisit.** Several people demoing at once (then a database per session or a
+`tenant_id`), or workspaces worth keeping beyond a demo (then they are tenants, with proper
+backups).

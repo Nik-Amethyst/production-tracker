@@ -91,10 +91,13 @@ More screens: [production board](docs/screenshots/board.png) ·
   Users page, change your own password, and a test that every server action checks the role.
 - **Production board, orders list, dashboard and stock pages** as before: capacity per station,
   rework loops, planned vs actual consumption, late and at-risk orders.
-- **Two demo data sets (ADR-51).** **Reset demo data** asks which to load: the classic
-  orthopaedic and cranio-maxillofacial implants, or a dental implant and restoration lab
-  (fixtures, abutments, zirconia crowns and bridges, surgical guides, implant kits; with shipped,
-  ready-to-ship and part-finished customer orders). `SEED_DATASET=dental` seeds it on start.
+- **Four demo data sets and three workspaces (ADR-51, ADR-53).** **Change demo data** loads
+  one of four factories: the classic orthopaedic and cranio-maxillofacial implants, a dental
+  implant and restoration lab, a hip and knee joint replacement plant, or a 3D-printed surgical
+  guide lab. Each has finished, cancelled, late, at-risk, short and reworked orders and customer
+  orders shipped and ready to ship. Or it opens **Workspace 1, 2 or 3**: an empty factory (only
+  the standard units) to set up from scratch, kept as you left it when you switch away, and
+  emptied on request. `SEED_DATASET` picks the data set seeded on start.
 
 ## Pages
 
@@ -123,7 +126,7 @@ or type it (password `demo`):
 
 | Username | Name | Role | Can change |
 |---|---|---|---|
-| `admin` | Ploy | Admin | Everything, including users and Reset demo |
+| `admin` | Ploy | Admin | Everything, including users and Change demo data |
 
 Everyone can view every page. Your name is recorded on everything you change. Next to your name
 in the sidebar: the key button changes your password (at least 8 characters; your other browsers
@@ -264,10 +267,13 @@ npm run dev
 ```
 
 Then open http://localhost:3000. The database (`./data/app.db`) is created and migrated on startup
-and seeded on the first start (it keeps your data after that; a database from an older schema is reseeded, see ADR-24). No environment variables are required. Optional: `DB_PATH`, `SEED_MODE`, `SEED_DATASET` (`classic` or `dental`, ADR-51), `PORT`.
+and seeded on the first start (it keeps your data after that; a database from an older schema is reseeded, see ADR-24). No environment variables are required. Optional: `DB_PATH`, `SEED_MODE`, `SEED_DATASET` (`classic`, `dental`, `joints` or `guides`, ADR-51), `PORT`.
 
-Use **Reset demo data** in the sidebar (admin) any time to start over, with the classic or the dental data set. It keeps users and
-sessions; starting with `SEED_MODE=always` (as Docker does) also restores the demo accounts.
+Use **Change demo data** in the sidebar (admin) any time: load one of the four demo data sets
+(replacing the demo data), or open one of three workspaces that start empty and keep their data.
+Each workspace is its own file next to the database (`app-workspace-1.db`, …). Loading demo data
+keeps users and sessions; starting with `SEED_MODE=always` (as Docker does) also restores the demo
+accounts and opens the demo data again.
 **Google sign-in for customers (optional, ADR-44).** In the Google Cloud console, create an
 OAuth client ID (type *Web application*) with the authorised redirect URI
 `http://localhost:3000/auth/google/callback` (or your host's), then put its ID and secret in
