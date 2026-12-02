@@ -46,8 +46,8 @@ product's route**, so editing a product never changes work already on the line. 
 
 - **Stack and why:** TypeScript end to end (one language and shared types from database to screen);
   **Next.js** with server actions (pages and actions in one app, no separate API to keep in step);
-  **SQLite** with Drizzle (real transactions with no database server to install: the app runs with
-  one command); **Zod** for input validation; **Tailwind** and **shadcn/ui** for an accessible,
+  **SQLite** with Drizzle (chosen because this is a prototype: one file, real transactions, no
+  database server to install, so it runs with one command; Drizzle keeps a move to PostgreSQL simple when it grows); **Zod** for input validation; **Tailwind** and **shadcn/ui** for an accessible,
   consistent interface; **Playwright** and **Vitest** for tests; **Docker** and **Fly.io** for a hosted copy.
 - **Run:** `docker compose up --build`, or Node 20: `npm ci && npm run dev`; open http://localhost:3000.
 - **Quality:** 693 unit and integration tests and 172 end-to-end browser tests, all passing.
