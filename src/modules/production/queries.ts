@@ -322,6 +322,34 @@ export function findOrdersForTrace(db: Db, query: string, now: Date): OrderCard[
   return loadCards(db, now).filter((o) => o.code.toUpperCase() === q || o.deviceIds.some((d) => d.toUpperCase() === q));
 }
 
+/** An order to trace and, under it, the sub-orders that made its parts, nested as deep as they go. */
+export type TraceNode = { order: OrderCard; parts: TraceNode[] };
+
+/**
+ * Trace (ADR-36, ADR-54): a customer order code leads to the customer order and each of its items;
+ * an order code, device serial or device lot leads to that order. Each order comes with the
+ * sub-orders that made its parts (ADR-47).
+ */
+export function traceOrders(db: Db, query: string, now: Date): { customerOrder: CustomerOrderView | null; orders: TraceNode[] } {
+  const q = query.trim().toUpperCase();
+  if (!q) return { customerOrder: null, orders: [] };
+  const cards = loadCards(db, now);
+  const children = new Map<number, OrderCard[]>();
+  for (const o of cards) if (o.parent) children.set(o.parent.id, [...(children.get(o.parent.id) ?? []), o]);
+  const node = (o: OrderCard, seen: Set<number>): TraceNode => ({
+    order: o,
+    parts: (children.get(o.id) ?? []).filter((c) => !seen.has(c.id)).sort((a, b) => a.id - b.id)
+      .map((c) => node(c, new Set([...seen, c.id]))),
+  });
+  const c = db.select().from(customerOrders).where(eq(customerOrders.code, q)).get();
+  if (c) {
+    const co = toCustomerOrder(c, cards);
+    return { customerOrder: co, orders: co.items.map((o) => node(o, new Set([o.id]))) };
+  }
+  const found = cards.filter((o) => o.code.toUpperCase() === q || o.deviceIds.some((d) => d.toUpperCase() === q));
+  return { customerOrder: null, orders: found.map((o) => node(o, new Set([o.id]))) };
+}
+
 /** Does any order name this customer? Then it is archived, not deleted. */
 export function isCustomerUsed(db: Pick<Db, 'select'>, customerId: number): boolean {
   return !!db.select({ id: orders.id }).from(orders).where(eq(orders.customerId, customerId)).get();

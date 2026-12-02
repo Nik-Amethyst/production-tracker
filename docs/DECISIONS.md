@@ -1520,3 +1520,23 @@ same persistent volume as the demo database (on Fly, `/data`).
 **When we'd revisit.** Several people demoing at once (then a database per session or a
 `tenant_id`), or workspaces worth keeping beyond a demo (then they are tenants, with proper
 backups).
+
+## ADR-54 Trace a customer order down to its items and their sub-orders
+
+**Context.** Trace (ADR-36) took a serial, a lot or an order code. A customer order (ADR-49) is
+the order the customer placed, but tracing `CO-0001` found nothing, and an order made of
+products (ADR-47) did not show the sub-orders that made its parts.
+
+**Decision.** `traceOrders(db, query, now)` returns the customer order when the query is its code,
+and a tree of orders: each item (or the order found by code, serial or lot) with the sub-orders
+that made its parts, nested as deep as they go. The Trace page shows a summary of the customer
+order (customer, case, due date, items, finished, shipped with its reference), then each item's
+full trace (who made it on which machine, the material lots), with its sub-orders indented under
+it. Each order names where it belongs: "Part of CO-…" or "Makes parts for ORD-…", linking up.
+
+**Alternatives.** Linking from the customer order to each item's trace separately (one recall
+question, several page loads). A flat list of every order involved (loses which part went into
+which item).
+
+**Consequences.** One search answers "what went into everything we shipped on this customer
+order". The tree is built from the order cards already loaded, so it adds no new queries per item.

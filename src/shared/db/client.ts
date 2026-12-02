@@ -57,6 +57,8 @@ export function openDbKey(): DbKey {
 /** Make `key` the database every request uses, and remember it across restarts. */
 export function setOpenDbKey(key: DbKey): void {
   if (!hasWorkspaces()) return;
+  // On a fresh machine this can run before any database is opened, so the folder may not exist yet.
+  fs.mkdirSync(path.dirname(path.resolve(openFile())), { recursive: true });
   fs.writeFileSync(openFile(), key);
   g.__mfgOpen = key;
 }

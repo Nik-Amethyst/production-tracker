@@ -70,8 +70,9 @@ More screens: [production board](docs/screenshots/board.png) ·
   date, for example finished 29 Nov 2026 with 6 months expires 29 May 2027.
 - **Customers and device numbers.** Every order names a customer (Setup → Customers). Each product
   has serial numbers (one per unit), a lot number (one per order), or both, assigned when the order
-  finishes, for example `SN-CRANIAL-261129-01`. **Trace** turns a serial, lot or order code into
-  the customer, who made it on which machine, and the material lots that went in.
+  finishes, for example `SN-CRANIAL-261129-01`. **Trace** turns a serial, lot, order or customer
+  order code (`CO-…`) into the customer, who made it on which machine, the material lots that went
+  in, and the sub-orders that made its parts; a customer order shows each of its items (ADR-54).
 - **Master data CRUD** for units and conversions, materials, machines, labour, stations and
   products. Archive anything; delete only what history does not reference.
 - **Traceability.** Append-only order events and a stock ledger with receipt code and lot.

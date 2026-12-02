@@ -90,4 +90,17 @@ describe('database files', () => {
     g.__mfgOpen = undefined;
     expect(openDbKey()).toBe('demo');
   });
+
+  it('remembering the open database works before its folder exists (a first start)', () => {
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ws-')), 'not-yet', 'data');
+    process.env.DB_PATH = path.join(dir, 'app.db');
+    const g = globalThis as unknown as { __mfgDbs?: Map<string, unknown>; __mfgOpen?: string };
+    g.__mfgDbs = undefined;
+    g.__mfgOpen = undefined;
+    setOpenDbKey('demo');
+    expect(fs.readFileSync(path.join(dir, 'app.db.open'), 'utf8')).toBe('demo');
+    fs.writeFileSync(path.join(dir, 'app.db.open'), 'nonsense');
+    g.__mfgOpen = undefined;
+    expect(openDbKey()).toBe('demo');
+  });
 });

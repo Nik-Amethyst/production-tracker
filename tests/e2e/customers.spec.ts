@@ -61,7 +61,7 @@ test('a finished order gets its serials or lot, and Trace leads back to it', asy
   const customer = (await page.getByTestId('order-customer').innerText()).trim();
 
   await page.goto('/trace');
-  await page.getByLabel('Serial, lot or order').fill(first.toLowerCase());
+  await page.getByLabel('Serial, lot, order or customer order').fill(first.toLowerCase());
   await page.getByRole('button', { name: 'Trace' }).click();
   const result = page.getByRole('region', { name: `Trace of ${code}` });
   await expect(result).toContainText(customer);
