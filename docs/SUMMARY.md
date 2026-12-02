@@ -2,52 +2,53 @@
 
 ## 1. Summary of requirements
 
-A platform for an implant line: create orders and advance them through a defined sequence of
-steps, see which orders are at each step, observe the resources consumed, and get an overview of
-all orders. The process must be traceable, and the app runnable locally or hosted.
+A prototype platform for a medical implant production line. Users create orders and move them
+through a defined sequence of working steps; each step can handle several orders at once and
+consumes materials, machine time and labour. Users must see which orders are at each step, watch
+resources being consumed as work progresses, and get an overview of every order. Progress must be
+traceable, and the prototype must run locally or hosted.
 
-## 2. Requirements → functional specification
+## 2. From requirements to functional specification
+
+Each requirement was broken into the actions a user takes and the views they need, then each
+action was given exact rules (what is checked, what changes, what is recorded) and tests before
+it was built. Decisions not fixed by the brief (e.g. when stock is taken) were chosen and written down.
 
 | Requirement | Functional specification |
 |---|---|
-| Create and advance orders | FS-1 create order (one or several products; warns if material is short, naming the step) · FS-2 start · FS-3 complete → next · FS-4 inspection fail → rework · FS-5 cancel |
-| Orders at each step | FS-6 production board: one column per station, Waiting / In progress, capacity (e.g. 2/3) |
-| Resource consumption | FS-7 per-order recipe (SOP + BOM); start reserves and moves stock to the station, complete records actual · FS-8 stock ledger with receipt, lot and serial · FS-9 planned vs actual |
-| Manage the setup | FS-10 CRUD, archive/delete for units, materials, machines, labour, stations · FS-11 products with revisioned route and BOM; products made of products → sub-orders (SUB-) only for what stock lacks |
-| Stock comes in | FS-12 purchase receipts: draft → post, unit conversion, lots and serials numbered when left blank |
-| Overview of all orders | FS-13 dashboard: KPIs, WIP, late / at risk, low stock · FS-14 orders list; a customer order (CO-) is one order, **Ship** once every item is finished |
-| Traceable, runnable | FS-15 event log, ledger, item location · FS-16 trace by lot, serial, order or CO, hold, device record · FS-17 sign-in, roles, customer portal · FS-18 Docker, four demo datasets and three empty workspaces |
+| Create and advance orders | Create an order (one or several products; warns when material is short and names the step) · Start a step (person, machine, free capacity) · Complete it with actual use · a failed inspection sends the order back with a reason · Cancel |
+| Orders at each step | Production board: one column per station with Waiting / In progress and its capacity (e.g. 2/3) |
+| Resource consumption | Each order copies its product's route and bill of materials; Start reserves the planned material, Complete records what was actually used; planned vs actual per step; stock comes in through purchase receipts with lots |
+| Overview of all orders | Dashboard (counts, work in progress, late and at-risk orders, low stock) and a filterable orders list; a customer order groups items and ships when all are done |
+| Traceable, runnable | Every change and stock movement is recorded with who and when; trace any device, lot, order or customer order back to its materials and operators; Docker and a hosted copy |
 
 ## 3. Software design
 
-A **modular monolith**: one Next.js app, eight modules that each own their tables and expose one
-public interface (boundaries enforced by lint). **Production** (orders, state machine, sub-orders,
-shipping) depends on **Catalog** (stations, products, BOM, SOP), **Inventory** (units, stock
-ledger, lots, serial units), **Traceability** (event log), **Workforce** and **Customers**;
-**Purchasing** depends on Inventory; **Identity** stands alone. Creating an order **copies the
-product's route and revision onto it** and explodes its BOM, reserving components in stock and
-making sub-orders for the rest. Each command checks the role, runs in one transaction and refuses
-a stale version. Key rules: **R2** start needs a free slot, finished parts and enough *available*
-material; **R4** complete releases the reservation and consumes actuals, so reserved ≤ on hand;
-**R6** an inspection fail needs a reason and sends the order back. Rationale: `docs/DECISIONS.md`.
+A **modular monolith**: one web application split into modules (production, catalog, inventory,
+purchasing, traceability, workforce, customers, identity), each owning its own data and exposing
+one public interface. Every action runs in a single database transaction, checks the user's role
+on the server and refuses to act on a stale screen, so two users cannot take the last machine or
+the last kilogram of powder. Stock is **reserved on Start and consumed on Complete**, so it can
+never be promised twice and actual use can differ from plan. Orders keep a **copy of their
+product's route**, so editing a product never changes work already on the line. History is
+**append-only**: nothing is edited or deleted, which is what makes tracing possible.
 
 ## 4. Simplified user manual
 
-1. **Sign in** as `admin` / `demo` (hospitals **sign up** for the portal). **Setup**: units, materials,
-   machines, stations, labour, products (**Edit definition** for route, BOM, lot/serial).
-2. **Receipts**: **New receipt**, add lines, **Post receipt** (blank lots and serials are numbered).
-3. **New order**: product(s), customer, quantity, priority, due date.
-4. **Board** (or phone **Simple view**, `/work`): **Start** (person, machine), **Complete** with
-   actuals; at inspection **Pass**, or **Fail** with a reason.
-5. **Orders**: a customer order shows its items; **Ship** it when all are finished.
-6. **Stock**, **Lots**, **Dashboard**: on hand, where items are, KPIs, late and at-risk orders.
-   **Change demo data** loads one of four demo factories, or opens an empty workspace (of three) to build your own.
+1. **Sign in** as `admin` / `demo`. **Setup**: units, materials, machines, stations, people, products (route and bill of materials).
+2. **Receipts**: add incoming stock and post it (lot and serial numbers are generated if left blank).
+3. **New order**: choose product(s), customer, quantity, priority and due date.
+4. **Production board** (or **Simple view** on a phone): **Start** a step, **Complete** it with what was used; at inspection **Pass** or **Fail**.
+5. **Orders** and **Dashboard** for the overview; **Ship** a customer order when every item is finished; **Trace** any code.
+6. **Change demo data** loads one of four sample factories or opens an empty workspace to build your own.
 
 ## 5. Summary of the software
 
-- **Stack:** TypeScript, Next.js 15 (React 19, server actions), SQLite (better-sqlite3, Drizzle),
-  Zod, Tailwind + shadcn/ui, Recharts.
-- **Run:** `docker compose up --build`, or Node 20: `npm ci && npm run dev`, then open
-  http://localhost:3000 (it migrates and seeds itself; no environment variables needed).
-- **Tests:** 693 Vitest and 172 Playwright end-to-end tests, all passing; ESLint, `tsc`; reviews in `docs/`.
+- **Stack and why:** TypeScript end to end (one language and shared types from database to screen);
+  **Next.js** with server actions (pages and actions in one app, no separate API to keep in step);
+  **SQLite** with Drizzle (real transactions with no database server to install: the app runs with
+  one command); **Zod** for input validation; **Tailwind** and **shadcn/ui** for an accessible,
+  consistent interface; **Playwright** and **Vitest** for tests; **Docker** and **Fly.io** for a hosted copy.
+- **Run:** `docker compose up --build`, or Node 20: `npm ci && npm run dev`; open http://localhost:3000.
+- **Quality:** 693 unit and integration tests and 172 end-to-end browser tests, all passing.
 - **Links:** https://github.com/Nik-Amethyst/production-tracker · https://production-tracker-d979.fly.dev (`admin` / `demo`).
