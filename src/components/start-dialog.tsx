@@ -174,7 +174,7 @@ function StartForm({ order, step, resources, labour, machines, onDone }: StartDi
       ))}
       {error && <p id={errorId} role="alert" className="rounded-md bg-destructive/10 px-2.5 py-2 text-destructive">{error.message}</p>}
       <DialogFooter>
-        <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
+        <DialogClose render={<Button type="button" variant="outline" />}>Back</DialogClose>
         <Button type="submit" disabled={pending || !ready}>{pending ? 'Starting…' : 'Start'}</Button>
       </DialogFooter>
     </form>

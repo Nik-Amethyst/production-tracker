@@ -283,7 +283,7 @@ function CompleteForm({
       )}
 
       <DialogFooter>
-        <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
+        <DialogClose render={<Button type="button" variant="outline" />}>Back</DialogClose>
         <Button type="submit" variant={mode === 'fail' ? 'destructive' : 'default'} disabled={pending}>
           {pending ? 'Saving…' : mode === 'fail' ? 'Fail inspection' : submitLabel === 'Pass' ? 'Pass inspection' : 'Complete step'}
         </Button>

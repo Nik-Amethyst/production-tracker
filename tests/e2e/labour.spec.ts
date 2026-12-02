@@ -59,7 +59,7 @@ test('Cancel in the Start dialog starts nothing', async ({ page }) => {
   const design = column(page, 'Design Review');
   const [code] = await codes(section(design, 'Waiting'));
   await section(design, 'Waiting').getByRole('button', { name: `Start ${code}` }).click();
-  await startDialog(page).getByRole('button', { name: 'Cancel' }).click();
+  await startDialog(page).getByRole('button', { name: 'Back' }).click();
   await expect(startDialog(page)).toBeHidden();
   await expect(card(section(design, 'Waiting'), code)).toBeVisible();
 });

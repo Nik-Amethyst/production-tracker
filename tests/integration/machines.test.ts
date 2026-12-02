@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { createTestDb } from '../helpers/db';
 import { freeLabourFor, freeMachineFor, CUSTOMER_ID, seedWorkflow } from '../helpers/fixtures';
 import { orders } from '@/shared/db/schema';
@@ -293,6 +293,23 @@ describe('Start names the machine (ADR-34)', () => {
     expect(historyRows(timeline(db, id)).at(-1)).toMatchObject({ text: 'Started CNC Finishing', machine: 'CNC-02' });
     expect(getBoard(db, ctx.now).find((c) => c.step.id === st.CNC)!.inProgress[0].machine)
       .toEqual({ id: machine['CNC-02'], code: 'CNC-02', name: '3-axis mill' });
+  });
+
+  it('an order in progress is located at the step and the machine ID, not its name', () => {
+    const id = create();
+    waitAt(id, 'CNC');
+    must(start(id, machine['CNC-02']));
+    expect(order(id).location).toBe('CNC Finishing - CNC-02');
+  });
+
+  it('migration 0022 turns a stored machine name in the location into its ID', () => {
+    const id = create();
+    waitAt(id, 'CNC');
+    must(start(id, machine['CNC-02']));
+    db.update(orders).set({ location: 'CNC Finishing - 3-axis mill' }).where(eq(orders.id, id)).run();
+    const file = fs.readdirSync(path.join(process.cwd(), 'drizzle')).find((f) => f.startsWith('0022_'))!;
+    db.run(sql.raw(fs.readFileSync(path.join(process.cwd(), 'drizzle', file), 'utf8')));
+    expect(order(id).location).toBe('CNC Finishing - CNC-02');
   });
 });
 

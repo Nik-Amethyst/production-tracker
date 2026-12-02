@@ -59,7 +59,7 @@ test('starting a step moves the order to its station and machine', async ({ page
   const machine = (await dialog.getByLabel('Machine').locator('option:checked').innerText()).split(' — ')[0];
   await confirmStart(page);
   await page.goto('/orders/SUB-0001');
-  await expect(page.getByTestId('order-location')).toHaveText(new RegExp(`^Location: 3D Printing \\(SLM\\) - .+`));
+  await expect(page.getByTestId('order-location')).toHaveText(/^Location: 3D Printing \(SLM\) - SLM-\d+$/);
   expect(machine).toBeTruthy();
 });
 

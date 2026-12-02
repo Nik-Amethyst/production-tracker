@@ -180,8 +180,8 @@ function stepReservation(tx: Tx, order: OrderState, step: StepDef): Line[] {
   ];
 }
 
-/** Where a step runs (ADR-47): "<Station> - <Machine>", or the station alone when it uses no machine. */
-export const locationOf = (stepName: string, machineName: string | null) => (machineName ? `${stepName} - ${machineName}` : stepName);
+/** Where a step runs (ADR-47): "<Station> - <machine ID>" (e.g. "3D Printing (SLM) - SLM-01"), or the station alone. */
+export const locationOf = (stepName: string, machineCode: string | null) => (machineCode ? `${stepName} - ${machineCode}` : stepName);
 export const FINISHED_GOODS = 'Finished Good Stock';
 export const IN_STOCK = 'Stock';
 
@@ -633,7 +633,7 @@ export function startStep(
     const reserved = reserve(tx, [...materialReservation(tx, step, order.quantity), ...componentTopUp(tx, order, step)], refOf(order, step, ctx));
     if (!reserved.ok) return reserved;
     // The material transfer (ADR-47): what the step uses moves from Stock to where it runs.
-    const location = locationOf(step.name, machine?.name ?? null);
+    const location = locationOf(step.name, machine?.code ?? null);
     const picked = pickSerials(tx, stockedLines(tx, step, order.quantity), { orderId: order.id, orderCode: order.code, at: ctx.now.toISOString() }, location);
     if (!picked.ok) return picked;
     // Not the parts a step already used before a rework sent the order back here: they stay used.
