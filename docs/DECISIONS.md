@@ -1449,3 +1449,29 @@ in the database at once (codes such as `ORD-0001` would clash; one factory at a 
 **Consequences.** Both data sets share the one seed engine, so a change to a command's rules is
 checked against both by the seed tests. Reset replaces everything, whichever data set was loaded
 before; there is no record of which data set is in the database beyond its contents.
+
+## ADR-52 Stay on SQLite for the submission; PostgreSQL is the next step
+
+**Context.** Moving to PostgreSQL was weighed again before the deadline (ADR-2 chose SQLite).
+The cost was measured, not guessed: about 350 query calls across 24 files run synchronously
+through `better-sqlite3`, and every command's transaction relies on that (ADR-2, R9). Drizzle's
+PostgreSQL drivers are asynchronous, so the move means making every service, action and page
+that touches the database async, regenerating the 22 migrations as `pgTable` schema, moving the
+672 Vitest tests off a fresh in-memory database each, and giving Docker and Fly a database server.
+Estimate: two to three days.
+
+**Decision.** Keep SQLite for this prototype. The schema is in Drizzle and the queries use its
+builder rather than SQLite-only SQL (no `julianday`, `strftime` or `datetime`), so the move stays
+mechanical when it is needed.
+
+**When to move.** More than one site or app instance, many users writing at once, or a
+requirement for managed backups and point-in-time recovery. Then: PostgreSQL with Drizzle's
+`node-postgres` driver, `SELECT … FOR UPDATE` (or serializable transactions) in place of the
+single-writer guarantee for capacity and stock checks, and PGlite or a test container for the
+test suite.
+
+**Rejected.** Migrating now (two to three days, against a same-day deadline, for no gain at one
+site). Supporting both databases at once (two schemas and two sets of migrations to keep in step).
+
+**Consequences.** The submission still starts with one command and no configuration. Scaling
+past one writer is a known, costed change rather than a surprise.
