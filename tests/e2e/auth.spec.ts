@@ -8,11 +8,15 @@ test.beforeEach(async ({ browser }) => {
 test.describe('signed out', () => {
   test.use(signedOut);
 
-  test('the sign-in page offers only the admin account, and no Google button', async ({ page }) => {
+  test('the sign-in page has only the form: no demo accounts, sign-up link or Google button', async ({ page }) => {
     await page.goto('/login');
-    await expect(page.getByRole('button', { name: /^Sign in as / })).toHaveCount(1);
-    await expect(page.getByRole('button', { name: /^Sign in as Admin\b/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Sign in as / })).toHaveCount(0);
+    await expect(page.getByText('Demo account')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Create a customer account' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Continue with Google' })).toHaveCount(0);
+    // Sign-up itself still works at its own address.
+    await expect((await page.goto('/signup'))!.status()).toBe(200);
+    await page.goto('/login');
     // The other accounts still sign in by typing them.
     await signInWithForm(page, 'planner');
     await expect(page.getByTestId('signed-in-user')).toContainText('Arthit');

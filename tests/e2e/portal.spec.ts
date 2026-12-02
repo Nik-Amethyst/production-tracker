@@ -10,9 +10,8 @@ async function signUp(page: Page, over: Partial<Record<string, string>> = {}) {
     'Hospital or clinic': 'Riverside Bone Clinic', 'Your name': 'Dr. Pim', Email: 'pim@riverside.example',
     'Phone (optional)': '02 555 0199', Username: 'pim', Password: 'a-good-password', ...over,
   };
-  await page.goto('/login');
-  await page.getByRole('link', { name: 'Create a customer account' }).click();
-  await expect(page).toHaveURL('/signup');
+  // Not linked from the sign-in page; customers are given the address.
+  await page.goto('/signup');
   for (const [label, value] of Object.entries(v)) await page.getByLabel(label, { exact: true }).fill(value!);
   await page.getByRole('button', { name: 'Create account' }).click();
 }

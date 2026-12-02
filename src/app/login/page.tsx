@@ -1,7 +1,5 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { DEMO_PASSWORD, DEMO_USERS, ROLE_LABEL } from '@/modules/identity';
 import { currentUser } from '@/lib/session';
 import { safeNext } from '@/lib/safe-next';
 import { homeFor } from '@/lib/home';
@@ -18,8 +16,6 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     ? GOOGLE_ERRORS[params.error as keyof typeof GOOGLE_ERRORS] : null;
   const user = await currentUser();
   if (user) redirect(next === '/' ? homeFor(user.role) : next);
-  // Only the admin is offered on this page; the other demo accounts still sign in with the form.
-  const demo = DEMO_USERS.filter((u) => u.role === 'ADMIN').map((u) => ({ username: u.username, name: u.name, role: ROLE_LABEL[u.role] }));
   return (
     <main className="grid min-h-dvh place-items-center bg-sidebar px-4 py-10">
       <div className="w-full max-w-sm">
@@ -34,15 +30,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <h1 className="text-lg font-semibold">Sign in</h1>
           <p className="mt-1 text-sm text-muted-foreground">Your name is recorded on everything you change.</p>
           {googleError && <p role="alert" className="mt-4 rounded-md border border-destructive/40 px-3 py-2 text-[0.8125rem] text-destructive">{googleError}</p>}
-          <LoginForm next={next} demo={demo} demoPassword={DEMO_PASSWORD} />
-          <div className="mt-5 grid gap-3 border-t border-border pt-4 text-sm text-muted-foreground">
-            <p>
-              Hospital or clinic?{' '}
-              <Link href="/signup" className="font-medium text-primary underline-offset-3 hover:underline">
-                Create a customer account
-              </Link>
-            </p>
-          </div>
+          {/* Accounts are given out with the app (README); customers sign up at /signup (ADR-38). */}
+          <LoginForm next={next} />
         </div>
       </div>
     </main>

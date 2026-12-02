@@ -11,7 +11,7 @@ export async function resetDemo(page: Page): Promise<void> {
   await expect(dialog).toBeHidden();
 }
 
-/** Sign in through the login page's demo account button (password demo). */
+/** Sign in through the login form as a demo account (password demo). */
 export async function signInAs(page: Page, role: 'Admin' | 'Planner' | 'Operator' | 'QA' | 'Customer'): Promise<void> {
   await page.goto('/login');
   await signInWithForm(page, role.toLowerCase());

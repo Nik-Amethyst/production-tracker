@@ -86,7 +86,7 @@ More screens: [production board](docs/screenshots/board.png) ·
 - **Sign-in and roles.** Users sign in; every change checks the user's role on the server and
   records their name. **Admin** does everything and manages **Users**; **Planner** handles orders,
   receipts and setup; **Operator** runs production steps; **QA** runs inspection steps and holds
-  lots. Controls a role cannot use are hidden. The sign-in page has a one-click admin account.
+  lots. Controls a role cannot use are hidden. The sign-in page has only the sign-in form.
 - **Security.** Reviewed against the OWASP Top 10:2025 ([docs/SECURITY.md](docs/SECURITY.md)):
   nonce Content Security Policy and security headers, a security log on the
   Users page, change your own password, and a test that every server action checks the role.
@@ -122,8 +122,7 @@ More screens: [production board](docs/screenshots/board.png) ·
 
 ## User manual
 
-**Sign in.** Every page asks you to sign in first. Use the admin account: one click on the sign-in page,
-or type it (password `demo`):
+**Sign in.** Every page asks you to sign in first. Use the admin account (password `demo`):
 
 | Username | Name | Role | Can change |
 |---|---|---|---|
@@ -141,8 +140,8 @@ the orders at each step (tap a step to see only it) with **Start** and **Complet
 searches all orders by status; an order shows where it is, its next action, progress and what it
 has used against plan. **New order** sits in the top bar for roles that may create orders.
 
-**Customer portal.** A hospital or clinic signs up with **Create a customer account** on the
-sign-in page (organisation, name, email, username, password) and lands on the same sidebar app as
+**Customer portal.** A hospital or clinic signs up at **`/signup`** (not linked from the
+sign-in page; give customers the address) with organisation, name, email, username and password, and lands on the same sidebar app as
 staff, with only their orders: **Dashboard** (active, completed, late and at-risk counts, a card
 per active order with its case, whether it is **On track**, **At risk** or **Late**, and where each
 item is; their orders by step; recent activity), **Production board** (each of their orders at its step,

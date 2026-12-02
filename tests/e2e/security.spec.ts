@@ -40,7 +40,7 @@ test.describe('signed out', () => {
     const violations = cspViolations(page);
     const res = await page.goto('/login');
     expect(res!.headers()['content-security-policy']).toContain("script-src 'self' 'nonce-");
-    await page.getByRole('button', { name: /^Sign in as Admin\b/ }).click();
+    await signInWithForm(page, 'admin');
     await expect(page.getByTestId('signed-in-user')).toContainText('Ploy');
     expect(violations).toEqual([]);
   });
